@@ -32,6 +32,11 @@ const GLUED_TERMS = new Set([
 
 function esc(s){ return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
 
+// Chaque lettre peut se répéter ; `separator` peut se glisser entre deux lettres
+function termPattern(term, separator) {
+  return term.split("").map(c => `${esc(c)}+`).join(separator);
+}
+
 function hardNormalize(input) {
   let s = String(input || "").toLowerCase();
 
@@ -42,7 +47,7 @@ function hardNormalize(input) {
   s = s
     .replace(/[@4]/g, "a")
     .replace(/[0]/g, "o")
-    .replace(/[1l|]/g, "i")
+    .replace(/[1|]/g, "i")
     .replace(/3/g, "e")
     .replace(/5/g, "s")
     .replace(/7/g, "t");
@@ -66,11 +71,8 @@ function containsForbiddenContent(text) {
 
   // 1) courts (pd, fdp, ntm) avec tolérance aux séparateurs
   for (const token of SHORT_TOKENS) {
-    const chars = token.split("");
     // autorise jusqu'à 3 séparateurs non alphanum entre chaque caractère
-    const mid = "[^a-z0-9]{0,3}";
-    const pattern = `${B}${esc(chars[0])}+${chars.slice(1).map(c => `${mid}${esc(c)}+`).join("")}${E}`;
-    const re = new RegExp(pattern, "i");
+    const re = new RegExp(`${B}${termPattern(token, "[^a-z0-9]{0,3}")}${E}`, "i");
     if (re.test(norm)) return true;
   }
 
@@ -81,8 +83,11 @@ function containsForbiddenContent(text) {
 
   // 3) mots “longs” avec frontières
   for (const term of LONG_FORBIDDEN) {
-    const re = new RegExp(`${B}${esc(term)}${E}`, "i");
-    if (re.test(norm)) return true;
+    // ponctuation entre les lettres (p.u.t.e) ou espaces seuls (p u t e), mais pas les deux : « en foire » ne doit pas matcher
+    for (const separator of ["[^a-z0-9\\s]{0,3}", "\\s+"]) {
+      const re = new RegExp(`${B}${termPattern(term, separator)}${E}`, "i");
+      if (re.test(norm)) return true;
+    }
   }
 
   return false;
@@ -93,8 +98,12 @@ const WARNING_MESSAGES = {
   muted:  "丨𝐁ien joué, tu as été mis en sourdine pour **`3`** jours en raison de tes **`3`** avertissements pour __langage inapproprié__.",
   log:    "丨𝐕ient d'être muté après `3` avertissements pour langage inapproprié."
 };
+function getMuteRole(guild) {
+  return guild.roles.cache.find(r => r.name === "丨𝐌uted");
+}
+
 async function createMutedRole(guild) {
-  let muteRole = guild.roles.cache.find(r => r.name === "丨𝐌uted");
+  let muteRole = getMuteRole(guild);
   if (!muteRole) {
     try {
       muteRole = await guild.roles.create({
@@ -135,20 +144,16 @@ async function createMutedRole(guild) {
   return muteRole;
 }
 async function handleWarning(user, guild) {
-  let warning = await Warning.findOne({ userId: user.id, guildId: guild.id });
-  if (!warning) {
-    warning = new Warning({
-      userId: user.id,
-      guildId: guild.id,
-      userName: user.username,
-      guildName: guild.name,
-      warnings: 1
-    });
-  } else {
-    warning.warnings += 1;
-  }
-  await warning.save();
-  return warning;
+  // Upsert atomique : deux messages simultanés ne créent pas deux compteurs (index unique dans models/warns.js)
+  // setDefaultsOnInsert désactivé : le $inc crée déjà le compteur
+  return Warning.findOneAndUpdate(
+    { userId: user.id, guildId: guild.id },
+    {
+      $inc: { warnings: 1 },
+      $setOnInsert: { userName: user.username, guildName: guild.name },
+    },
+    { upsert: true, new: true, setDefaultsOnInsert: false }
+  );
 }
 async function muteMember(member, warning) {
   const muteRole = await createMutedRole(member.guild);
@@ -167,22 +172,7 @@ async function muteMember(member, warning) {
   const muteEnd = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
   warning.muteEnd = muteEnd;
   await warning.save();
-
-  setTimeout(async () => {
-    try {
-      const updated = await Warning.findOne({ userId: member.id, guildId: member.guild.id });
-      if (updated && updated.muteEnd <= new Date()) {
-        if (muteRole) {
-          await member.roles.remove(muteRole).catch(() => {});
-          const stillUsed = member.guild.members.cache.some(m => m.roles.cache.has(muteRole.id));
-          if (!stillUsed) await muteRole.delete().catch(() => {});
-        }
-        await Warning.deleteOne({ userId: member.id, guildId: member.guild.id });
-      }
-    } catch (err) {
-      console.error("[MUTE] Erreur fin de mute:", err);
-    }
-  }, 3 * 24 * 60 * 60 * 1000);
+  // La fin du mute est gérée par utils/muteTicker.js, à partir de la base : un setTimeout ne survit pas à un redémarrage
 }
 async function sendWarningMessage(channel, member, warning) {
   let description = WARNING_MESSAGES.first.replace("{warnings}", warning.warnings);
@@ -258,7 +248,7 @@ async function filterMessage(message) {
     await sendWarningMessage(message.channel, member, warning);
 
     // 3e avertissement → mute + log + message public
-    if (warning.warnings >= 3) {
+    if (warning.warnings === 3) {
       await muteMember(member, warning);
       await sendLogMessage(message.guild, member, WARNING_MESSAGES.log);
 
@@ -284,6 +274,8 @@ module.exports = {
   sendWarningMessage,
   muteMember,
   sendLogMessage,
+  createMutedRole,
+  getMuteRole,
   WARNING_MESSAGES,
   containsForbiddenContent
 };

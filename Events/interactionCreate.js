@@ -1550,6 +1550,9 @@ module.exports = {
 
     // Unmute quelqu'un avec le bouton sur le message des logs
     if (interaction.customId === "UNMUTE") {
+      if (!interaction.memberPermissions?.has(PermissionsBitField.Flags.ModerateMembers)) {
+        return interaction.reply({ content: "Tu n'as pas la permission de lever un mute.", flags: MessageFlags.Ephemeral });
+      }
       const memberId = unmuteRequests.get(interaction.message.id);
       if (!memberId) {
         return interaction.reply({ content: 'Membre non trouvé', flags: MessageFlags.Ephemeral });

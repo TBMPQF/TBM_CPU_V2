@@ -89,7 +89,12 @@ async function cleanupOpenVocals(member, bot) {
 }
 async function cleanupWarns(member) {
   if (!Warning) return;
-  await silent(Warning.deleteMany({ userId: member.id, guildId: member.guild.id }));
+  // Les mutes en cours sont conservés : ils seront réappliqués si le membre revient
+  await silent(Warning.deleteMany({
+    userId: member.id,
+    guildId: member.guild.id,
+    $or: [{ muteEnd: null }, { muteEnd: { $lte: new Date() } }],
+  }));
 }
 async function cleanupApexStats(member) {
   if (!ApexStats) return;

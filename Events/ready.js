@@ -19,6 +19,7 @@ const fs = require('fs');
 const { startTwitchCheck } = require('../twitch');
 const { networkInterfaces, hostname } = require("os");
 const { startComplianceTicker } = require("../utils/complianceTicker");
+const { startMuteTicker } = require("../utils/muteTicker");
 const ApexStats = require("../models/apexStats");
 const axios = require("axios");
 
@@ -26,6 +27,7 @@ module.exports = {
   name: "ready",
   async execute(bot, member) {
     startComplianceTicker(bot);
+    startMuteTicker(bot);
     
     //Log de portainer en fichier .txt
     const CHANNEL_ID = '1272586896920285365';

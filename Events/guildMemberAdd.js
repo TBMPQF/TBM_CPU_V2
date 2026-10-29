@@ -2,12 +2,25 @@ const { EmbedBuilder } = require("discord.js");
 const User = require("../models/experience");
 const ServerConfig = require("../models/serverConfig");
 const ComplianceQueue = require("../models/complianceQueue");
+const Warning = require("../models/warns");
+const { createMutedRole } = require("../automod");
 
 const TBMServerId = "716810235985133568";
 
 module.exports = {
   name: "guildMemberAdd",
   async execute(member, bot) {
+    // Un membre muté qui quitte le serveur retrouve son mute à son retour
+    const activeMute = await Warning.exists({
+      userId: member.id,
+      guildId: member.guild.id,
+      muteEnd: { $gt: new Date() },
+    });
+    if (activeMute) {
+      const muteRole = await createMutedRole(member.guild);
+      if (muteRole) await member.roles.add(muteRole).catch(() => {});
+    }
+
     const serverConfig = await ServerConfig.findOne({ serverID: member.guild.id });
     if (!serverConfig) return;
 
