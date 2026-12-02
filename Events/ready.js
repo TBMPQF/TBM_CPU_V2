@@ -21,6 +21,7 @@ const { networkInterfaces, hostname } = require("os");
 const { startComplianceTicker } = require("../utils/complianceTicker");
 const ApexStats = require("../models/apexStats");
 const axios = require("axios");
+const { demarrerTaches } = require("../utils/taches");
 
 module.exports = {
   name: "ready",
@@ -433,35 +434,8 @@ module.exports = {
       }
     });
 
-    // Interval de messages pour le Daily.
-    const channelId = "818640158693392405";
-    const messageIdToKeep = "1458777365319651328"; // Message à ne pas supprimer
-    setInterval(() => {
-      const channelDaily = bot.channels.cache.get(channelId);
-      if (!channelDaily) return;
-
-      const DailyInterval = new EmbedBuilder()
-        .setDescription(`@here. 𝐍'oubliez pas de récupérer votre \`𝐃aily\` ! `)
-        .setColor("Red")
-        .setFooter({
-            text: `𝐂ordialement, l'équipe${bot.guilds.cache.get(serverId).name}`,
-            iconURL: bot.guilds.cache.get(serverId).iconURL(),
-          })
-        .setTimestamp();
-
-      channelDaily.send({ embeds: [DailyInterval] });
-    }, 43200000); // Toutes les 12 heures
-    setInterval(async () => {
-      const channel = await bot.channels.fetch(channelId);
-      if (!channel) return;
-
-      const messages = await channel.messages.fetch({ limit: 1 }); 
-      messages.forEach(async (msg) => {
-        if (msg.id !== messageIdToKeep) {
-          await msg.delete().catch(console.error);
-        }
-      });
-    }, 43200000); // Toutes les 12 heures
+    // Tâches automatiques : rappel Daily, le saviez-vous, rapport d'erreurs, tickets inactifs.
+    demarrerTaches(bot);
 
     // Activité du bot
     const API_FOOTBALL_KEY = config.football_api;

@@ -33,6 +33,11 @@ const serverConfigSchema = new mongoose.Schema({
   TwitchRoleID : { type: String, default: null },
   AnnoucementChannelID : { type: String, default: null },
   AnnoucementChannelName : { type: String, default: null },
+  saviezVousChannelID: { type: String, default: null },
+  saviezVousDernierEnvoi: { type: Date, default: null },
+  dailyMessageID: { type: String, default: null },
+  dailyDernierEnvoi: { type: Date, default: null },
+  erreursChannelID: { type: String, default: null },
 }, { versionKey: false, strict: true });
 
 module.exports = mongoose.model('ServerConfig', serverConfigSchema, 'Serveur Channels');

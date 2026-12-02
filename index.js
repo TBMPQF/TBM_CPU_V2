@@ -1,3 +1,5 @@
+require("./utils/erreurs").installerCapteurErreurs();
+
 process.on('unhandledRejection', (reason) => {
   console.error('[UNHANDLED REJECTION]', reason);
 });

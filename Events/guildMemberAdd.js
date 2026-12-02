@@ -2,12 +2,20 @@ const { EmbedBuilder } = require("discord.js");
 const User = require("../models/experience");
 const ServerConfig = require("../models/serverConfig");
 const ComplianceQueue = require("../models/complianceQueue");
+const { traiterArriveeAntiRaid } = require("../utils/moderation");
 
 const TBMServerId = "716810235985133568";
 
 module.exports = {
   name: "guildMemberAdd",
   async execute(member, bot) {
+    // Anti-raid : un compte récent arrivé pendant une vague d'arrivées est banni
+    const banni = await traiterArriveeAntiRaid(member).catch((erreur) => {
+      console.error("[ANTI-RAID] Erreur :", erreur);
+      return false;
+    });
+    if (banni) return;
+
     const serverConfig = await ServerConfig.findOne({ serverID: member.guild.id });
     if (!serverConfig) return;
 

@@ -36,6 +36,7 @@ const TwitchStreamers = require("../models/TwitchStreamers")
 const messagesRandom = require('../models/messageRandom');
 const { createCanvas, loadImage } = require("@napi-rs/canvas");
 const { updateConfigEmbed } = require("../utils/updateconfigEmbed");
+const { ouvrirTicket, basculerBlocage, menuCategoriesTicket } = require("../utils/tickets");
 
 const ETAT_DB = {
   ACTIF: '𝐀𝐂𝐓𝐈𝐅',
@@ -1513,6 +1514,11 @@ module.exports = {
       });
     }
 
+    // Menu déroulant « Ouvrir un ticket » : la catégorie choisie est notée dans le ticket
+    if (interaction.isStringSelectMenu() && interaction.customId === "TICKET_SELECT") {
+      return ouvrirTicket(interaction, interaction.values[0]);
+    }
+
     // SelectMenu pour le channel rôle, sélecteur de jeux.
     if (interaction.isStringSelectMenu()) {
       const member = interaction.member;
@@ -1650,92 +1656,9 @@ module.exports = {
     // Validation règlement avec rôle
     
 
-    //Bouton pour Ticket => Création salon avec fermeture une fois terminé.
+    //Bouton pour Ticket (anciens panneaux) : même ouverture que le menu déroulant.
     if (interaction.customId === "CREATE_CHANNEL") {
-      const serverConfig = await mongoose
-          .model("ServerConfig")
-          .findOne({ serverID: interaction.guild.id });
-      const DisboardBOTId = "302050872383242240";
-      const AdminRoleID = serverConfig.ticketAdminRoleID;
-      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-  
-      const parentChannel = interaction.channel;
-  
-      const existingChannel = interaction.guild.channels.cache.find(channel => 
-          channel.name.includes(`𝐓icket丨${interaction.user.username}`) && 
-          channel.parentId === parentChannel.parentId
-      );
-  
-      if (existingChannel) {
-            await interaction.editReply({
-              content: "丨𝐖hoa, du calme champion ! 𝐓u as déjà un __ticket__ ouvert. 𝐎n n'est pas des robots... enfin presque. 𝐋aisse-nous un peu de temps avant d'en ouvrir un autre !",
-          });
-          return;
-      }
-  
-      let permissionOverwrites = [
-          {
-              id: interaction.guild.roles.everyone.id,
-              deny: [PermissionsBitField.Flags.ViewChannel],
-          },
-          {
-              id: interaction.user.id,
-              allow: [
-                  PermissionsBitField.Flags.SendMessages,
-                  PermissionsBitField.Flags.ViewChannel,
-              ],
-          },
-          {
-              id: DisboardBOTId,
-              deny: [PermissionsBitField.Flags.ViewChannel],
-          },
-      ];
-  
-      if (AdminRoleID) {
-          permissionOverwrites.push({
-              id: AdminRoleID,
-              allow: [
-                  PermissionsBitField.Flags.SendMessages,
-                  PermissionsBitField.Flags.ViewChannel,
-              ],
-          });
-      }
-  
-      let channel = await interaction.guild.channels.create({
-          name: `🎫丨𝐓icket丨${interaction.user.username}`,
-          parent: parentChannel.parentId,
-          type: ChannelType.GuildText,
-          permissionOverwrites: permissionOverwrites,
-      });
-  
-      const clearembed = new EmbedBuilder()
-          .setDescription(
-              `${interaction.user}\n丨𝐓on dossier va être étudié, __merci d'être patient__, notre équipe s'occupe de tout !`
-          )
-          .setColor("Blue");
-  
-      const deletebutton = new ActionRowBuilder().addComponents(
-          new ButtonBuilder()
-              .setCustomId("DELETE_TICKET")
-              .setEmoji("❌")
-              .setLabel("Supprimer le ticket")
-              .setStyle(ButtonStyle.Danger)
-      );
-  
-      await channel.send({
-          embeds: [clearembed],
-          components: [deletebutton],
-      });
-  
-      if (!AdminRoleID) {
-          await channel.send(
-              "⚠丨__**Attention**__丨Le rôle d'administrateur __n'est pas__ défini pour la gestion des tickets. Un modérateur vient d'être contacté pour traiter le problème dans les plus brefs délais, désolé de l'attente."
-          );
-      }
-  
-      await interaction.editReply({
-          content: "丨𝐍otre équipe arrive à ton soutien camarade !",
-      });
+      await ouvrirTicket(interaction, null);
     }
     if (interaction.customId === "DELETE_TICKET") {
       const surbutton = new ActionRowBuilder()
@@ -1760,6 +1683,9 @@ module.exports = {
     }
     if (interaction.customId === "VALID_DELETE") {
       await interaction.guild.channels.delete(interaction.channel);
+    }
+    if (interaction.customId === "TICKET_LOCK") {
+      await basculerBlocage(interaction);
     }
 
     function disableComponents(components) {
@@ -3025,12 +2951,7 @@ module.exports = {
           iconURL: interaction.guild.iconURL(),
         });
 
-      const rowPushTicket = new ActionRowBuilder().addComponents(
-        new ButtonBuilder()
-          .setCustomId("CREATE_CHANNEL")
-          .setLabel("🎫丨𝐂réer un 𝐓icket丨🎫")
-          .setStyle(ButtonStyle.Primary)
-      );
+      const rowPushTicket = menuCategoriesTicket();
       const ticketChannel = bot.channels.cache.get(
         serverConfig.ticketChannelID
       );

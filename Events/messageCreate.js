@@ -3,6 +3,7 @@ const {
   ButtonStyle,
   EmbedBuilder,
   ButtonBuilder,
+  PermissionsBitField,
 } = require("discord.js");
 const User = require("../models/experience");
 const levelUp = require("../models/levelUp");
@@ -10,10 +11,21 @@ const ServerConfig = require("../models/serverConfig");
 const { filterMessage } = require('../automod');
 const Suggestion = require('../models/suggestion');
 const messagesRandom = require('../models/messageRandom');
+const { estMessageBoost, repondreBoost } = require("../utils/boost");
+const { mentionsGlobalesDeclenchees } = require("../utils/detecteurs");
+const { muterSpamMentions } = require("../utils/moderation");
+
+// Historique des mentions @everyone / @here, par membre (détection du spam de mentions)
+const historiqueMentions = new Map();
 
 module.exports = {
   name: "messageCreate",
   async execute(message, bot) {
+
+    // Message système de boost : remplacé par un message aux couleurs du bot
+    if (estMessageBoost(message)) {
+      return repondreBoost(message);
+    }
 
     // Récompense message Bump (+25 XP)
     function getRandomBumpMessage(userID) {
@@ -69,6 +81,16 @@ module.exports = {
     if (message.author.bot) return;
     const wasFiltered = await filterMessage(message);
     if (wasFiltered) return;
+
+    // Spam de mentions : @everyone / @here trois fois en 30 secondes = mute d'une heure (les modérateurs sont épargnés)
+    if (
+      message.mentions.everyone &&
+      message.member &&
+      !message.member.permissions.has(PermissionsBitField.Flags.ManageMessages) &&
+      mentionsGlobalesDeclenchees(historiqueMentions, message.author.id)
+    ) {
+      await muterSpamMentions(message);
+    }
 
     // Expérience pour chaque message
     const now = new Date();
