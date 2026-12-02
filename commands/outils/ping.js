@@ -1,63 +1,71 @@
 const Discord = require("discord.js");
 
-function getPingEmoji(ping) {
-  if (ping <= 200) {
-    return "🟢";
-  } else if (ping <= 400) {
-    return "🟠";
-  } else {
-    return "🔴";
-  }
-}
+const STATUTS = {
+  online: { texte: "🟢 En ligne", couleur: "#43b581" },
+  idle: { texte: "🌙 Inactif", couleur: "#faa61a" },
+  dnd: { texte: "⛔ Ne pas déranger", couleur: "#f04747" },
+  offline: { texte: "⚫ Hors ligne", couleur: "#747f8d" },
+};
 
-function getMockLocation() {
-  const locations = [
-    { city: "Paris", country: "France" },
-    { city: "New York", country: "USA" },
-    { city: "Tokyo", country: "Japan" },
-    { city: "Berlin", country: "Germany" },
-    { city: "Sydney", country: "Australia" }
-  ];
-  return locations[Math.floor(Math.random() * locations.length)];
-}
+const APPAREILS = {
+  desktop: "🖥️ Ordinateur",
+  mobile: "📱 Téléphone",
+  web: "🌐 Navigateur",
+};
 
 module.exports = {
   name: "ping",
-  description: "丨𝐀ffiche les latences.",
-  longDescription: ` 🎯 **𝐓u as besoin de savoir si la connexion est rapide ?** \n𝐌esure la latence entre toi et notre cher bot, ainsi que le temps de réponse de l'API Discord ! \n\n⚡ **𝐏ourquoi est-ce important ?** Parce qu'un bot rapide, c'est comme un café le matin : ça te réveille et ça te met en forme ! \n\n🌍 **𝐁ien sûr, l'IP et la localisation affichées sont totalement fictives !** Elles ne servent qu'à pimenter l'expérience. \n\n🎉 𝐄lle te permet de vérifier si le bot répond aussi vite qu'un lapin sur un trampoline ! 🐇⛹️‍♂️`,
+  description: "Affiche si une personne est connectée à Discord, et sur quel appareil.",
+  longDescription: ` 🎯 **Savoir si quelqu'un est connecté** avant de le solliciter.\n\n🔎 Le statut est celui de Discord : en ligne, inactif, ne pas déranger ou hors ligne. Chaque appareil indique où la personne est connectée et son statut. Sans membre choisi, c'est ton propre statut.\n\n🤖 La latence est celle du bot vers Discord : le réseau de la personne n'est pas visible par le bot. Une personne en mode invisible apparaît hors ligne.`,
   dm: false,
   permission: "Aucune",
+  options: [
+    {
+      type: 6,
+      name: "membre",
+      description: "La personne à vérifier (par défaut : toi).",
+      required: false,
+    },
+  ],
 
   async execute(interaction, bot) {
-    const startTime = Date.now();
-    const APIPing = bot.ws.ping;
-    const APIemoji = getPingEmoji(APIPing);
+    await interaction.deferReply();
 
-    try {
-      await interaction.reply({ content: 'Mesure en cours...', ephemeral: true });
-      const userPing = Date.now() - startTime;
-      const userEmoji = getPingEmoji(userPing);
+    const cibleId = interaction.options.getUser("membre")?.id ?? interaction.user.id;
 
-      const userLocation = getMockLocation();
+    // withPresences : demande le statut réel (l'intent GuildPresences est déjà activé dans index.js)
+    const membre = await interaction.guild.members
+      .fetch({ user: cibleId, withPresences: true })
+      .catch(() => null);
 
-      const PingEmbed = new Discord.EmbedBuilder()
-        .setColor("#b3c7ff")
-        .setTitle("🔍 **𝐒tatistiques de Ping**")
-        .addFields(
-          { name: "🧑‍💻 𝐓on Ping :", value: `**${userPing} ms** ${userEmoji}`, inline: true },
-          { name: "🤖 𝐏ing du Bot :", value: `**${APIPing} ms** ${APIemoji}`, inline: true },
-          { name: "📍 𝐋ocalisation :", value: `**${userLocation.city}, ${userLocation.country}**`, inline: true },
-          { name: "🔗 𝐀dresse IP :", value: `**192.168.0.${Math.floor(Math.random() * 255) + 1}**`, inline: true },
-          { name: "🌐 𝐏rotocole :", value: `**IPv4**`, inline: true }
-        )
-        .setTimestamp();
-
-      await interaction.editReply({
-        embeds: [PingEmbed],
-      });
-    } catch (error) {
-      console.error("Erreur lors de l'exécution de la commande ping :", error);
-      await interaction.followUp({ content: "Une erreur est survenue lors de l'exécution de la commande.", ephemeral: true });
+    if (!membre) {
+      return interaction.editReply("❌丨Cette personne n'est pas sur ce serveur.");
     }
+
+    if (membre.user.bot) {
+      return interaction.editReply(`🤖丨**${membre.displayName}** est un bot : il n'a pas de connexion à vérifier.`);
+    }
+
+    // Discord n'envoie pas de présence pour un compte hors ligne ou invisible : pas de présence = hors ligne
+    const presence = membre.presence;
+    const statut = STATUTS[presence?.status] ? presence.status : "offline";
+    const appareils = Object.entries(presence?.clientStatus ?? {}).map(
+      ([appareil, etat]) => `${APPAREILS[appareil] ?? appareil} : ${STATUTS[etat]?.texte ?? etat}`
+    );
+    const latence = bot.ws.ping;
+
+    const embed = new Discord.EmbedBuilder()
+      .setColor(STATUTS[statut].couleur)
+      .setAuthor({ name: membre.displayName, iconURL: membre.displayAvatarURL({ size: 64 }) })
+      .setTitle("🔍 Connexion")
+      .addFields(
+        { name: "Statut", value: STATUTS[statut].texte, inline: true },
+        { name: "Latence du bot", value: latence >= 0 ? `${latence} ms` : "Indisponible", inline: true },
+        { name: "Appareils", value: appareils.length ? appareils.join("\n") : "Aucun" },
+      )
+      .setFooter({ text: `Demandé par ${interaction.user.username}` })
+      .setTimestamp();
+
+    await interaction.editReply({ embeds: [embed] });
   },
 };

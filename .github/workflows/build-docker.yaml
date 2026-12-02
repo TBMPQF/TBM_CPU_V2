@@ -72,3 +72,13 @@ jobs:
             ghcr.io/${{ env.IMAGE_LOWER }}:${{ env.BRANCH_NAME }}
             ghcr.io/${{ env.IMAGE_LOWER }}:${{ github.sha }}
             ${{ github.event.inputs.version && format('ghcr.io/{0}:{1}', env.IMAGE_LOWER, github.event.inputs.version) || '' }}
+
+  annonce-discord:
+    needs: construction-image-docker
+    if: github.event.inputs.version != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/discord-notify.yml
+    with:
+      tag: ${{ github.event.inputs.version }}
+    secrets: inherit
