@@ -22,6 +22,7 @@ const serverConfigSchema = new mongoose.Schema({
   suggestionsChannelName: { type: String, default: null },
   ticketChannelID: { type: String, default: null },
   ticketChannelName: { type: String, default: null },
+  ticketPanelMessageID: { type: String, default: null },
   ticketAdminRoleID : { type: String, default: null },
   ticketAdminRoleName : { type: String, default: null },
   roleReglementID : { type: String, default: null },
@@ -34,10 +35,10 @@ const serverConfigSchema = new mongoose.Schema({
   AnnoucementChannelID : { type: String, default: null },
   AnnoucementChannelName : { type: String, default: null },
   saviezVousChannelID: { type: String, default: null },
+  saviezVousChannelName: { type: String, default: null },
   saviezVousDernierEnvoi: { type: Date, default: null },
   dailyMessageID: { type: String, default: null },
   dailyDernierEnvoi: { type: Date, default: null },
-  erreursChannelID: { type: String, default: null },
 }, { versionKey: false, strict: true });
 
 module.exports = mongoose.model('ServerConfig', serverConfigSchema, 'Serveur Channels');

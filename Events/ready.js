@@ -434,7 +434,7 @@ module.exports = {
       }
     });
 
-    // Tâches automatiques : rappel Daily, le saviez-vous, rapport d'erreurs, tickets inactifs.
+    // Tâches automatiques : rappel Daily, le saviez-vous, rapport d'erreurs, tickets vides et tickets inactifs.
     demarrerTaches(bot);
 
     // Activité du bot

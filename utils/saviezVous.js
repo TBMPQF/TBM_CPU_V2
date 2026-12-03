@@ -1,0 +1,146 @@
+// « Le saviez-vous » : un fait par jour dans le salon choisi depuis /setconfig.
+const {
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  ChannelType,
+  EmbedBuilder,
+  MessageFlags,
+  StringSelectMenuBuilder,
+} = require("discord.js");
+const ServerConfig = require("../models/serverConfig");
+const messagesRandom = require("../models/messageRandom");
+const { enGras } = require("./typographie");
+const { updateConfigEmbed } = require("./updateconfigEmbed");
+const { buildBaseSelectMenuRow } = require("./menuSetconfig");
+
+const unAuHasard = (liste) => liste[Math.floor(Math.random() * liste.length)];
+
+function construireEmbedSaviezVous(guild) {
+  const icone = guild.iconURL() ?? undefined;
+  return new EmbedBuilder()
+    .setColor("#b3c7ff")
+    .setTitle(`💡丨${enGras("Le saviez-vous ?")}`)
+    .setDescription(enGras(unAuHasard(messagesRandom.saviezVous)))
+    .setFooter({ text: `${enGras("Cordialement, l'équipe")} ${guild.name}`, iconURL: icone });
+}
+
+async function envoyerSaviezVous(salon) {
+  await salon.send({ embeds: [construireEmbedSaviezVous(salon.guild)] });
+}
+
+function construireBoutons(hasSalon) {
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId("SAVIEZVOUS_PUSH")
+      .setEmoji("✔️")
+      .setLabel("𝐄nvoyer")
+      .setStyle(ButtonStyle.Success)
+      .setDisabled(!hasSalon),
+    new ButtonBuilder()
+      .setCustomId("SAVIEZVOUS_BUTTON")
+      .setEmoji(hasSalon ? "📝" : "➕")
+      .setLabel(hasSalon ? "𝐌odifier 𝐒alon" : "𝐀jouter 𝐒alon")
+      .setStyle(hasSalon ? ButtonStyle.Primary : ButtonStyle.Success),
+    new ButtonBuilder()
+      .setCustomId("SAVIEZVOUS_DESAC")
+      .setEmoji("❌")
+      .setLabel("𝐑éinitialiser")
+      .setStyle(ButtonStyle.Danger)
+      .setDisabled(!hasSalon)
+  );
+}
+
+// Écran affiché par /setconfig → « Saviez-vous ».
+function construireConfigSaviezVous(serverConfig) {
+  const hasSalon = Boolean(serverConfig?.saviezVousChannelID);
+  const embed = new EmbedBuilder()
+    .setTitle("`丨𝐂onfiguration du 𝐒aviez-vous丨`")
+    .setDescription(
+      `🧠丨**𝐔n fait insolite chaque jour !**
+
+      - **𝐔n fait par jour ?** 𝐎ui, toutes les 24 h 🌞
+      - **𝐔n fait tiré au hasard ?** 𝐏our que ça ne se répète pas trop 🎲
+
+      📌 **𝐒alon actuel** : \`${serverConfig?.saviezVousChannelName ?? "𝐍on défini"}\``
+    )
+    .setColor("#b3c7ff");
+
+  return { embed, boutons: construireBoutons(hasSalon) };
+}
+
+// Bouton « Modifier salon » : propose la liste des salons texte.
+async function ouvrirChoixSalonSaviezVous(interaction) {
+  const salons = interaction.guild.channels.cache
+    .filter((c) => c.type === ChannelType.GuildText)
+    .map((c) => ({ label: c.name, value: c.id }))
+    .slice(0, 25);
+  if (salons.length === 0) return interaction.deferUpdate();
+
+  const serverConfig = await ServerConfig.findOne({ serverID: interaction.guild.id });
+  const boutons = construireBoutons(Boolean(serverConfig?.saviezVousChannelID));
+  boutons.components.forEach((bouton) => bouton.setDisabled(true));
+
+  const selection = new ActionRowBuilder().addComponents(
+    new StringSelectMenuBuilder()
+      .setCustomId("SAVIEZVOUS_SELECT_CHANNEL")
+      .setPlaceholder("丨𝐒électionne le salon du saviez-vous")
+      .addOptions(salons)
+  );
+  return interaction.update({ components: [boutons, selection] });
+}
+
+// Salon choisi dans la liste : enregistrement puis retour à l'écran de configuration.
+async function enregistrerSalonSaviezVous(interaction) {
+  const salon = interaction.guild.channels.cache.get(interaction.values[0]);
+  if (!salon) return interaction.deferUpdate();
+
+  await ServerConfig.findOneAndUpdate(
+    { serverID: interaction.guild.id },
+    { saviezVousChannelID: salon.id, saviezVousChannelName: salon.name },
+    { upsert: true }
+  );
+  await updateConfigEmbed(interaction, "𝐒alon actuel", salon.name);
+  return interaction.update({ components: [construireBoutons(true), buildBaseSelectMenuRow("after")] });
+}
+
+// Bouton « Envoyer » : publie un fait tout de suite (le compteur des 24 h repart de zéro).
+async function envoyerSaviezVousMaintenant(interaction) {
+  const serverConfig = await ServerConfig.findOne({ serverID: interaction.guild.id });
+  if (!serverConfig?.saviezVousChannelID) {
+    return interaction.reply({
+      content: "Aucun salon pour le 𝐒aviez-vous n'est configuré. Utilise `𝐌odifier 𝐒alon` d'abord.",
+      flags: MessageFlags.Ephemeral,
+    });
+  }
+
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const salon = await interaction.client.channels.fetch(serverConfig.saviezVousChannelID).catch(() => null);
+  if (!salon) {
+    return interaction.editReply({ content: "😵丨Le salon du 𝐒aviez-vous est introuvable. Reconfigure-le." });
+  }
+
+  await envoyerSaviezVous(salon);
+  await ServerConfig.updateOne({ serverID: interaction.guild.id }, { saviezVousDernierEnvoi: new Date() });
+  return interaction.editReply({ content: `🤘丨Le fait du jour est envoyé dans ${salon}.` });
+}
+
+// Bouton « Réinitialiser » : plus de fait automatique tant qu'un salon n'est pas choisi.
+async function reinitialiserSaviezVous(interaction) {
+  await ServerConfig.findOneAndUpdate(
+    { serverID: interaction.guild.id },
+    { saviezVousChannelID: null, saviezVousChannelName: null }
+  );
+  await updateConfigEmbed(interaction, "𝐒alon actuel", "𝐍on défini");
+  return interaction.update({ components: [construireBoutons(false), buildBaseSelectMenuRow("after")] });
+}
+
+module.exports = {
+  construireEmbedSaviezVous,
+  envoyerSaviezVous,
+  construireConfigSaviezVous,
+  ouvrirChoixSalonSaviezVous,
+  enregistrerSalonSaviezVous,
+  envoyerSaviezVousMaintenant,
+  reinitialiserSaviezVous,
+};
