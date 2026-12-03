@@ -1,4 +1,4 @@
-const { ActivityType, EmbedBuilder, ChannelType, PermissionFlagsBits, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require("discord.js");
+const { EmbedBuilder, ChannelType, PermissionFlagsBits, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require("discord.js");
 const Discord = require("discord.js");
 const loadSlashCommands = require("../handlers/loaders/loadSlashCommands");
 const fetch = require("node-fetch");
@@ -20,11 +20,13 @@ const { startTwitchCheck } = require('../twitch');
 const { networkInterfaces, hostname } = require("os");
 const { startComplianceTicker } = require("../utils/complianceTicker");
 const ApexStats = require("../models/apexStats");
-const axios = require("axios");
 const { demarrerTaches } = require("../utils/taches");
+const { demarrerActivite } = require("../utils/activite");
+const { demarrerFootball } = require("../utils/football");
+const { COMMIT } = require("../utils/version");
 
 module.exports = {
-  name: "ready",
+  name: "clientReady",
   async execute(bot, member) {
     startComplianceTicker(bot);
     
@@ -411,7 +413,7 @@ module.exports = {
                       "**Je viens tout juste de me connecter. :warning:**"
                     )
                     .setColor("White")
-                    .setFooter({ text: `丨${origin}` })
+                    .setFooter({ text: `丨${origin} · Commit ${COMMIT}` })
                     .setTimestamp();
 
                   if (connectMessages.size > 0) {
@@ -437,170 +439,9 @@ module.exports = {
     // Tâches automatiques : rappel Daily, le saviez-vous, rapport d'erreurs, tickets vides et tickets inactifs.
     demarrerTaches(bot);
 
-    // Activité du bot
-    const API_FOOTBALL_KEY = config.football_api;
-    const PSG_TEAM_ID = 85;
-    const MATCH_CHECK_INTERVAL = 90 * 1000;
-    const ROTATION_INTERVAL = 30 * 1000;
-    const END_MATCH_DELAY = 20 * 60 * 1000;
-
-    let psgFixtures = [];
-    let mode = "normal";
-    let activityIndex = 0;
-    let matchEndTimeout = null;
-
-    const activities = [
-      { name: "🎮 𝐀pex 𝐋egends", type: ActivityType.Playing },
-      { name: "", state: "", type: ActivityType.Custom },
-      { name: "S'entraine au padel", state: "S'entraine au padel", type: ActivityType.Custom },
-      { name: "Cuit des pâtes", state: "Cuit des pâtes", type: ActivityType.Custom },
-      { name: "Cherche le bouton mute", state: "Cherche le bouton mute", type: ActivityType.Custom },
-      { name: "Carry son équipe", state: "Carry son équipe", type: ActivityType.Custom },
-      { name: "Spam des émotes", state: "Spam des émotes", type: ActivityType.Custom },
-      { name: "Perd un duel qu'il maîtrisait", state: "Perd un duel qu'il maîtrisait", type: ActivityType.Custom },
-      { name: "Fait semblant de travailler", state: "Fait semblant de travailler", type: ActivityType.Custom },
-      { name: "Oublie pourquoi il est là", state: "Oublie pourquoi il est là", type: ActivityType.Custom },
-      { name: "Lag mentalement", state: "Lag mentalement", type: ActivityType.Custom },
-      { name: "Rage silencieusement", state: "Rage silencieusement", type: ActivityType.Custom },
-      { name: "Attend que ça passe", state: "Attend que ça passe", type: ActivityType.Custom },
-      { name: "Réfléchit trop longtemps", state: "Réfléchit trop longtemps", type: ActivityType.Custom },
-      { name: "Gagne de l'XP imaginaire", state: "Gagne de l'XP imaginaire", type: ActivityType.Custom },
-      { name: "Écrit puis efface son message", state: "Écrit puis efface son message", type: ActivityType.Custom },
-      { name: "Regarde le chat sans répondre", state: "Regarde le chat sans répondre", type: ActivityType.Custom },
-      { name: "A une idée géniale (presque)", state: "A une idée géniale (presque)", type: ActivityType.Custom },
-      { name: "", state: "", type: ActivityType.Custom },
-    ];
-    function getFootballSeasonForFixtures() {
-      const now = new Date();
-      const year = now.getFullYear();
-      return [year, year - 1, year - 2];
-    }
-    async function loadPSGFixtures() {
-      try {
-        const seasons = getFootballSeasonForFixtures();
-        let allFixtures = [];
-
-        for (const season of seasons) {
-          const res = await axios.get(
-            "https://v3.football.api-sports.io/fixtures",
-            {
-              headers: { "x-apisports-key": API_FOOTBALL_KEY },
-              params: { team: PSG_TEAM_ID, season },
-            }
-          );
-          allFixtures.push(...res.data.response);
-        }
-
-        psgFixtures = allFixtures.map(f => ({
-          id: f.fixture.id,
-          timestamp: f.fixture.timestamp,
-          home: f.teams.home.name,
-          away: f.teams.away.name,
-          date: new Date(f.fixture.timestamp * 1000),
-        }));
-
-        console.log(`[PSG] ${psgFixtures.length} matchs chargés`);
-
-        const next = getNextPSGMatch();
-        if (next) {
-          console.log(`[PSG] Prochain match : ${next.home} vs ${next.away} le ${next.date.toLocaleString("fr-FR")}`);
-        } else {
-          console.log("[PSG] Aucun match à venir trouvé");
-        }
-      } catch (err) {
-        console.error("❌ PSG calendrier error :", err.message);
-      }
-    }
-    function getNextPSGMatch() {
-      const now = Date.now();
-      return psgFixtures
-        .filter(m => m.timestamp * 1000 > now - 2 * 60 * 60 * 1000)
-        .sort((a, b) => a.timestamp - b.timestamp)[0] || null;
-    }
-    function shouldActivateLive(match) {
-      return Date.now() >= match.timestamp * 1000 - 5 * 60 * 1000;
-    }
-    async function smartPSGPresence(bot) {
-      const match = getNextPSGMatch();
-      if (!match) return;
-      if (!shouldActivateLive(match)) return;
-
-      try {
-        const res = await axios.get(
-          "https://v3.football.api-sports.io/fixtures",
-          {
-            headers: { "x-apisports-key": API_FOOTBALL_KEY },
-            params: { id: match.id },
-          }
-        );
-
-        const data = res.data.response[0];
-        if (!data) return;
-
-        const status = data.fixture.status.short;
-
-        if (status === "HT") return;
-
-        if (["FT", "AET", "PEN"].includes(status)) {
-          if (!matchEndTimeout) {
-            matchEndTimeout = setTimeout(() => {
-              mode = "normal";
-              matchEndTimeout = null;
-            }, END_MATCH_DELAY);
-          }
-          return;
-        }
-
-        mode = "match";
-
-        const isHome = data.teams.home.id === PSG_TEAM_ID;
-        const opponent = isHome ? data.teams.away.name : data.teams.home.name;
-        const psgGoals = isHome ? data.goals.home : data.goals.away;
-        const oppGoals = isHome ? data.goals.away : data.goals.home;
-        const minute = data.fixture.status.elapsed;
-        const liveText = `⚽丨PSG ${psgGoals} - ${oppGoals} ${opponent} (${minute}')`;
-
-        bot.user.setPresence({
-          activities: [{
-            name: liveText,
-            state: liveText, // ✅ AJOUT — sans ça, rien ne s'affiche pour un type Custom
-            type: ActivityType.Custom,
-          }],
-          status: "dnd",
-        });
-      } catch (err) {
-        console.error("❌ PSG live error :", err.message);
-      }
-    }
-
-    setInterval(() => {
-      if (mode !== "normal") return;
-
-      let activity = activities[activityIndex];
-
-      if (activityIndex === 1) {
-        activity.name = `🌐丨${bot.guilds.cache.size} 𝐒erveurs`;
-        activity.state = activity.name; // ✅ AJOUT
-      }
-
-      if (activityIndex === 18) {
-        const totalMembers = bot.guilds.cache.reduce((acc, g) => acc + g.memberCount, 0);
-        activity.name = `👥丨${totalMembers} 𝐌embres`;
-        activity.state = activity.name; // ✅ AJOUT
-      }
-
-      bot.user.setPresence({
-        activities: [activity],
-        status: "dnd",
-      });
-
-      activityIndex = (activityIndex + 1) % activities.length;
-    }, ROTATION_INTERVAL);
-    setInterval(() => {
-      smartPSGPresence(bot);
-    }, MATCH_CHECK_INTERVAL);
-    await loadPSGFixtures();
-    console.log("[PSG] Saison utilisée :", getFootballSeasonForFixtures());
+    // Activité du bot : rotation normale, remplacée par le score du PSG pendant ses matchs.
+    demarrerActivite(bot);
+    demarrerFootball(bot, config.football_api);
 
     // Même emoji lors d'un emoji react
     bot.on('messageReactionAdd', async (reaction, user) => {

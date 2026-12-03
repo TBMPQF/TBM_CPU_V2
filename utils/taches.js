@@ -83,7 +83,8 @@ async function faitSaviezVous(bot, maintenant = Date.now()) {
       const salon = await trouverSalon(bot, conf.saviezVousChannelID);
       if (!salon) throw new Error(`salon introuvable (${conf.saviezVousChannelID})`);
 
-      await envoyerSaviezVous(salon);
+      const envoye = await envoyerSaviezVous(salon, conf.saviezVousMessageID);
+      conf.saviezVousMessageID = envoye.id;
       conf.saviezVousDernierEnvoi = new Date(maintenant);
       await conf.save();
     } catch (erreur) {
