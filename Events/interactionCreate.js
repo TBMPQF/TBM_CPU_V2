@@ -1766,11 +1766,7 @@ module.exports = {
         }
       );
 
-      await updateConfigEmbed(interaction, "𝐒alon actuel", "𝐍on défini");
-
-      await interaction.update({
-        components: buildConfigComponents(false)
-      });
+      await updateConfigEmbed(interaction, "𝐒alon actuel", "𝐍on défini", buildConfigComponents(false));
     }
     if (interaction.customId === "LOG_SELECT_CHANNEL") { // Sélection du salon des logs dans le menu déroulant
       function buildConfigComponents(hasLogChannel = false) {
@@ -1812,15 +1808,11 @@ module.exports = {
       // Le fil ERROR du salon Log reçoit les rapports d'erreurs : il est préparé tout de suite.
       assurerFilErreurs(channel).catch((erreur) => console.error("[ERREURS] Fil ERROR impossible à préparer :", erreur));
 
-      await updateConfigEmbed(interaction, "𝐒alon actuel", channel.name);
-
       const serverConfig = await ServerConfig.findOne({
         serverID: interaction.guild.id
       });
 
-      await interaction.update({
-        components: buildConfigComponents(!!serverConfig?.logChannelID)
-      });
+      await updateConfigEmbed(interaction, "𝐒alon actuel", channel.name, buildConfigComponents(!!serverConfig?.logChannelID));
     }
 
     // Saviez-vous : boutons et menus de l'écran /setconfig
@@ -1897,15 +1889,11 @@ module.exports = {
         { upsert: true }
       );
 
-      await updateConfigEmbed(interaction, "𝐒alon actuel", channel.name);
-
       const serverConfig = await ServerConfig.findOne({
         serverID: interaction.guild.id
       });
 
-      await interaction.update({
-        components: buildConfigComponents(!!serverConfig?.reglementChannelID)
-      });
+      await updateConfigEmbed(interaction, "𝐒alon actuel", channel.name, buildConfigComponents(!!serverConfig?.reglementChannelID));
     }
     if (interaction.customId === "REGL_PUSH") { 
       let serverConfig = await ServerConfig.findOne({
@@ -2005,11 +1993,7 @@ module.exports = {
         }
       );
 
-      await updateConfigEmbed(interaction, "𝐒alon actuel", "𝐍on défini");
-
-      await interaction.update({
-        components: buildConfigComponents(false)
-      });
+      await updateConfigEmbed(interaction, "𝐒alon actuel", "𝐍on défini", buildConfigComponents(false));
     }
 
 
@@ -4054,7 +4038,7 @@ module.exports = {
           }
   
           await ServerRoleMenu.deleteMany({ serverID: serverID });
-          await interaction.reply('Le salon des 𝐑ôles a été réinitialisé avec succès et toutes les données de menus de rôles ont été supprimées.');
+          await interaction.reply({ content: 'Le salon des 𝐑ôles a été réinitialisé avec succès et toutes les données de menus de rôles ont été supprimées.', flags: MessageFlags.Ephemeral });
       } catch (error) {
           console.error('Error handling ROLECHANNEL_DESAC:', error);
           await interaction.followUp({ content: "Une erreur est survenue lors de la réinitialisation.", flags: MessageFlags.Ephemeral });
@@ -4076,7 +4060,7 @@ module.exports = {
     
       try {
         await serverConfig.save();
-        await interaction.reply('Le __salon__ ainsi que le __rôle__ de 𝐖elcome ont été réinitialisées avec succès !');
+        await interaction.reply({ content: 'Le __salon__ ainsi que le __rôle__ de 𝐖elcome ont été réinitialisées avec succès !', flags: MessageFlags.Ephemeral });
       } catch (error) {
         console.error('Error updating ServerConfig:', error);
       }
@@ -4095,7 +4079,7 @@ module.exports = {
     
       try {
         await serverConfig.save();
-        await interaction.reply('Le __salon__ pour l\'𝐈mplications a été réinitialisé avec succès !');
+        await interaction.reply({ content: 'Le __salon__ pour l\'𝐈mplications a été réinitialisé avec succès !', flags: MessageFlags.Ephemeral });
       } catch (error) {
         console.error('Error updating ServerConfig:', error);
       }
@@ -4114,7 +4098,7 @@ module.exports = {
     
       try {
         await serverConfig.save();
-        await interaction.reply('Le __salon__ pour les 𝐒uggestions a été réinitialisé avec succès !');
+        await interaction.reply({ content: 'Le __salon__ pour les 𝐒uggestions a été réinitialisé avec succès !', flags: MessageFlags.Ephemeral });
       } catch (error) {
         console.error('Error updating ServerConfig:', error);
       }
@@ -4133,7 +4117,7 @@ module.exports = {
     
       try {
         await serverConfig.save();
-        await interaction.reply('Le __salon__ pour le 𝐃aily a été réinitialisé avec succès !');
+        await interaction.reply({ content: 'Le __salon__ pour le 𝐃aily a été réinitialisé avec succès !', flags: MessageFlags.Ephemeral });
       } catch (error) {
         console.error('Error updating ServerConfig:', error);
       }
@@ -4157,7 +4141,7 @@ module.exports = {
     
       try {
         await serverConfig.save();
-        await interaction.reply('Le __salon__ et le __rôle admin__ pour les 𝐓icket a été réinitialisé avec succès !');
+        await interaction.reply({ content: 'Le __salon__ et le __rôle admin__ pour les 𝐓icket a été réinitialisé avec succès !', flags: MessageFlags.Ephemeral });
       } catch (error) {
         console.error('Error updating ServerConfig:', error);
       }
@@ -4172,11 +4156,11 @@ module.exports = {
           if (updatedBingoConfig) {
               interaction.reply({content: '丨𝐋e \`𝐁ingo\` a été désactivé et le prochain temps de bingo enlevé.',  flags: MessageFlags.Ephemeral });
           } else {
-              interaction.reply('Configuration du bingo introuvable pour ce serveur.');
+              interaction.reply({ content: 'Configuration du bingo introuvable pour ce serveur.', flags: MessageFlags.Ephemeral });
           }
       }).catch(error => {
           console.error('Erreur lors de la mise à jour du statut du bingo:', error);
-          interaction.reply('Une erreur s\'est produite lors de la désactivation du bingo.');
+          interaction.reply({ content: 'Une erreur s\'est produite lors de la désactivation du bingo.', flags: MessageFlags.Ephemeral });
       });
   
       // Mettre à jour la configuration du serveur pour enlever le salon du bingo

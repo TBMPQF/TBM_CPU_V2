@@ -25,8 +25,13 @@ function construireEmbedSaviezVous(guild) {
     .setFooter({ text: `${enGras("Cordialement, l'équipe")} ${guild.name}`, iconURL: icone });
 }
 
-async function envoyerSaviezVous(salon) {
-  await salon.send({ embeds: [construireEmbedSaviezVous(salon.guild)] });
+// Publie un fait. Le fait précédent est d'abord supprimé, s'il est encore accessible et supprimable, pour ne pas encombrer le salon.
+async function envoyerSaviezVous(salon, idPrecedent) {
+  if (idPrecedent) {
+    const precedent = await salon.messages.fetch(idPrecedent).catch(() => null);
+    if (precedent?.deletable) await precedent.delete().catch(() => {});
+  }
+  return salon.send({ embeds: [construireEmbedSaviezVous(salon.guild)] });
 }
 
 function construireBoutons(hasSalon) {
@@ -102,8 +107,7 @@ async function enregistrerSalonSaviezVous(interaction) {
     { saviezVousChannelID: salon.id, saviezVousChannelName: salon.name },
     { upsert: true }
   );
-  await updateConfigEmbed(interaction, "𝐒alon actuel", salon.name);
-  return interaction.update({ components: [construireBoutons(true), buildBaseSelectMenuRow("after")] });
+  return updateConfigEmbed(interaction, "𝐒alon actuel", salon.name, [construireBoutons(true), buildBaseSelectMenuRow("after")]);
 }
 
 // Bouton « Envoyer » : publie un fait tout de suite (le compteur des 24 h repart de zéro).
@@ -122,8 +126,11 @@ async function envoyerSaviezVousMaintenant(interaction) {
     return interaction.editReply({ content: "😵丨Le salon du 𝐒aviez-vous est introuvable. Reconfigure-le." });
   }
 
-  await envoyerSaviezVous(salon);
-  await ServerConfig.updateOne({ serverID: interaction.guild.id }, { saviezVousDernierEnvoi: new Date() });
+  const envoye = await envoyerSaviezVous(salon, serverConfig.saviezVousMessageID);
+  await ServerConfig.updateOne(
+    { serverID: interaction.guild.id },
+    { saviezVousDernierEnvoi: new Date(), saviezVousMessageID: envoye.id }
+  );
   return interaction.editReply({ content: `🤘丨Le fait du jour est envoyé dans ${salon}.` });
 }
 
@@ -131,10 +138,9 @@ async function envoyerSaviezVousMaintenant(interaction) {
 async function reinitialiserSaviezVous(interaction) {
   await ServerConfig.findOneAndUpdate(
     { serverID: interaction.guild.id },
-    { saviezVousChannelID: null, saviezVousChannelName: null }
+    { saviezVousChannelID: null, saviezVousChannelName: null, saviezVousMessageID: null }
   );
-  await updateConfigEmbed(interaction, "𝐒alon actuel", "𝐍on défini");
-  return interaction.update({ components: [construireBoutons(false), buildBaseSelectMenuRow("after")] });
+  return updateConfigEmbed(interaction, "𝐒alon actuel", "𝐍on défini", [construireBoutons(false), buildBaseSelectMenuRow("after")]);
 }
 
 module.exports = {

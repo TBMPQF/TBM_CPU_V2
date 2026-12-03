@@ -18,9 +18,11 @@ module.exports = {
       .setDescription(`𝐁ienvenue dans le centre de **configuration du bot** ! \n𝐈ci, tu as le pouvoir de personnaliser chaque détail : modifie les messages, modifie les rôles, choisis les salons pour chaque fonctionnalité, et bien plus ! ⚙️\n\n 𝐅ais-en un bot à ton image, prêt à briller et à rendre ton serveur unique ! 🚀`);
 
     try {
+      // Réponse éphémère : la configuration n'apparaît que pour l'administrateur qui l'ouvre.
       await interaction.reply({
         embeds: [configEMBED],
         components: [buildBaseSelectMenuRow()],
+        flags: Discord.MessageFlags.Ephemeral,
       });
     } catch (err) {
       console.error(err);
