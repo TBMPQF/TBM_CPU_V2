@@ -231,7 +231,12 @@ module.exports = {
 
       /* ========= SAVIEZ-VOUS ========= */
       case "SAVIEZVOUS": {
-        const { embed, boutons } = construireConfigSaviezVous(serverConfig);
+        // Nom du salon lu dans le cache seulement si la configuration ne le contient pas encore.
+        const nomSalonConnu =
+          serverConfig?.saviezVousChannelID && !serverConfig.saviezVousChannelName
+            ? interaction.guild.channels.cache.get(serverConfig.saviezVousChannelID)?.name
+            : undefined;
+        const { embed, boutons } = construireConfigSaviezVous(serverConfig, nomSalonConnu);
         return interaction.update({ embeds: [embed], components: [boutons, buildBaseSelectMenuRow("after")] });
       }
 
