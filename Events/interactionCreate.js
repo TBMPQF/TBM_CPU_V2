@@ -36,7 +36,15 @@ const TwitchStreamers = require("../models/TwitchStreamers")
 const messagesRandom = require('../models/messageRandom');
 const { createCanvas, loadImage } = require("@napi-rs/canvas");
 const { updateConfigEmbed } = require("../utils/updateconfigEmbed");
-const { ouvrirTicket, basculerBlocage, menuCategoriesTicket } = require("../utils/tickets");
+const { ouvrirTicket, basculerBlocage, envoyerPanneauTicket } = require("../utils/tickets");
+const { buildBaseSelectMenuRow } = require("../utils/menuSetconfig");
+const { assurerFilErreurs } = require("../utils/filErreurs");
+const {
+  ouvrirChoixSalonSaviezVous,
+  enregistrerSalonSaviezVous,
+  envoyerSaviezVousMaintenant,
+  reinitialiserSaviezVous,
+} = require("../utils/saviezVous");
 
 const ETAT_DB = {
   ACTIF: '𝐀𝐂𝐓𝐈𝐅',
@@ -1727,26 +1735,6 @@ module.exports = {
       });
     }
     if (interaction.customId === "LOG_DESAC") { // Bouton pour réinitialiser le salon des logs
-      function buildBaseSelectMenuRow() {
-        return new ActionRowBuilder().addComponents(
-          new StringSelectMenuBuilder()
-            .setCustomId("setConfigCustomID")
-            .setPlaceholder("𝐐ue veux-tu configurer d'autre ?")
-            .addOptions(
-              { label: "丨𝐋og", emoji: "📝", value: "LOG" },
-              { label: "丨𝐓witch", emoji: "🎥", value: "TWITCH" },
-              { label: "丨𝐑èglement", emoji: "📜", value: "REGLEMENT" },
-              { label: "丨𝐑ôles 𝐌enu", emoji: "🎭", value: "ROLECHANNEL" },
-              { label: "丨𝐖elcome", emoji: "👋", value: "WELCOME" },
-              { label: "丨𝐈mplications", emoji: "🏆", value: "IMPLICATION" },
-              { label: "丨𝐒uggestions", emoji: "💡", value: "SUGGESTION" },
-              { label: "丨𝐃aily", emoji: "💵", value: "DAILY" },
-              { label: "丨𝐑ôles des 𝐍iveaux", emoji: "🧪", value: "ROLES" },
-              { label: "丨𝐓icket", emoji: "🎫", value: "TICKET" },
-              { label: "丨𝐁ingo", emoji: "🎱", value: "BINGO" }
-            )
-        );
-      }
       function buildConfigComponents(hasLogChannel = false) {
         const logButton = new ButtonBuilder()
           .setCustomId("LOG_BUTTON")
@@ -1766,7 +1754,7 @@ module.exports = {
           resetButton
         );
 
-        const mainSelectMenuRow = buildBaseSelectMenuRow();
+        const mainSelectMenuRow = buildBaseSelectMenuRow("after");
 
         return [buttonsRow, mainSelectMenuRow];
       }
@@ -1785,26 +1773,6 @@ module.exports = {
       });
     }
     if (interaction.customId === "LOG_SELECT_CHANNEL") { // Sélection du salon des logs dans le menu déroulant
-      function buildBaseSelectMenuRow() {
-        return new ActionRowBuilder().addComponents(
-          new StringSelectMenuBuilder()
-            .setCustomId("setConfigCustomID")
-            .setPlaceholder("丨𝐐ue veux-tu configurer d'autre ?")
-            .addOptions(
-              { label: "丨𝐋og", emoji: "📝", value: "LOG" },
-              { label: "丨𝐓witch", emoji: "🎥", value: "TWITCH" },
-              { label: "丨𝐑èglement", emoji: "📜", value: "REGLEMENT" },
-              { label: "丨𝐑ôles 𝐌enu", emoji: "🎭", value: "ROLECHANNEL" },
-              { label: "丨𝐖elcome", emoji: "👋", value: "WELCOME" },
-              { label: "丨𝐈mplications", emoji: "🏆", value: "IMPLICATION" },
-              { label: "丨𝐒uggestions", emoji: "💡", value: "SUGGESTION" },
-              { label: "丨𝐃aily", emoji: "💵", value: "DAILY" },
-              { label: "丨𝐑ôles des 𝐍iveaux", emoji: "🧪", value: "ROLES" },
-              { label: "丨𝐓icket", emoji: "🎫", value: "TICKET" },
-              { label: "丨𝐁ingo", emoji: "🎱", value: "BINGO" }
-            )
-        );
-      }
       function buildConfigComponents(hasLogChannel = false) {
         const logButton = new ButtonBuilder()
           .setCustomId("LOG_BUTTON")
@@ -1824,7 +1792,7 @@ module.exports = {
           resetButton
         );
 
-        const mainSelectMenuRow = buildBaseSelectMenuRow();
+        const mainSelectMenuRow = buildBaseSelectMenuRow("after");
 
         return [buttonsRow, mainSelectMenuRow];
       }
@@ -1841,6 +1809,9 @@ module.exports = {
         { upsert: true }
       );
 
+      // Le fil ERROR du salon Log reçoit les rapports d'erreurs : il est préparé tout de suite.
+      assurerFilErreurs(channel).catch((erreur) => console.error("[ERREURS] Fil ERROR impossible à préparer :", erreur));
+
       await updateConfigEmbed(interaction, "𝐒alon actuel", channel.name);
 
       const serverConfig = await ServerConfig.findOne({
@@ -1852,6 +1823,19 @@ module.exports = {
       });
     }
 
+    // Saviez-vous : boutons et menus de l'écran /setconfig
+    if (interaction.customId === "SAVIEZVOUS_BUTTON") { // Bouton pour ajouter/modifier le salon du saviez-vous
+      return ouvrirChoixSalonSaviezVous(interaction);
+    }
+    if (interaction.customId === "SAVIEZVOUS_SELECT_CHANNEL") { // Sélection du salon du saviez-vous
+      return enregistrerSalonSaviezVous(interaction);
+    }
+    if (interaction.customId === "SAVIEZVOUS_PUSH") { // Bouton « Envoyer » : publie un fait tout de suite
+      return envoyerSaviezVousMaintenant(interaction);
+    }
+    if (interaction.customId === "SAVIEZVOUS_DESAC") { // Bouton pour réinitialiser le saviez-vous
+      return reinitialiserSaviezVous(interaction);
+    }
     if (interaction.customId === "REGL_BUTTON") { // Bouton pour ajouter/modifier le salon du règlement
       const textChannels = interaction.guild.channels.cache
         .filter(c => c.type === ChannelType.GuildText)
@@ -1878,26 +1862,6 @@ module.exports = {
       });
     }
     if (interaction.customId === "REGL_SELECT_CHANNEL") { // Sélection du salon du règlement
-      function buildBaseSelectMenuRow() {
-        return new ActionRowBuilder().addComponents(
-          new StringSelectMenuBuilder()
-            .setCustomId("setConfigCustomID")
-            .setPlaceholder("丨𝐐ue veux-tu configurer d'autre ?")
-            .addOptions(
-              { label: "丨𝐋og", emoji: "📝", value: "LOG" },
-              { label: "丨𝐓witch", emoji: "🎥", value: "TWITCH" },
-              { label: "丨𝐑èglement", emoji: "📜", value: "REGLEMENT" },
-              { label: "丨𝐑ôles 𝐌enu", emoji: "🎭", value: "ROLECHANNEL" },
-              { label: "丨𝐖elcome", emoji: "👋", value: "WELCOME" },
-              { label: "丨𝐈mplications", emoji: "🏆", value: "IMPLICATION" },
-              { label: "丨𝐒uggestions", emoji: "💡", value: "SUGGESTION" },
-              { label: "丨𝐃aily", emoji: "💵", value: "DAILY" },
-              { label: "丨𝐑ôles des 𝐍iveaux", emoji: "🧪", value: "ROLES" },
-              { label: "丨𝐓icket", emoji: "🎫", value: "TICKET" },
-              { label: "丨𝐁ingo", emoji: "🎱", value: "BINGO" }
-            )
-        );
-      }
       function buildConfigComponents(hasReglChannel = false) {
         const reglButton = new ButtonBuilder()
           .setCustomId("REGL_BUTTON")
@@ -1917,7 +1881,7 @@ module.exports = {
           resetButton
         );
 
-        return [buttonsRow, buildBaseSelectMenuRow()];
+        return [buttonsRow, buildBaseSelectMenuRow("after")];
       }
 
       const channelId = interaction.values[0];
@@ -2008,26 +1972,6 @@ module.exports = {
       await interaction.reply({ content: "✅ Règlement validé. Bienvenue !", flags: MessageFlags.Ephemeral });
     }
     if (interaction.customId === "REGL_DESAC") { // Bouton pour réinitialiser le règlement
-      function buildBaseSelectMenuRow() {
-        return new ActionRowBuilder().addComponents(
-          new StringSelectMenuBuilder()
-            .setCustomId("setConfigCustomID")
-            .setPlaceholder("𝐐ue veux-tu configurer d'autre ?")
-            .addOptions(
-              { label: "丨𝐋og", emoji: "📝", value: "LOG" },
-              { label: "丨𝐓witch", emoji: "🎥", value: "TWITCH" },
-              { label: "丨𝐑èglement", emoji: "📜", value: "REGLEMENT" },
-              { label: "丨𝐑ôles 𝐌enu", emoji: "🎭", value: "ROLECHANNEL" },
-              { label: "丨𝐖elcome", emoji: "👋", value: "WELCOME" },
-              { label: "丨𝐈mplications", emoji: "🏆", value: "IMPLICATION" },
-              { label: "丨𝐒uggestions", emoji: "💡", value: "SUGGESTION" },
-              { label: "丨𝐃aily", emoji: "💵", value: "DAILY" },
-              { label: "丨𝐑ôles des 𝐍iveaux", emoji: "🧪", value: "ROLES" },
-              { label: "丨𝐓icket", emoji: "🎫", value: "TICKET" },
-              { label: "丨𝐁ingo", emoji: "🎱", value: "BINGO" }
-            )
-        );
-      }
 
       function buildConfigComponents(hasReglChannel = false) {
         const reglButton = new ButtonBuilder()
@@ -2048,7 +1992,7 @@ module.exports = {
           resetButton
         );
 
-        return [buttonsRow, buildBaseSelectMenuRow()];
+        return [buttonsRow, buildBaseSelectMenuRow("after")];
       }
 
       await ServerConfig.findOneAndUpdate(
@@ -2928,40 +2872,8 @@ module.exports = {
           }, 1000);
       });
     }
-    if (interaction.customId === "TICKET_PUSH") { 
-      let serverConfig = await ServerConfig.findOne({
-        serverID: interaction.guild.id,
-      });
-      if (!serverConfig || !serverConfig.ticketChannelID) {
-        return interaction.reply({
-          content:
-            "Aucun salon pour les 𝐓ickets n'est configuré pour ce serveur. Veuillez en __configurer__ un en séléctionnant `Modifié Salon`.",
-          flags: MessageFlags.Ephemeral,
-        });
-      }
-      const TicketEmbed = new EmbedBuilder()
-        .setColor("#b3c7ff")
-        .setTitle(`―――――― :inbox_tray: 𝐎uvrir un 𝐓icket :inbox_tray: ――――――`)
-        .setDescription(
-          `\n**𝐌erci de respecter les règles concernant les \`𝐓ickets\` !**\n\n\`1.\` 𝐍e pas créer de ticket sans raison.\n\n\`2.\` 𝐍e pas mentionner le staff sauf si vous n'avez pas eu de réponse durant 24h.\n\n\`3.\` 𝐍e pas créer de ticket pour insulter le staff ou une autre personne.`
-        )
-        .setThumbnail(interaction.guild.iconURL())
-        .setFooter({
-          text: `𝐂ordialement, l'équipe ${interaction.guild.name}`,
-          iconURL: interaction.guild.iconURL(),
-        });
-
-      const rowPushTicket = menuCategoriesTicket();
-      const ticketChannel = bot.channels.cache.get(
-        serverConfig.ticketChannelID
-      );
-      if (ticketChannel) {
-        ticketChannel.send({
-          embeds: [TicketEmbed],
-          components: [rowPushTicket],
-        });
-        return interaction.reply({ content: "Embed crée.", flags: MessageFlags.Ephemeral });
-      }
+    if (interaction.customId === "TICKET_PUSH") { // Bouton « Envoyer » : publie le panneau des tickets dans le salon configuré
+      return envoyerPanneauTicket(interaction, bot);
     }
     if (interaction.customId === "TICKET_ROLE") { // OK
       if (!interaction.guild) {

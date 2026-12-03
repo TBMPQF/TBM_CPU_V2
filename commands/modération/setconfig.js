@@ -1,4 +1,5 @@
 const Discord = require("discord.js");
+const { buildBaseSelectMenuRow } = require("../../utils/menuSetconfig");
 
 module.exports = {
   name: "setconfig",
@@ -16,72 +17,10 @@ module.exports = {
       .setThumbnail(guild.iconURL({ dynamic: true, size: 512 }))
       .setDescription(`𝐁ienvenue dans le centre de **configuration du bot** ! \n𝐈ci, tu as le pouvoir de personnaliser chaque détail : modifie les messages, modifie les rôles, choisis les salons pour chaque fonctionnalité, et bien plus ! ⚙️\n\n 𝐅ais-en un bot à ton image, prêt à briller et à rendre ton serveur unique ! 🚀`);
 
-    const SelectMenu = new Discord.ActionRowBuilder().addComponents(
-      new Discord.StringSelectMenuBuilder()
-        .setCustomId("setConfigCustomID")
-        .setPlaceholder("𝐐ue veux-tu configurer ?")
-        .addOptions(
-          {
-            label: "丨𝐋og",
-            emoji: "📝",
-            value: "LOG",
-          },
-          {
-            label: "丨𝐓witch",
-            emoji: "🎥",
-            value: "TWITCH",
-          },
-          {
-            label: "丨𝐑èglement",
-            emoji: "📜",
-            value: "REGLEMENT",
-          },
-          {
-            label: "丨𝐑ôles 𝐌enu",
-            emoji: "🎭",
-            value: "ROLECHANNEL",
-          },
-          {
-            label: "丨𝐖elcome",
-            emoji: "👋",
-            value: "WELCOME",
-          },
-          {
-            label: "丨𝐈mplications",
-            emoji: "🏆",
-            value: "IMPLICATION",
-          },
-          {
-            label: "丨𝐒uggestions",
-            emoji: "💡",
-            value: "SUGGESTION",
-          },
-          {
-            label: "丨𝐃aily",
-            emoji: "💵",
-            value: "DAILY",
-          },
-          {
-            label: "丨𝐑ôles des 𝐍iveaux",
-            emoji: "🧪",
-            value: "ROLES",
-          },
-          {
-            label: "丨𝐓icket",
-            emoji: "🎫",
-            value: "TICKET",
-          },
-          {
-            label: "丨𝐁ingo",
-            emoji: "🎱",
-            value: "BINGO",
-          }
-        )
-    );
     try {
       await interaction.reply({
         embeds: [configEMBED],
-        components: [SelectMenu],
+        components: [buildBaseSelectMenuRow()],
       });
     } catch (err) {
       console.error(err);

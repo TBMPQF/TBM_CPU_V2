@@ -1,0 +1,15 @@
+# Mise à jour des modules npm une fois par mois.
+# Les mises à jour mineures et correctives sont regroupées dans une seule PR ;
+# les mises à jour majeures arrivent chacune dans sa propre PR, pour être relues séparément.
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 5
+    groups:
+      mises-a-jour-mineures:
+        update-types:
+          - "minor"
+          - "patch"

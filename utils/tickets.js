@@ -1,5 +1,5 @@
-// Tickets : ouverture par menu déroulant, blocage par le staff, délai entre messages,
-// et fermeture automatique des tickets restés sans activité.
+// Tickets : panneau à menu déroulant publié depuis /setconfig, ouverture, blocage par le staff,
+// délai entre messages, fermeture des tickets vides (sans message de l'auteur) et des tickets inactifs.
 const {
   ActionRowBuilder,
   ButtonBuilder,
@@ -12,14 +12,17 @@ const {
 } = require("discord.js");
 const ServerConfig = require("../models/serverConfig");
 const { pause, DELAI_ENTRE_APPELS_MS } = require("./cadence");
-const { enGras } = require("./typographie");
 
 const MARQUEUR_TICKET = "𝐓icket丨";
 const ID_DISBOARD = "302050872383242240";
 const DELAI_MESSAGE_TICKET_SECONDES = 5; // délai minimum entre deux messages d'un membre (slowmode)
 const DELAI_AVERTISSEMENT_MS = 48 * 60 * 60 * 1000; // inactivité avant avertissement
 const DELAI_FERMETURE_MS = 24 * 60 * 60 * 1000; // délai après l'avertissement avant fermeture
-const MARQUEUR_AVERTISSEMENT = "inactif";
+const DELAI_TICKET_VIDE_AVERTISSEMENT_MS = 10 * 60 * 1000; // ticket sans message de l'auteur : avertissement après 10 min
+const DELAI_TICKET_VIDE_FERMETURE_MS = 5 * 60 * 1000; // puis fermeture 5 min après l'avertissement
+// Les avertissements sont écrits en clair (sans gras) : le bot les reconnaît à ces mots.
+const MARQUEUR_AVERTISSEMENT_INACTIF = "Ce ticket est inactif";
+const MARQUEUR_AVERTISSEMENT_VIDE = "Ce ticket est vide";
 
 const CATEGORIES = [
   { value: "question", label: "Question", emoji: "❓", description: "Une question sur le serveur ou sur le bot" },
@@ -57,6 +60,51 @@ function ligneActionsTicket(bloque) {
       .setLabel(bloque ? "Débloquer le ticket" : "Bloquer le ticket")
       .setStyle(bloque ? ButtonStyle.Success : ButtonStyle.Secondary)
   );
+}
+
+// Message du panneau : règles et menu déroulant pour ouvrir un ticket.
+function construirePanneauTicket(guild) {
+  const icone = guild.iconURL() ?? undefined;
+  const embed = new EmbedBuilder()
+    .setColor("#b3c7ff")
+    .setTitle(`―――――― :inbox_tray: 𝐎uvrir un 𝐓icket :inbox_tray: ――――――`)
+    .setDescription(
+      `\n**𝐌erci de respecter les règles concernant les \`𝐓ickets\` !**\n\n\`1.\` 𝐍e pas créer de ticket sans raison.\n\n\`2.\` 𝐍e pas mentionner le staff sauf si vous n'avez pas eu de réponse durant 24h.\n\n\`3.\` 𝐍e pas créer de ticket pour insulter le staff ou une autre personne.\n\n\`4.\` 𝐔n ticket sans message de ta part est fermé automatiquement au bout de 15 minutes.`
+    )
+    .setFooter({ text: `𝐂ordialement, l'équipe ${guild.name}`, iconURL: icone });
+  if (icone) embed.setThumbnail(icone);
+  return embed;
+}
+
+// Bouton « Envoyer » de /setconfig → TICKET : publie le panneau dans le salon des tickets.
+// Le panneau précédent est supprimé pour ne pas en avoir deux.
+async function envoyerPanneauTicket(interaction, bot) {
+  const serverConfig = await ServerConfig.findOne({ serverID: interaction.guild.id });
+  if (!serverConfig?.ticketChannelID) {
+    return interaction.reply({
+      content: "Aucun salon pour les 𝐓ickets n'est configuré pour ce serveur. Veuillez en __configurer__ un en séléctionnant `Modifié Salon`.",
+      flags: MessageFlags.Ephemeral,
+    });
+  }
+
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const salon = await bot.channels.fetch(serverConfig.ticketChannelID).catch(() => null);
+  if (!salon) {
+    return interaction.editReply({ content: "😵丨Le salon des tickets est introuvable. Reconfigure-le dans `/setconfig`." });
+  }
+
+  if (serverConfig.ticketPanelMessageID) {
+    const precedent = await salon.messages.fetch(serverConfig.ticketPanelMessageID).catch(() => null);
+    if (precedent) await precedent.delete().catch(() => {});
+  }
+
+  const panneau = await salon.send({
+    embeds: [construirePanneauTicket(interaction.guild)],
+    components: [menuCategoriesTicket()],
+  });
+  await ServerConfig.updateOne({ serverID: interaction.guild.id }, { ticketPanelMessageID: panneau.id });
+
+  return interaction.editReply({ content: `🤘丨Le panneau des tickets est envoyé dans ${salon}.` });
 }
 
 // Ouvre un ticket. valeurCategorie : choix du menu déroulant, ou null pour les anciens boutons.
@@ -170,10 +218,10 @@ async function basculerBlocage(interaction) {
   );
 }
 
-// Décision pure : à partir du dernier message du ticket, faut-il avertir, fermer ou attendre ?
+// Décision pure : ticket inactif depuis 48 h, puis fermé 24 h après l'avertissement.
 function decisionInactivite({ auteurId, contenu, dateDernierMessage }, maintenant, botId) {
   const ecoule = maintenant - dateDernierMessage;
-  const estAvertissement = auteurId === botId && (contenu ?? "").includes(MARQUEUR_AVERTISSEMENT);
+  const estAvertissement = auteurId === botId && (contenu ?? "").includes(MARQUEUR_AVERTISSEMENT_INACTIF);
 
   if (estAvertissement) return ecoule >= DELAI_FERMETURE_MS ? "fermer" : "attendre";
   return ecoule >= DELAI_AVERTISSEMENT_MS ? "avertir" : "attendre";
@@ -189,7 +237,7 @@ async function controlerTicketInactif(salon, botId, maintenant = Date.now()) {
   const action = decisionInactivite(etat, maintenant, botId);
   if (action === "avertir") {
     await salon.send(
-      `⏳丨${enGras("Ce ticket est inactif depuis 48 heures. Il sera fermé dans 24 heures s'il n'y a pas de nouveau message.")}`
+      `⏳丨${MARQUEUR_AVERTISSEMENT_INACTIF} depuis 48 heures. Il sera fermé dans 24 heures s'il n'y a pas de nouveau message.`
     );
   } else if (action === "fermer") {
     await salon.delete("Ticket inactif : fermé automatiquement");
@@ -197,14 +245,63 @@ async function controlerTicketInactif(salon, botId, maintenant = Date.now()) {
   return action;
 }
 
+// Décision pure : ticket sans aucun message de son auteur.
+// Avertissement 10 min après l'ouverture, fermeture 5 min après l'avertissement.
+function decisionTicketVide({ auteurAEcrit, dateOuverture, dateAvertissement }, maintenant) {
+  if (auteurAEcrit) return "rien";
+  if (dateAvertissement == null) {
+    return maintenant - dateOuverture >= DELAI_TICKET_VIDE_AVERTISSEMENT_MS ? "avertir" : "attendre";
+  }
+  return maintenant - dateAvertissement >= DELAI_TICKET_VIDE_FERMETURE_MS ? "fermer" : "attendre";
+}
+
+async function controlerTicketVide(salon, botId, maintenant = Date.now()) {
+  const messages = await salon.messages.fetch({ limit: 100 });
+  // Au-delà de 100 messages, l'historique n'est plus complet : on ne tranche pas.
+  if (messages.size >= 100) return "rien";
+
+  // Le message d'ouverture, le plus ancien du salon, mentionne l'auteur.
+  const ouverture = messages.last();
+  const idAuteur =
+    ouverture?.author.id === botId
+      ? ouverture.embeds[0]?.description?.match(/<@!?(\d+)>/)?.[1]
+      : undefined;
+  if (!idAuteur) return "rien";
+
+  const auteurAEcrit = messages.some((m) => m.author.id === idAuteur);
+  const avertissement = messages.find(
+    (m) => m.author.id === botId && m.content.includes(MARQUEUR_AVERTISSEMENT_VIDE)
+  );
+
+  const action = decisionTicketVide(
+    {
+      auteurAEcrit,
+      dateOuverture: salon.createdTimestamp,
+      dateAvertissement: avertissement?.createdTimestamp ?? null,
+    },
+    maintenant
+  );
+
+  if (action === "avertir") {
+    await salon.send(
+      `⏳丨${MARQUEUR_AVERTISSEMENT_VIDE} : <@${idAuteur}>, écris ton problème ici dans les 5 minutes, sinon le ticket sera fermé automatiquement.`
+    );
+  } else if (action === "fermer") {
+    await salon.delete("Ticket vide : aucun message de l'auteur, fermé automatiquement");
+  }
+  return action;
+}
+
 // Parcourt les tickets de chaque serveur, un par un, avec une pause entre chaque appel.
+function ticketsDuServeur(guild) {
+  return guild.channels.cache.filter(
+    (salon) => salon.name?.includes(MARQUEUR_TICKET) && typeof salon.send === "function"
+  );
+}
+
 async function controlerTicketsInactifs(bot, maintenant = Date.now()) {
   for (const guild of bot.guilds.cache.values()) {
-    const salons = guild.channels.cache.filter(
-      (salon) => salon.name?.includes(MARQUEUR_TICKET) && typeof salon.send === "function"
-    );
-
-    for (const salon of salons.values()) {
+    for (const salon of ticketsDuServeur(guild).values()) {
       await pause(DELAI_ENTRE_APPELS_MS);
       try {
         await controlerTicketInactif(salon, bot.user.id, maintenant);
@@ -215,15 +312,37 @@ async function controlerTicketsInactifs(bot, maintenant = Date.now()) {
   }
 }
 
+async function controlerTicketsVides(bot, maintenant = Date.now()) {
+  for (const guild of bot.guilds.cache.values()) {
+    for (const salon of ticketsDuServeur(guild).values()) {
+      await pause(DELAI_ENTRE_APPELS_MS);
+      try {
+        await controlerTicketVide(salon, bot.user.id, maintenant);
+      } catch (erreur) {
+        console.error(`[TICKETS VIDES] Contrôle impossible sur le salon ${salon.id} :`, erreur);
+      }
+    }
+  }
+}
+
 module.exports = {
   CATEGORIES,
   MARQUEUR_TICKET,
+  MARQUEUR_AVERTISSEMENT_INACTIF,
+  MARQUEUR_AVERTISSEMENT_VIDE,
   DELAI_AVERTISSEMENT_MS,
   DELAI_FERMETURE_MS,
+  DELAI_TICKET_VIDE_AVERTISSEMENT_MS,
+  DELAI_TICKET_VIDE_FERMETURE_MS,
   menuCategoriesTicket,
   ligneActionsTicket,
+  construirePanneauTicket,
+  envoyerPanneauTicket,
   ouvrirTicket,
   basculerBlocage,
   decisionInactivite,
+  decisionTicketVide,
+  controlerTicketVide,
   controlerTicketsInactifs,
+  controlerTicketsVides,
 };

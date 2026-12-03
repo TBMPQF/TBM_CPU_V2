@@ -3,31 +3,11 @@ const {
   ButtonBuilder,
   ActionRowBuilder,
   ButtonStyle,
-  StringSelectMenuBuilder,
 } = require("discord.js");
 const ServerConfig = require("../models/serverConfig");
 const Bingo = require("../models/bingo");
-
-function buildBaseSelectMenuRow() {
-  return new ActionRowBuilder().addComponents(
-    new StringSelectMenuBuilder()
-      .setCustomId("setConfigCustomID")
-      .setPlaceholder("𝐐ue veux-tu configurer ?")
-      .addOptions(
-        { label: "丨𝐋og", emoji: "📝", value: "LOG" },
-        { label: "丨𝐓witch", emoji: "🎥", value: "TWITCH" },
-        { label: "丨𝐑èglement", emoji: "📜", value: "REGLEMENT" },
-        { label: "丨𝐑ôles 𝐌enu", emoji: "🎭", value: "ROLECHANNEL" },
-        { label: "丨𝐖elcome", emoji: "👋", value: "WELCOME" },
-        { label: "丨𝐈mplications", emoji: "🏆", value: "IMPLICATION" },
-        { label: "丨𝐒uggestions", emoji: "💡", value: "SUGGESTION" },
-        { label: "丨𝐃aily", emoji: "💵", value: "DAILY" },
-        { label: "丨𝐑ôles des 𝐍iveaux", emoji: "🧪", value: "ROLES" },
-        { label: "丨𝐓icket", emoji: "🎫", value: "TICKET" },
-        { label: "丨𝐁ingo", emoji: "🎱", value: "BINGO" }
-      )
-  );
-}
+const { buildBaseSelectMenuRow } = require("../utils/menuSetconfig");
+const { construireConfigSaviezVous } = require("../utils/saviezVous");
 
 const ETAT_DB = { ACTIF: "𝐀𝐂𝐓𝐈𝐅", INACTIF: "𝐈𝐍𝐀𝐂𝐓𝐈𝐅" };
 
@@ -76,32 +56,6 @@ module.exports = {
     const serverID = interaction.guild.id;
     const serverConfig = await ServerConfig.findOne({ serverID });
     const selectedOption = interaction.values[0];
-    const baseMenu = buildBaseSelectMenuRow();
-
-    function buildBaseSelectMenuRow(mode = "base") {
-      return new ActionRowBuilder().addComponents(
-        new StringSelectMenuBuilder()
-          .setCustomId("setConfigCustomID")
-          .setPlaceholder(
-            mode === "after"
-              ? "𝐐ue veux-tu configurer d'autre ?"
-              : "𝐐ue veux-tu configurer ?"
-          )
-          .addOptions(
-            { label: "丨𝐋og", emoji: "📝", value: "LOG" },
-            { label: "丨𝐓witch", emoji: "🎥", value: "TWITCH" },
-            { label: "丨𝐑èglement", emoji: "📜", value: "REGLEMENT" },
-            { label: "丨𝐑ôles 𝐌enu", emoji: "🎭", value: "ROLECHANNEL" },
-            { label: "丨𝐖elcome", emoji: "👋", value: "WELCOME" },
-            { label: "丨𝐈mplications", emoji: "🏆", value: "IMPLICATION" },
-            { label: "丨𝐒uggestions", emoji: "💡", value: "SUGGESTION" },
-            { label: "丨𝐃aily", emoji: "💵", value: "DAILY" },
-            { label: "丨𝐑ôles des 𝐍iveaux", emoji: "🧪", value: "ROLES" },
-            { label: "丨𝐓icket", emoji: "🎫", value: "TICKET" },
-            { label: "丨𝐁ingo", emoji: "🎱", value: "BINGO" }
-          )
-      );
-    }
 
     switch (selectedOption) {
 
@@ -121,6 +75,7 @@ module.exports = {
             - **𝐃éparts du serveur ?** 𝐎h, on s'en souvient bien !
             - **𝐒uggestions ?** Tableau de post-it 💡
             - **𝐒ilences forcés ?** Tout est noté 🤫
+            - **𝐄rreurs ?** 𝐔n fil ERROR, mis à jour toutes les 5 h 🛠️
 
             📌 **𝐒alon actuel** : \`${serverConfig.logChannelName || "𝐍on défini"}\``
           )
@@ -274,6 +229,12 @@ module.exports = {
         });
       }
 
+      /* ========= SAVIEZ-VOUS ========= */
+      case "SAVIEZVOUS": {
+        const { embed, boutons } = construireConfigSaviezVous(serverConfig);
+        return interaction.update({ embeds: [embed], components: [boutons, buildBaseSelectMenuRow("after")] });
+      }
+
       case "TICKET": {
         const hasChannel = Boolean(serverConfig.ticketChannelName);
         const embedTicket = new EmbedBuilder()
@@ -284,6 +245,7 @@ module.exports = {
           - **𝐔n souci ?** 𝐎uvre un ticket 🆘
           - **𝐒alon privé ?** 𝐌odos only 👮
           - **𝐓out est tracé**, rien ne se perd
+          - **𝐓icket vide ?** 𝐀vertissement à 10 min, fermeture à 15 min sans message de l'auteur 🧹
 
           📌丨**𝐒alon actuel** : \`${serverConfig.ticketChannelName}\`
           👮丨**𝐑ôle admin** : \`${serverConfig.ticketAdminRoleName}\``
