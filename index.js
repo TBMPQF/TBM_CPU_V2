@@ -79,7 +79,7 @@ app.listen(PORT, () => {
   logBox(`Healthcheck disponible sur le port ${C.purple(PORT)}`);
 });
 
-bot.once("ready", () => {
+bot.once("clientReady", () => {
   isBotReady = true;
 });
 
