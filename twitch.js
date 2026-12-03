@@ -76,7 +76,8 @@ async function twitchGet(endpoint, params = {}, retries = 2) {
       err?.response?.data || err.message
     );
 
-    return [];
+    // null : la requête a échoué. À ne pas confondre avec une liste vide, qui veut dire « hors ligne ».
+    return null;
   }
 }
 
@@ -209,7 +210,8 @@ async function handleStreamerLive(streamData, streamerEntry, member, channel, da
     data.lastMessageId = newMessage.id;
 
     data.isLive = true;
-    data.startedAt = new Date();
+    // Le compteur part du début du live annoncé par Twitch, et non de l'heure de détection : un redémarrage ne le remet pas à zéro.
+    data.startedAt = streamData.started_at ? new Date(streamData.started_at) : new Date();
     data.currentTitle = streamData.title || '';
     data.currentViewersCount = streamData.viewer_count || 0;
 
@@ -343,14 +345,11 @@ async function checkMultipleStreamers(bot, serverID) {
         || await guild.members.fetch(streamerEntry.discordUserID).catch(() => null))
       : null;
 
-    let streams = [];
-    try {
-      streams = await twitchGet('streams', { user_login: twitchUsername }, 1);
-    } catch {
-      continue;
-    }
+    // null : l'API n'a pas répondu. On ne conclut ni « hors ligne » ni « en live » : le passage suivant réessaiera.
+    const streams = await twitchGet('streams', { user_login: twitchUsername }, 1);
+    if (streams === null) continue;
 
-    const streamData = streams?.[0];
+    const streamData = streams[0];
 
     if (!streamData) {
       if (streamerData.isLive) {
@@ -368,6 +367,12 @@ async function checkMultipleStreamers(bot, serverID) {
         await streamerEntry.save();
       }
     } else {
+      // Le début du live est celui annoncé par Twitch : si la date manque en base, on la complète.
+      if (!streamerEntry.startedAt) {
+        streamerEntry.startedAt = new Date(streamData.started_at || Date.now());
+        streamerData.startedAt = streamerEntry.startedAt;
+        await streamerEntry.save();
+      }
       await updateLiveStreamInfo(streamData, streamerEntry, channel, streamerData);
     }
   }
