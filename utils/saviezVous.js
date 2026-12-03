@@ -52,8 +52,10 @@ function construireBoutons(hasSalon) {
 }
 
 // Écran affiché par /setconfig → « Saviez-vous ».
-function construireConfigSaviezVous(serverConfig) {
+function construireConfigSaviezVous(serverConfig, nomSalonConnu) {
   const hasSalon = Boolean(serverConfig?.saviezVousChannelID);
+  // Le nom vient de la configuration ; pour un serveur configuré avant son enregistrement, du cache du serveur.
+  const nomSalon = serverConfig?.saviezVousChannelName ?? nomSalonConnu ?? (hasSalon ? "salon configuré" : "𝐍on défini");
   const embed = new EmbedBuilder()
     .setTitle("`丨𝐂onfiguration du 𝐒aviez-vous丨`")
     .setDescription(
@@ -62,7 +64,7 @@ function construireConfigSaviezVous(serverConfig) {
       - **𝐔n fait par jour ?** 𝐎ui, toutes les 24 h 🌞
       - **𝐔n fait tiré au hasard ?** 𝐏our que ça ne se répète pas trop 🎲
 
-      📌 **𝐒alon actuel** : \`${serverConfig?.saviezVousChannelName ?? "𝐍on défini"}\``
+      📌 **𝐒alon actuel** : \`${nomSalon}\``
     )
     .setColor("#b3c7ff");
 
