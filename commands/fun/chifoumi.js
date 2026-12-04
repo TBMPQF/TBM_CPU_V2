@@ -2,7 +2,7 @@
 // 🎨 RÉPONSE IMAGE via @napi-rs/canvas (SANS EMBED)
 
 const { createCanvas, loadImage } = require("@napi-rs/canvas");
-const { AttachmentBuilder } = require("discord.js");
+const { AttachmentBuilder, MessageFlags } = require("discord.js");
 const User = require("../../models/experience");
 const levelUp = require("../../models/levelUp");
 
@@ -43,14 +43,14 @@ module.exports = {
 
     const last = cooldowns.get(userId);
     if (last && Date.now() - last < COOLDOWN) {
-      return interaction.reply({ content: "⏳丨Doucement…", ephemeral: true });
+      return interaction.reply({ content: "⏳丨Doucement…", flags: MessageFlags.Ephemeral });
     }
     cooldowns.set(userId, Date.now());
 
     const joueursH = interaction.options.getString("choix").toLowerCase();
     const mise = interaction.options.getInteger("mise");
 
-    if (!images[joueursH]) return interaction.reply({ content: "❌ Choix invalide", ephemeral: true });
+    if (!images[joueursH]) return interaction.reply({ content: "❌ Choix invalide", flags: MessageFlags.Ephemeral });
 
     await interaction.deferReply();
 

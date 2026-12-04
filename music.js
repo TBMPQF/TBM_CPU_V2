@@ -1,4 +1,4 @@
-const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } = require('discord.js');
 const yts = require('yt-search');
 const Music = require("./models/music");
 const Genius = require('genius-lyrics');
@@ -210,7 +210,7 @@ module.exports = (bot, distube) => {
   }
 
   async function ephemeralError(interaction, content) {
-    try { await interaction.followUp({ content, ephemeral: true }); } catch { }
+    try { await interaction.followUp({ content, flags: MessageFlags.Ephemeral }); } catch { }
   }
 
   // DisTube rejoint le salon en casque coupé (selfDeaf par défaut) : le bot a l'air « muet ». On réactive son son au démarrage d'une musique.
@@ -556,7 +556,7 @@ module.exports = (bot, distube) => {
 
   async function handleLyricsMusic(interaction, serverId) {
     if (!interaction.deferred && !interaction.replied) {
-      try { await interaction.deferReply({ ephemeral: true }); } catch { }
+      try { await interaction.deferReply({ flags: MessageFlags.Ephemeral }); } catch { }
     }
 
     const queue = distube.getQueue(serverId);
