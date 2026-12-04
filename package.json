@@ -32,7 +32,7 @@
     "minecraft-server-util": "^5.1.1",
     "moment-timezone": "^0.5.43",
     "mongoose": "^6.7.1",
-    "node-cron": "^3.0.3",
+    "node-cron": "^4.6.0",
     "node-fetch": "^2.6.9",
     "os": "^0.1.2",
     "path": "^0.12.7",
