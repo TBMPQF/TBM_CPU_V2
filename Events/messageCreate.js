@@ -190,7 +190,6 @@ module.exports = {
     if (alreadySuggested) {
       return message.reply({
         content: "💡丨𝐂ette suggestion a déjà été proposée, noob !",
-        ephemeral: true,
       });
     }
 

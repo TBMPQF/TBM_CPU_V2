@@ -1,5 +1,5 @@
 const path = require("path");
-const { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle } = require("discord.js");
+const { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, MessageFlags } = require("discord.js");
 const { BOUTON_OUVRIR } = require("../../utils/boutique");
 const { createCanvas, loadImage, GlobalFonts } = require("@napi-rs/canvas");
 const User = require("../../models/experience");
@@ -72,11 +72,11 @@ module.exports = {
     if (!user) {
       return interaction.reply({
         content: "𝐓u veux que j'affiche quoi ? 𝐈l faut envoyer des messages avant !",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     }
 
-    await interaction.deferReply({ ephemeral: false });
+    await interaction.deferReply();
 
     // Classement : on compte les membres placés devant (même serveur, prestige puis XP),
     // au lieu de charger tout le serveur en mémoire. Deux membres à l'identique partagent le même rang.
