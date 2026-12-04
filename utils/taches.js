@@ -7,7 +7,7 @@ const { pause, DELAI_ENTRE_APPELS_MS } = require("./cadence");
 const { enGras } = require("./typographie");
 const { viderErreurs } = require("./erreurs");
 const { publierRapportErreurs } = require("./filErreurs");
-const { envoyerSaviezVous } = require("./saviezVous");
+const { envoyerSaviezVous, enregistrerDernierSaviezVous } = require("./saviezVous");
 const { controlerTicketsInactifs, controlerTicketsVides } = require("./tickets");
 
 const HEURE_MS = 60 * 60 * 1000;
@@ -59,9 +59,11 @@ async function rappelDaily(bot, maintenant = Date.now()) {
         .setTimestamp();
       const envoye = await salon.send({ embeds: [embed] });
 
-      conf.dailyMessageID = envoye.id;
-      conf.dailyDernierEnvoi = new Date(maintenant);
-      await conf.save();
+      // updateOne et non save() : save() revalide tout le document, et un ancien document sans serverName n'est jamais enregistré.
+      await ServerConfig.updateOne(
+        { serverID: conf.serverID },
+        { $set: { dailyMessageID: envoye.id, dailyDernierEnvoi: new Date(maintenant) } }
+      );
     } catch (erreur) {
       marquerEchec(cle, maintenant);
       console.error(`[DAILY] Rappel impossible pour le serveur ${conf.serverID} :`, erreur);
@@ -83,10 +85,8 @@ async function faitSaviezVous(bot, maintenant = Date.now()) {
       const salon = await trouverSalon(bot, conf.saviezVousChannelID);
       if (!salon) throw new Error(`salon introuvable (${conf.saviezVousChannelID})`);
 
-      const envoye = await envoyerSaviezVous(salon, conf.saviezVousMessageID);
-      conf.saviezVousMessageID = envoye.id;
-      conf.saviezVousDernierEnvoi = new Date(maintenant);
-      await conf.save();
+      const envoye = await envoyerSaviezVous(salon, conf.saviezVousMessageID, conf.saviezVousMessageChannelID);
+      await enregistrerDernierSaviezVous(conf.serverID, envoye, new Date(maintenant));
     } catch (erreur) {
       marquerEchec(cle, maintenant);
       console.error(`[SAVIEZ-VOUS] Envoi impossible pour le serveur ${conf.serverID} :`, erreur);
