@@ -1,5 +1,6 @@
 const Discord = require("discord.js");
 const { buildBaseSelectMenuRow } = require("../../utils/menuSetconfig");
+const { signalerErreur } = require("../../utils/erreursInteraction");
 
 module.exports = {
   name: "setconfig",
@@ -25,7 +26,10 @@ module.exports = {
         flags: Discord.MessageFlags.Ephemeral,
       });
     } catch (err) {
-      console.error(err);
+      await signalerErreur(interaction, err, {
+        contexte: "/setconfig",
+        message: "😵丨La configuration n'a pas pu s'ouvrir. Réessaie dans un instant.",
+      });
     }
   },
 };

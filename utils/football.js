@@ -109,6 +109,10 @@ async function appelerApi(cle, params) {
     timeout: 10_000,
   });
   const erreurs = res.data?.errors;
+  // L'offre gratuite n'ouvre que certaines saisons : la saison demandée est alors refusée par un champ « plan ».
+  if (erreurs && !Array.isArray(erreurs) && erreurs.plan) {
+    throw Object.assign(new Error(erreurs.plan), { refusPlan: true });
+  }
   const nombreErreurs = Array.isArray(erreurs) ? erreurs.length : Object.keys(erreurs ?? {}).length;
   if (nombreErreurs > 0) throw new Error(JSON.stringify(erreurs));
   const restant = parseInt(res.headers?.["x-ratelimit-requests-remaining"], 10);
@@ -160,6 +164,12 @@ function creerSuivi({ appeler, afficher, effacer, horloge = () => Date.now() }) 
       etat.matchs = liste.map(normaliser);
       etat.calendrierProchainLe = maintenant + RELECTURE_CALENDRIER_MS;
     } catch (erreur) {
+      if (erreur.refusPlan) {
+        // Chaque essai compte dans le quota : inutile de réessayer avant le lendemain.
+        etat.calendrierProchainLe = maintenant + RELECTURE_CALENDRIER_MS;
+        console.error(`[FOOTBALL] Saison ${saisonDe(maintenant)} absente de l'offre de l'API (${erreur.message}). Nouvel essai demain.`);
+        return;
+      }
       console.error(`[FOOTBALL] Calendrier impossible : ${erreur.message}`);
     }
   }
@@ -268,6 +278,7 @@ function demarrerFootball(bot, cle) {
 
 module.exports = {
   demarrerFootball,
+  appelerApi,
   creerSuivi,
   choisirMatch,
   normaliser,

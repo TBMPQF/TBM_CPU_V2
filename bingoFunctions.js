@@ -49,11 +49,11 @@ async function ajouterFalconixUtilisateur(userId, guildId, elapsedSeconds = 0, t
     const user = await User.findOne({ userID: userId, serverID: guildId });
     if (!user) return null;
 
-    let base = 0.0005 + Math.random() * 0.001;
+    let base = 0.001 + Math.random() * 0.002;
     let speedBonus = Math.max(1, 2.5 - (elapsedSeconds / 90));
     let attemptMalus = Math.max(0.6, 1.3 - totalAttempts / 70);
     let finalFalconix = base * speedBonus * attemptMalus;
-    finalFalconix = Math.max(0.0004, Math.min(finalFalconix, 0.0035));
+    finalFalconix = Math.max(0.0008, Math.min(finalFalconix, 0.007));
 
     finalFalconix = parseFloat(finalFalconix.toFixed(5));
 

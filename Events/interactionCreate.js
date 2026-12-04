@@ -46,6 +46,15 @@ const {
   reinitialiserSaviezVous,
 } = require("../utils/saviezVous");
 
+const { signalerErreur } = require("../utils/erreursInteraction");
+const {
+  ouvrirChoixPrestige,
+  afficherPrestige,
+  ouvrirVueRoles,
+  choisirNiveauRoles,
+  enregistrerRoleNiveau,
+} = require("../utils/menuRoles");
+
 const ETAT_DB = {
   ACTIF: '𝐀𝐂𝐓𝐈𝐅',
   INACTIF: '𝐈𝐍𝐀𝐂𝐓𝐈𝐅',
@@ -59,6 +68,16 @@ mongoose.connect(config.mongourl, {
 module.exports = {
   name: "interactionCreate",
   async execute(interaction, bot) {
+    try {
+      await traiterInteraction(interaction, bot);
+    } catch (erreur) {
+      await signalerErreur(interaction, erreur, { contexte: "interactionCreate" });
+    }
+  },
+};
+
+// Traitement d'une interaction. Une erreur non gérée ici est signalée à la personne qui a cliqué, et journalisée.
+async function traiterInteraction(interaction, bot) {
 
     async function getLogChannel(interaction) {
       const conf = await ServerConfig.findOne({ serverID: interaction.guild.id });
@@ -504,230 +523,18 @@ module.exports = {
         }
       }
     }
-    // Gestion rôles des niveaux
-    const LEVELS = [1, 2, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50];
-    const ensurePrestigeMap = async (server, key) => {
-      if (!server[key] || typeof server[key].get !== "function") {
-        server[key] = new Map();
-        server.markModified(key);
-        await server.save();
-      }
-      return server[key];
-    };
-    const normalizeValue = (val) => {
-      // Retourne { id, name } depuis divers formats (string, [id], [id,name])
-      if (!val) return { id: undefined, name: undefined };
-      if (Array.isArray(val)) {
-        const id = val[0];
-        const name = val[1];
-        return { id, name };
-      }
-      if (typeof val === "string") return { id: val, name: undefined };
-      return { id: undefined, name: undefined };
-    };
-    const getRoleInfo = (guild, prestigeRoles, lvl) => {
-      const stored = normalizeValue(prestigeRoles.get(String(lvl)));
-      const role = stored.id ? guild.roles.cache.get(stored.id) : null;
-      return { id: stored.id, storedName: stored.name, role };
-    };
 
-    if (
-    interaction.isStringSelectMenu() &&
-    interaction.customId.startsWith("ROLE_MODIFY_SELECT_")
-  ) {
-    const selectedPrestige = interaction.customId.slice("ROLE_MODIFY_SELECT_".length);
-    const selectedValue = interaction.values[0];
-    const levelMatch = /^LEVEL_(\d+)$/.exec(selectedValue);
-    const isBulk = selectedValue === "ADD_BULK";
-
-    const server = await ServerRole.findOne({ serverID: interaction.guild.id });
-    if (!server) {
-      return interaction.reply({ content: "❌丨Serveur introuvable.", flags: MessageFlags.Ephemeral });
+    if (interaction.isStringSelectMenu() && interaction.customId.startsWith("ROLE_MODIFY_SELECT_")) {
+      return choisirNiveauRoles(interaction);
     }
-
-    const prestigeRoles = await ensurePrestigeMap(server, selectedPrestige);
-    const botMember = await interaction.guild.members.fetch(interaction.client.user.id);
-
-    const sendUpdatedEmbed = async () => {
-      const roleListText = LEVELS.map((level) => {
-        const { role, storedName } = getRoleInfo(interaction.guild, prestigeRoles, level);
-        return `𝐍iveau **${level}** ◟ ${role ? role.toString() : (storedName ? `*${storedName}*` : "*Aucun rôle défini.*")}`;
-      }).join("\n");
-
-      const embed = new EmbedBuilder()
-        .setTitle("🧩丨Rôles mis à jour")
-        .setDescription(roleListText)
-        .setColor("#88c9f9");
-
-      const modifyButton = new ButtonBuilder()
-        .setCustomId(`MODIFY_${selectedPrestige}`)
-        .setLabel("Modifier les rôles")
-        .setStyle(ButtonStyle.Primary)
-        .setEmoji("🖌️");
-
-      const rowButton = new ActionRowBuilder().addComponents(modifyButton);
-
-      await interaction.followUp({ embeds: [embed], components: [rowButton], flags: MessageFlags.Ephemeral });
-    };
-
-    if (isBulk) {
-      await interaction.deferUpdate();
-      const promptMsg = await interaction.channel.send(
-        `📝丨Mentionne maintenant **jusqu'à 12 rôles** à assigner aux niveaux suivants :\n\`${LEVELS.join(", ")}\`\nFormat : @Rôle1 @Rôle2...`
-      );
-
-      const collector = interaction.channel.createMessageCollector({
-        filter: (m) => m.author.id === interaction.user.id,
-        max: 1,
-        time: 60_000,
-      });
-
-      collector.on("collect", async (msg) => {
-        const roles = msg.mentions.roles;
-
-        if (roles.size === 0 || roles.size > 12) {
-          await interaction.followUp({ content: "❌丨Mentionne entre 1 et 12 rôles maximum.", flags: MessageFlags.Ephemeral });
-          return;
-        }
-
-        const invalid = roles.some((role) => role.position >= botMember.roles.highest.position);
-        if (invalid) {
-          await interaction.followUp({ content: "🚫丨Certains rôles sont au-dessus de mes permissions.", flags: MessageFlags.Ephemeral });
-          return;
-        }
-
-        const roleArray = Array.from(roles.values()).slice(0, 12);
-        roleArray.forEach((role, i) => {
-          const lvl = LEVELS[i];
-          if (lvl) prestigeRoles.set(String(lvl), [role.id, role.name]);
-        });
-
-        server.markModified(selectedPrestige);
-        await server.save();
-
-        await sendUpdatedEmbed();
-        await interaction.followUp({ content: "✅丨Rôles mis à jour avec succès !", flags: MessageFlags.Ephemeral });
-
-        msg.delete().catch(() => {});
-        promptMsg.delete().catch(() => {});
-      });
-
-      collector.on("end", async (_, reason) => {
-        if (reason === "time") {
-          await interaction.followUp({ content: "⏳丨Temps écoulé. Recommence l’action.", flags: MessageFlags.Ephemeral });
-          promptMsg.delete().catch(() => {});
-        }
-      });
-
-      return;
+    if (interaction.isRoleSelectMenu() && interaction.customId.startsWith("ROLE_PICK_")) {
+      return enregistrerRoleNiveau(interaction);
     }
-
-    if (levelMatch) {
-      const level = levelMatch[1];
-
-      await interaction.deferUpdate();
-      const promptMsg = await interaction.channel.send(
-        `📝丨Mentionne maintenant le rôle à assigner pour le niveau **${level}**.`
-      );
-
-      const collector = interaction.channel.createMessageCollector({
-        filter: (m) => m.author.id === interaction.user.id,
-        max: 1,
-        time: 60_000,
-      });
-
-      collector.on("collect", async (msg) => {
-        const role = msg.mentions.roles.first();
-        if (!role) {
-          await interaction.followUp({ content: "❌丨Tu dois mentionner un rôle valide.", flags: MessageFlags.Ephemeral });
-          return;
-        }
-
-        if (role.position >= botMember.roles.highest.position) {
-          await interaction.followUp({ content: "🚫丨Ce rôle est au-dessus de mes permissions.", flags: MessageFlags.Ephemeral });
-          return;
-        }
-
-        prestigeRoles.set(String(level), [role.id, role.name]);
-        server.markModified(selectedPrestige);
-        await server.save();
-
-        await sendUpdatedEmbed();
-        await interaction.followUp({ content: `✅丨Le rôle du niveau **${level}** a été mis à jour !`, flags: MessageFlags.Ephemeral });
-
-        msg.delete().catch(() => {});
-        promptMsg.delete().catch(() => {});
-      });
-
-      collector.on("end", async (_, reason) => {
-        if (reason === "time") {
-          await interaction.followUp({ content: "⏳丨Temps écoulé. Recommence.", flags: MessageFlags.Ephemeral });
-          promptMsg.delete().catch(() => {});
-        }
-      });
+    if (interaction.isButton() && interaction.customId.startsWith("ROLE_BACK_")) {
+      return ouvrirVueRoles(interaction);
     }
-  }
     if (interaction.isButton() && interaction.customId.startsWith("MODIFY_")) {
-      const selectedPrestige = interaction.customId.slice("MODIFY_".length);
-
-      let server = await ServerRole.findOne({ serverID: interaction.guild.id });
-      if (!server) {
-        server = new ServerRole({ serverID: interaction.guild.id, serverName: interaction.guild.name });
-        await server.save();
-      }
-
-      await ensurePrestigeMap(server, selectedPrestige);
-      const prestigeRoles = server[selectedPrestige]; 
-
-      if (typeof prestigeRoles?.forEach === "function") {
-        let touched = false;
-        prestigeRoles.forEach((val, key) => {
-          const { id, name } = normalizeValue(val);
-          if (id && (!name || name === "")) {
-            const r = interaction.guild.roles.cache.get(id);
-            prestigeRoles.set(String(key), [id, r?.name ?? ""]);
-            touched = true;
-          }
-        });
-        if (touched) {
-          server.markModified(selectedPrestige);
-          await server.save();
-        }
-      }
-
-      const roleOptions = LEVELS.map((level) => {
-        const { role, storedName } = getRoleInfo(interaction.guild, prestigeRoles, level);
-        return {
-          label: `◟𝐍iveau ${level}`,
-          value: `LEVEL_${level}`,
-          description: role ? `𝐀ctuel : ${role.name}` : (storedName ? `𝐀ctuel : ${storedName}` : "Aucun rôle défini."),
-        };
-      })
-
-      const modifySelectMenu = new StringSelectMenuBuilder()
-        .setCustomId(`ROLE_MODIFY_SELECT_${selectedPrestige}`)
-        .setPlaceholder("Sélectionne un niveau à modifier")
-        .addOptions(roleOptions);
-
-      const rowSelect = new ActionRowBuilder().addComponents(modifySelectMenu);
-
-      const badgeMap = { 1: "🥉", 2: "🥈", 3: "🥇", 4: "🏅", 5: "🎖️", 6: "🔰", 7: "💎", 8: "👑", 9: "⚜️", 10: "💠" };
-      const prestigeOptions = Array.from({ length: 11 }, (_, i) => ({
-        label: i === 0 ? "🎓丨Niveau Standard" : `${badgeMap[i] || "🏆"}丨Prestige ${i}`,
-        value: `prestige${i}Roles`,
-        description: i === 0 ? "Configurer les rôles standard" : `Configurer les rôles pour le Prestige ${i}`,
-      }));
-
-      const selectPrestige = new StringSelectMenuBuilder()
-        .setCustomId("SELECT_PRESTIGE_ROLE")
-        .setPlaceholder("丨𝐒électionne un prestige à consulter ou modifier")
-        .addOptions(prestigeOptions);
-
-      const rowPrestige = new ActionRowBuilder().addComponents(selectPrestige);
-
-      await interaction.update({
-        components: [rowPrestige, rowSelect],
-      });
+      return ouvrirVueRoles(interaction);
     }
 
       else {
@@ -848,9 +655,9 @@ module.exports = {
         if (user.malusDuration === 0) user.malusDaily = 0;
       }
 
-      const FALCONIX_GIFT_CHANCE = 0.04;
-      const FALCONIX_GIFT_MIN = 0.250;
-      const FALCONIX_GIFT_MAX = 0.600;
+      const FALCONIX_GIFT_CHANCE = 0.08;
+      const FALCONIX_GIFT_MIN = 0.300;
+      const FALCONIX_GIFT_MAX = 0.700;
       let gotBonusFalconix = false;
       let falconixGiftAmount = 0;
 
@@ -1558,7 +1365,7 @@ module.exports = {
           } 
         });
       } else if (interaction.customId === interactionSetConfig.name) {
-        interactionSetConfig.execute(interaction);
+        interactionSetConfig.execute(interaction).catch((erreur) => signalerErreur(interaction, erreur, { contexte: "/setconfig" }));
       }
     }
 
@@ -2000,140 +1807,10 @@ module.exports = {
 
 
     if (interaction.customId === "ROLE_LISTE") {
-      const badgeMap = { 1: "🥉", 2: "🥈", 3: "🥇", 4: "🏅", 5: "🎖️", 6: "🔰", 7: "💎", 8: "👑", 9: "⚜️", 10: "💠" };
-
-      const prestigeOptions = Array.from({ length: 11 }, (_, i) => ({
-        label: i === 0 ? "🎓丨𝐍iveau 𝐒tandard" : `${badgeMap[i] || "🏆"}丨𝐏restige ${i}`,
-        value: `prestige${i}Roles`,
-        description: i === 0 ? "𝐂onfigurer les rôles standard" : `𝐂onfigurer les rôles pour le Prestige ${i}`,
-      }));
-
-      const selectMenu = new StringSelectMenuBuilder()
-        .setCustomId("SELECT_PRESTIGE_ROLE")
-        .setPlaceholder("丨𝐒électionne un prestige à consulter ou modifier")
-        .addOptions(prestigeOptions);
-
-      const selectRow = new ActionRowBuilder().addComponents(selectMenu);
-
-      await interaction.reply({
-        content: "🎯丨𝐒électionne un prestige pour voir ou modifier ses rôles :",
-        components: [selectRow],
-        flags: MessageFlags.Ephemeral,
-      });
+      return ouvrirChoixPrestige(interaction);
     }
     if (interaction.isStringSelectMenu() && interaction.customId === "SELECT_PRESTIGE_ROLE") {
-      const selectedPrestige = interaction.values[0]; // ex: prestige3Roles
-      const prestigeNumber = parseInt(selectedPrestige.replace("prestige", "").replace("Roles", ""), 10);
-
-      const badgeMap = { 1: "🥉", 2: "🥈", 3: "🥇", 4: "🏅", 5: "🎖️", 6: "🔰", 7: "💎", 8: "👑", 9: "⚜️", 10: "💠" };
-      const prestigeLabel = Number.isFinite(prestigeNumber) && prestigeNumber === 0
-        ? "🎓 Niveau Standard"
-        : `${badgeMap[prestigeNumber] || "🏆"} Prestige ${prestigeNumber}`;
-
-      let server = await ServerRole.findOne({ serverID: interaction.guild.id });
-      if (!server) {
-        server = new ServerRole({ serverID: interaction.guild.id, serverName: interaction.guild.name });
-        await server.save();
-      }
-
-      const ensureAndMigrate = async () => {
-        await ensurePrestigeMap(server, selectedPrestige);
-        let prestigeRoles = server[selectedPrestige];
-
-        if (Array.isArray(prestigeRoles)) {
-          const m = new Map();
-          LEVELS.forEach((lvl, i) => {
-            const roleId = prestigeRoles[i];
-            if (roleId) {
-              const role = interaction.guild.roles.cache.get(roleId);
-              m.set(String(lvl), [roleId, role?.name ?? ""]);
-            }
-          });
-          server[selectedPrestige] = m;
-          prestigeRoles = m;
-          server.markModified(selectedPrestige);
-          await server.save();
-        } else if (prestigeRoles && typeof prestigeRoles === "object" && typeof prestigeRoles.get !== "function") {
-          const m = new Map();
-          for (const [k, v] of Object.entries(prestigeRoles)) {
-            if (Array.isArray(v)) {
-              const id = v[0];
-              const role = id ? interaction.guild.roles.cache.get(id) : null;
-              m.set(String(k), [id, role?.name ?? v[1] ?? ""]);
-            }
-          }
-          server[selectedPrestige] = m;
-          prestigeRoles = m;
-          server.markModified(selectedPrestige);
-          await server.save();
-        }
-
-        if (typeof prestigeRoles?.forEach === "function") {
-          let touched = false;
-          prestigeRoles.forEach((val, key) => {
-            const { id, name } = normalizeValue(val);
-            if (id && (!name || name === "")) {
-              const r = interaction.guild.roles.cache.get(id);
-              prestigeRoles.set(String(key), [id, r?.name ?? ""]);
-              touched = true;
-            }
-          });
-          if (touched) {
-            server.markModified(selectedPrestige);
-            await server.save();
-          }
-        }
-
-        return server[selectedPrestige];
-      };
-
-      const prestigeRoles = await ensureAndMigrate();
-
-      const roleListText = LEVELS.map((level) => {
-        const { role, storedName } = getRoleInfo(interaction.guild, prestigeRoles, level);
-        return `𝐍iveau **${level}** ◟ ${role ? role.toString() : (storedName ? `*${storedName}*` : "*Aucun rôle défini.*")}`;
-      }).join("\n");
-
-      const embed = new EmbedBuilder()
-        .setTitle(`🧩丨𝐑ôles pour ${prestigeLabel}`)
-        .setDescription(roleListText)
-        .setColor("#88c9f9");
-
-      const modifySelectMenu = new StringSelectMenuBuilder()
-        .setCustomId(`ROLE_MODIFY_SELECT_${selectedPrestige}`)
-        .setPlaceholder("𝐒électionne un niveau à modifier")
-        .addOptions(
-          LEVELS.map((level) => {
-            const { role, storedName } = getRoleInfo(interaction.guild, prestigeRoles, level);
-            return {
-              label: `◟𝐍iveau ${level}`,
-              value: `LEVEL_${level}`,
-              description: role ? `𝐀ctuel : ${role.name}` : (storedName ? `𝐀ctuel : ${storedName}` : "Aucun rôle défini."),
-            };
-          })
-        );
-
-      const rowSelect = new ActionRowBuilder().addComponents(modifySelectMenu);
-
-      const prestigeOptions = Array.from({ length: 11 }, (_, i) => ({
-        label: i === 0 ? "🎓丨Niveau Standard" : `${badgeMap[i] || "🏆"}丨Prestige ${i}`,
-        value: `prestige${i}Roles`,
-        description: i === 0 ? "Configurer les rôles standard" : `Configurer les rôles pour le Prestige ${i}`,
-      }));
-
-      const selectPrestige = new StringSelectMenuBuilder()
-        .setCustomId("SELECT_PRESTIGE_ROLE")
-        .setPlaceholder("丨𝐒électionne un prestige à consulter ou modifier")
-        .addOptions(prestigeOptions);
-
-      const rowPrestige = new ActionRowBuilder().addComponents(selectPrestige);
-
-      await interaction.update({
-        content: "🎯丨𝐒électionne un prestige pour voir ou modifier ses rôles :",
-        embeds: [embed],
-        components: [rowPrestige, rowSelect],
-        flags: MessageFlags.Ephemeral,
-      });
+      return afficherPrestige(interaction);
     }
     if (interaction.customId === "WELCOME_BUTTON") { // OK
       let secondsRemaining = 60;
@@ -3617,9 +3294,6 @@ module.exports = {
           }, 1000);
       });
     }
-    if (interaction.customId === "TWITCH_ROLE") { // A FINIR
-      
-    }
     if (interaction.customId === "TWITCH_LISTE") {
       const streamersList = await TwitchStreamers.find({ serverID: interaction.guild.id });
   
@@ -4827,23 +4501,12 @@ module.exports = {
     try {
       await bot.commands.get(interaction.commandName).execute(interaction, bot);
     } catch (error) {
-      console.error(error);
-      try {
-        if (!interaction.deferred && !interaction.replied) {
-          await interaction.reply({
-            content: "**Une erreur est survenue lors de l'exécution de la commande -> contacte `tbmpqf`.**",
-            flags: MessageFlags.Ephemeral,
-          });
-        } else {
-          await interaction.followUp({
-            content: "**Une erreur est survenue lors de l'exécution de la commande -> contacte `tbmpqf`.**",
-            flags: MessageFlags.Ephemeral,
-          });
-        }
-      } catch (_) {}
+      await signalerErreur(interaction, error, {
+        contexte: `Commande /${interaction.commandName}`,
+        message: "**Une erreur est survenue lors de l'exécution de la commande -> contacte `tbmpqf`.**",
+      });
     } finally {
       clearTimeout(timeout);
     }
   }
-  },
-};
+}
