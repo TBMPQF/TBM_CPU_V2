@@ -1,6 +1,6 @@
 const Discord = require("discord.js");
 const mongoose = require("mongoose");
-const ServerConfig = require("../models/serverConfig");
+const { configServeur } = require("../utils/configServeur");
 const ServerRole   = require("../models/serverRole");
 const User = mongoose.models.User || require("../models/experience");
 
@@ -104,7 +104,7 @@ async function levelUp(obj, userDoc, newXP) {
   const authorUser = obj.author ?? obj.user ?? member?.user;
   if (!guild || !member || !authorUser) return;
 
-  const serverConfig = await ServerConfig.findOne({ serverID: guild.id });
+  const serverConfig = await configServeur(guild.id);
   if (!serverConfig) return;
 
   const chId = serverConfig.implicationsChannelID;

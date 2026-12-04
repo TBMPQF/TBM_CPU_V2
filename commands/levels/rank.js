@@ -78,8 +78,18 @@ module.exports = {
 
     await interaction.deferReply({ ephemeral: false });
 
-    const allUsers = await User.find({ serverID: guild.id }).sort({ prestige: -1, xp: -1 });
-    const position = allUsers.findIndex((u) => u.userID === target.id) + 1;
+    // Classement : on compte les membres placés devant (même serveur, prestige puis XP),
+    // au lieu de charger tout le serveur en mémoire. Deux membres à l'identique partagent le même rang.
+    const prestigeActuel = user.prestige || 0;
+    const xpActuel = user.xp || 0;
+    const devant = await User.countDocuments({
+      serverID: guild.id,
+      $or: [
+        { prestige: { $gt: prestigeActuel } },
+        { prestige: prestigeActuel, xp: { $gt: xpActuel } },
+      ],
+    });
+    const position = devant + 1;
 
     const prestigeFactor = (p) => 1 + 0.15 * Math.max(0, p || 0);
     const pf = prestigeFactor(user.prestige || 0);

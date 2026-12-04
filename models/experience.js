@@ -39,5 +39,7 @@ const userSchema = new mongoose.Schema({
 userSchema.index({ userID: 1, serverID: 1 }, { unique: true });
 // Le planificateur cherche les achats échus toutes les 10 minutes (utils/boutique.js).
 userSchema.index({ 'achats.expireLe': 1 });
+// Classement /rank : compter les membres devant un utilisateur sur son serveur (commands/levels/rank.js).
+userSchema.index({ serverID: 1, prestige: -1, xp: -1 });
 
 module.exports = mongoose.model('User', userSchema, 'Levels');
