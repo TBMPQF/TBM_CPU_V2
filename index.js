@@ -8,8 +8,7 @@ process.on('uncaughtException', (err) => {
 });
 
 const { Client, IntentsBitField, Collection } = require("discord.js");
-const { DisTube } = require("distube");
-const { YtDlpPlugin } = require("@distube/yt-dlp");
+const { creerDisTube } = require("./utils/distube");
 const mongoose = require("mongoose");
 const express = require("express");
 
@@ -44,15 +43,12 @@ mongoose.connect(bot.config.mongourl, {
   logBox("La base de données est chargée avec succès !");
 });
 
-const distube = new DisTube(bot, {
-    plugins: [new YtDlpPlugin({ update: false })],
-    emitNewSongOnly: true,
-});
+const distube = creerDisTube(bot);
 bot.distube = distube;
 
 bot.login(bot.config.token);
 
-require("./music")(bot);
+require("./music")(bot, distube);
 require("./handlers/loaders/loadCommands")(bot);
 require("./handlers/loaders/loadEvents")(bot);
 require("./utils/apexResetAuto");

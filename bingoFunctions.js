@@ -152,15 +152,12 @@ function buildHints(bingoNumber, getClosest) {
     },
     {
       delay: 240000, // 4 min
+      // Sans proposition des joueurs, pas d'indice 4 : une tranche de 10 le trouvait en 2 ou 3 essais.
       make: () => {
         const closest = getClosest();
-        if (closest?.guess != null) {
-          const direction = closest.guess < bingoNumber ? "plus grand" : "plus petit";
-          return `💡**丨**𝐈ndice 4 : la meilleure proposition jusqu'ici était **\`${closest.guess}\`** — le nombre mystère est **${direction}**.`;
-        }
-        const bucketStart = Math.floor((bingoNumber - 1) / 10) * 10 + 1;
-        const bucketEnd = bucketStart + 9;
-        return `💡**丨**𝐈ndice 4 : le nombre mystère est entre **\`${bucketStart}\`** et **\`${bucketEnd}\`**.`;
+        if (closest?.guess == null) return null;
+        const direction = closest.guess < bingoNumber ? "plus grand" : "plus petit";
+        return `💡**丨**𝐈ndice 4 : la meilleure proposition jusqu'ici était **\`${closest.guess}\`** — le nombre mystère est **${direction}**.`;
       },
     },
   ];
@@ -267,9 +264,11 @@ async function lancerJeuBingo(guildId, bot) {
     for (const hint of hints) {
       const timer = setTimeout(async () => {
         if (bingoWinner) return;
+        const texte = hint.make();
+        if (!texte) return;
         const hintEmbed = new EmbedBuilder()
           .setColor('#f5c243')
-          .setDescription(hint.make());
+          .setDescription(texte);
         const sent = await channel.send({ embeds: [hintEmbed] }).catch(() => null);
         if (sent) hintMessageIds.push(sent.id);
       }, hint.delay);

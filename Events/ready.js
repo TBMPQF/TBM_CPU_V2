@@ -441,7 +441,7 @@ module.exports = {
 
     // Activité du bot : rotation normale, remplacée par le score du PSG pendant ses matchs.
     demarrerActivite(bot);
-    demarrerFootball(bot, config.football_api);
+    demarrerFootball(bot, config.football_data_token);
 
     // Même emoji lors d'un emoji react
     bot.on('messageReactionAdd', async (reaction, user) => {

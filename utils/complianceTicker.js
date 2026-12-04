@@ -2,6 +2,7 @@ const { EmbedBuilder } = require("discord.js");
 const ComplianceQueue  = require("../models/complianceQueue");
 const ServerConfig     = require("../models/serverConfig");
 const ServerRoleMenu   = require("../models/serverRoleMenu");
+const { enGras } = require("./typographie");
 const TBM_SERVER_ID = "716810235985133568";
 
 const gameRoleCache = new Map();
@@ -140,18 +141,16 @@ async function processOne(bot, doc) {
 
   if (!doc.reminded && doc.remindAt && now >= new Date(doc.remindAt).getTime()) {
     try {
-      const missing = [];
-      if (!state.reglementOk) missing.push("accepter le règlement");
-      if (!state.gameOk)      missing.push("choisir au moins **un** rôle de jeu");
-      const list = missing.length ? `Il te manque : ${missing.join(" + ")}.` : "";
-
+      const echeance = doc.deadlineAt ? Math.floor(new Date(doc.deadlineAt).getTime() / 1000) : null;
+      const ligne = (ok, texte) => `◟ ${ok ? "✅" : "❌"} ${texte}`;
       await member.send(
-        "丨𝐒alutation !\n" +
-        "Pour accéder aux salons, merci d’__accepter le règlement__ et de __prendre au moins un rôle de jeu__.\n" +
-        (sc.reglementChannelID ? `• Règlement : <#${sc.reglementChannelID}>\n` : "") +
-        (sc.roleChannelID     ? `• Rôles : <#${sc.roleChannelID}>\n` : "") +
-        (list ? `\n${list}\n` : "") +
-        "\n𝐌erci !"
+        `🫡丨${enGras("Salut, recrue ! Bienvenue au quartier général.")}\n` +
+        "𝐀vant d'accéder aux salons, il reste deux petites formalités :\n" +
+        ligne(state.reglementOk, `Accepter le **règlement**${sc.reglementChannelID ? ` : <#${sc.reglementChannelID}>` : ""}`) + "\n" +
+        ligne(state.gameOk, `Choisir au moins **un** rôle de jeu${sc.roleChannelID ? ` : <#${sc.roleChannelID}>` : ""}`) + "\n" +
+        (echeance ? `\n⏳丨Tu as jusqu'à <t:${echeance}:f> (<t:${echeance}:R>) pour régulariser ta situation.\n` : "\n") +
+        "𝐏assé ce délai, l'escadron te retirera du serveur. Pas de panique : tu pourras revenir avec une invitation.\n\n" +
+        "𝐌erci pour ton engagement, et à très vite au quartier ! 🎖️"
       ).catch(() => {});
     } catch {}
     await ComplianceQueue.updateOne({ _id: doc._id }, { $set: { reminded: true } });
@@ -161,9 +160,9 @@ async function processOne(bot, doc) {
     const state2 = hasCompliantRoles(member, sc, gameIDs);
     if (!state2.ok) {
       const missing = [];
-      if (!state2.reglementOk) missing.push("rôle règlement");
-      if (!state2.gameOk)      missing.push("≥ 1 rôle de jeu");
-      const reason = `Non conformité après échéance : manque ${missing.join(" + ")}.`;
+      if (!state2.reglementOk) missing.push("règlement non accepté");
+      if (!state2.gameOk)      missing.push("aucun rôle de jeu");
+      const reason = `Non-conformité à l'échéance de 3 jours : ${missing.join(" et ")}.`;
       try { await member.kick(reason); } catch {}
       await sendKickLog(guild, member, sc, doc, state2);
     }

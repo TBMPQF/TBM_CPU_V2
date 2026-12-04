@@ -9,6 +9,6 @@ cat << EOF > ./config.json
   },
   "apex_api": "$APEX_API",
   "genius_api": "$GENIUS_API",
-  "football_api": "$FOOTBALL_API"
+  "football_data_token": "$FOOTBALL_DATA_TOKEN"
 }
 EOF

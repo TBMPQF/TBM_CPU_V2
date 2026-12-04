@@ -167,6 +167,8 @@ async function initializeStreamers(serverID) {
     startedAt: s.startedAt || null,
     currentTitle: null,
     currentViewersCount: null,
+    currentGameName: s.currentGameName || null,
+    peakViewersCount: s.peakViewersCount || 0,
     twitchChannelID: s.TwitchChannelID,
   }));
 }
@@ -179,6 +181,10 @@ async function handleStreamerLive(streamData, streamerEntry, member, channel, da
       getGameThumbnailUrl(streamData.game_id),
       getLiveStreamThumbnailByUsername(streamData.user_login),
     ]);
+
+    // Pic de spectateurs : il ne fait que monter pendant le live. Le début est celui annoncé par Twitch.
+    const debut = streamData.started_at ? new Date(streamData.started_at) : new Date();
+    const pic = streamData.viewer_count || 0; // un nouveau live repart du nombre de spectateurs actuel
 
     const liveEmbed = new EmbedBuilder()
       .setColor('#9146FF')
@@ -193,8 +199,10 @@ async function handleStreamerLive(streamData, streamerEntry, member, channel, da
       .setDescription(`𝐋ive sur 𝐓𝐖𝐈𝐓𝐂𝐇 !\n@here ➠ 𝐃onne-lui de la force.`)
       .setImage(liveThumb || null)
       .addFields(
-        { name: gameName, value: '\u200B', inline: true },
-        { name: `:eyes:丨${streamData.viewer_count}`, value: '\u200B', inline: true }
+        { name: '🎮丨Jeu', value: gameName || '𝐍on précisé', inline: true },
+        { name: '👀丨Spectateurs', value: `${streamData.viewer_count || 0}`, inline: true },
+        { name: '🏆丨Pic', value: `${pic}`, inline: true },
+        { name: '🕐丨Depuis', value: `<t:${Math.floor(debut.getTime() / 1000)}:R>`, inline: true }
       )
       .setTimestamp()
       .setFooter({ text: `𝐓witch`, iconURL: 'https://seeklogo.com/images/T/twitch-logo-4931D91F85-seeklogo.com.png' });
@@ -211,13 +219,18 @@ async function handleStreamerLive(streamData, streamerEntry, member, channel, da
 
     data.isLive = true;
     // Le compteur part du début du live annoncé par Twitch, et non de l'heure de détection : un redémarrage ne le remet pas à zéro.
-    data.startedAt = streamData.started_at ? new Date(streamData.started_at) : new Date();
+    data.startedAt = debut;
     data.currentTitle = streamData.title || '';
     data.currentViewersCount = streamData.viewer_count || 0;
+    data.currentGameName = gameName || null;
+    data.peakViewersCount = pic;
 
     streamerEntry.lastMessageId = data.lastMessageId;
     streamerEntry.isLive = true;
     streamerEntry.startedAt = data.startedAt;
+    streamerEntry.currentTitle = data.currentTitle;
+    streamerEntry.currentGameName = data.currentGameName;
+    streamerEntry.peakViewersCount = pic;
     await streamerEntry.save();
 
     const liveRole = await resolveLiveRole(channel.guild, serverConfig);
@@ -233,6 +246,12 @@ async function handleStreamerOffline(streamerEntry, member, channel, data, bot, 
     const duration = getStreamDuration(data.startedAt);
     const profilePic = await getUserProfilePic(streamerEntry.twitchUsername);
 
+    const jeu = data.currentGameName || streamerEntry.currentGameName || '𝐍on précisé';
+    const titre = data.currentTitle || streamerEntry.currentTitle || '';
+    const pic = data.peakViewersCount || streamerEntry.peakViewersCount || 0;
+    const debut = data.startedAt ? Math.floor(new Date(data.startedAt).getTime() / 1000) : null;
+    const fin = Math.floor(Date.now() / 1000);
+
     const offlineEmbed = new EmbedBuilder()
       .setColor('#9146FF')
       .setAuthor({
@@ -240,10 +259,20 @@ async function handleStreamerOffline(streamerEntry, member, channel, data, bot, 
         iconURL: profilePic || undefined,
         url: `https://www.twitch.tv/${streamerEntry.twitchUsername}`
       })
-      .setTitle('𝐇ors Ligne... :x:')
-      .setDescription(`𝐈l était en live pendant \`${duration}\`.\n\n𝐌ais il revient prochainement pour de nouvelles aventures !`)
+      .setTitle('🏁丨𝐋ive terminé')
       .setURL(`https://www.twitch.tv/${streamerEntry.twitchUsername}`)
+      .setDescription(
+        (titre ? `> **${titre}**\n\n` : '') +
+        `𝐈l était en live pendant \`${duration}\`.\n\n𝐌ais il revient prochainement pour de nouvelles aventures !`
+      )
       .setThumbnail('https://i.postimg.cc/7hxqQGnS/5d9ce0bf-f54e-414a-acd8-92676df5b001.png')
+      .addFields(
+        { name: '🎮丨Jeu', value: jeu, inline: true },
+        { name: '👀丨Pic', value: `${pic} spectateur${pic > 1 ? 's' : ''}`, inline: true },
+        { name: '⏱️丨Durée', value: duration, inline: true },
+        { name: '🕐丨Début', value: debut ? `<t:${debut}:t>` : '—', inline: true },
+        { name: '🏁丨Fin', value: `<t:${fin}:t>`, inline: true }
+      )
       .setTimestamp()
       .setFooter({ text: `𝐓witch`, iconURL: 'https://seeklogo.com/images/T/twitch-logo-4931D91F85-seeklogo.com.png' });
 
@@ -288,6 +317,10 @@ async function updateLiveStreamInfo(streamData, streamerEntry, channel, data) {
       getGameThumbnailUrl(streamData.game_id),
     ]);
 
+    // Pic de spectateurs : il ne fait que monter pendant le live. Il est enregistré pour le message de fin.
+    const pic = Math.max(data.peakViewersCount || 0, viewersCount);
+    const debutUnix = data.startedAt ? Math.floor(new Date(data.startedAt).getTime() / 1000) : null;
+
     const liveEmbed = new EmbedBuilder()
       .setColor('#9146FF')
       .setAuthor({
@@ -300,9 +333,10 @@ async function updateLiveStreamInfo(streamData, streamerEntry, channel, data) {
       .setDescription(`𝐌aintenant en Live sur 𝐓𝐖𝐈𝐓𝐂𝐇 !\n@here ➠ 𝐕ient on lui donne de la force.`)
       .setThumbnail(gameThumb || null)
       .addFields(
-        { name: gameName, value: `\u200B`, inline: true },
-        { name: `\u200B`, value: `\u200B`, inline: true },
-        { name: `:eyes:丨${viewersCount}`, value: `\u200B`, inline: true }
+        { name: '🎮丨Jeu', value: gameName || '𝐍on précisé', inline: true },
+        { name: '👀丨Spectateurs', value: `${viewersCount}`, inline: true },
+        { name: '🏆丨Pic', value: `${pic}`, inline: true },
+        { name: '🕐丨Depuis', value: debutUnix ? `<t:${debutUnix}:R>` : '—', inline: true }
       )
       .setImage(streamThumb || null)
       .setTimestamp()
@@ -315,6 +349,16 @@ async function updateLiveStreamInfo(streamData, streamerEntry, channel, data) {
     await messageToUpdate.edit({ embeds: [liveEmbed] }).catch(() => {});
     data.currentTitle = streamTitle;
     data.currentViewersCount = viewersCount;
+    data.peakViewersCount = pic;
+    data.currentGameName = gameName || null;
+
+    // Titre, jeu et pic sont enregistrés quand ils changent : le message de fin de live les reprend.
+    if (streamerEntry.peakViewersCount !== pic || streamerEntry.currentTitle !== streamTitle || streamerEntry.currentGameName !== data.currentGameName) {
+      streamerEntry.peakViewersCount = pic;
+      streamerEntry.currentTitle = streamTitle;
+      streamerEntry.currentGameName = data.currentGameName;
+      await streamerEntry.save();
+    }
 
   } catch (error) {
     console.error(`[TWITCH] updateLiveStreamInfo erreur:`, error?.message);
@@ -364,6 +408,7 @@ async function checkMultipleStreamers(bot, serverID) {
       } else {
         streamerEntry.isLive = true;
         streamerEntry.startedAt = new Date(streamData.started_at);
+        streamerEntry.peakViewersCount = streamData.viewer_count || 0; // un nouveau live repart du nombre de spectateurs actuel
         await streamerEntry.save();
       }
     } else {

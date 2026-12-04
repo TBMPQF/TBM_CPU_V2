@@ -8,6 +8,9 @@ const twitchStreamerSchema = new mongoose.Schema({
   isLive: { type: Boolean, default: false },
   lastMessageId: { type: String, default: null },
   startedAt: { type: Date, default: null },
+  currentTitle: { type: String, default: null },
+  currentGameName: { type: String, default: null },
+  peakViewersCount: { type: Number, default: 0 },
 }, { versionKey: false, strict: true });
 
 module.exports = mongoose.model('TwitchStreamers', twitchStreamerSchema, 'Twitch Streamers');
