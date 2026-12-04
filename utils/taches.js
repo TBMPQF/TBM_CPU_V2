@@ -9,6 +9,7 @@ const { viderErreurs } = require("./erreurs");
 const { publierRapportErreurs } = require("./filErreurs");
 const { envoyerSaviezVous, enregistrerDernierSaviezVous } = require("./saviezVous");
 const { controlerTicketsInactifs, controlerTicketsVides } = require("./tickets");
+const { expirerEffetsBoutique } = require("./boutique");
 
 const HEURE_MS = 60 * 60 * 1000;
 const PERIODE_PASSAGE_MS = 10 * 60 * 1000; // le planificateur se réveille toutes les 10 minutes
@@ -132,6 +133,7 @@ function demarrerTaches(bot) {
       ["le saviez-vous", faitSaviezVous],
       ["rapport d'erreurs", rapportErreurs],
       ["tickets inactifs", controleTickets],
+      ["boutique (expirations)", expirerEffetsBoutique],
     ];
 
     for (const [nom, tache] of taches) {

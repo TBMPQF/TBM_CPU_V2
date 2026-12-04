@@ -47,6 +47,8 @@ const {
 } = require("../utils/saviezVous");
 
 const { signalerErreur } = require("../utils/erreursInteraction");
+const { gererBoutique } = require("../utils/boutique");
+const { gererBoutiqueAdmin } = require("../utils/boutiqueAdmin");
 const { reinitialiserMenu } = require("../utils/menuReset");
 const {
   ouvrirChoixPrestige,
@@ -79,6 +81,12 @@ module.exports = {
 
 // Traitement d'une interaction. Une erreur non gérée ici est signalée à la personne qui a cliqué, et journalisée.
 async function traiterInteraction(interaction, bot) {
+    // Boutique : bouton de /rank, achats des membres et réglages de /setconfig
+    if (interaction.customId?.startsWith("BOUTIQUE_")) {
+      return interaction.customId.startsWith("BOUTIQUE_ADMIN_")
+        ? gererBoutiqueAdmin(interaction)
+        : gererBoutique(interaction, bot);
+    }
 
     async function getLogChannel(interaction) {
       const conf = await ServerConfig.findOne({ serverID: interaction.guild.id });
@@ -1111,12 +1119,14 @@ async function traiterInteraction(interaction, bot) {
       const costXP = costFromStreakMiss(streakMiss, user.prestige, user.level);
       const currentCareer = Number.isFinite(user.careerXP) ? Number(user.careerXP) : computeCareerFromUser(user);
       const canPayCareer  = currentCareer >= costXP;
-      const canPayFalconix = (Number(user.falconix) || 0) >= 1;
+      // Un jeton de rattrapage (boutique) remplace le paiement en Falconix.
+      const jetons = Number(user.jetonsRattrapage) || 0;
+      const canPayFalconix = (Number(user.falconix) || 0) >= 1 || jetons >= 1;
       const preview       = canPayCareer ? rebuildFromCareer(currentCareer - costXP) : null;
 
       const row = new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId("CONFIRM_RECUPDAILY_CAREER").setLabel(`Payer ${costXP.toLocaleString("fr-FR")} XP`).setStyle(ButtonStyle.Primary).setDisabled(!canPayCareer),
-        new ButtonBuilder().setCustomId("CONFIRM_RECUPDAILY_FALCONIX").setLabel("Payer 1 Falconix").setStyle(ButtonStyle.Secondary).setDisabled(!canPayFalconix),
+        new ButtonBuilder().setCustomId("CONFIRM_RECUPDAILY_FALCONIX").setLabel(jetons >= 1 ? "Utiliser un jeton" : "Payer 1 Falconix").setStyle(ButtonStyle.Secondary).setDisabled(!canPayFalconix),
         new ButtonBuilder().setCustomId("CANCEL_RECUPDAILY_BUTTON").setLabel("Annuler").setStyle(ButtonStyle.Danger),
       );
 
@@ -1245,9 +1255,10 @@ async function traiterInteraction(interaction, bot) {
           flags: MessageFlags.Ephemeral,
         });
       }
-      if ((Number(user.falconix) || 0) < 1) {
+      const jetonsDispo = Number(user.jetonsRattrapage) || 0;
+      if (jetonsDispo < 1 && (Number(user.falconix) || 0) < 1) {
         return interaction.reply({
-          content: "Il faut **1 Falconix** pour payer cette récupération.",
+          content: "Il faut **1 Falconix** ou un jeton de rattrapage pour payer cette récupération.",
           flags: MessageFlags.Ephemeral,
         });
       }
@@ -1258,8 +1269,10 @@ async function traiterInteraction(interaction, bot) {
       const malus = malusFromStreakMiss(streakMiss, user.prestige, user.level);
       const malusDuration = malusDaysFromStreakMiss(streakMiss);
 
+      // Un jeton de rattrapage est consommé à la place des Falconix.
       const falcBefore = Number(user.falconix) || 0;
-      user.falconix = falcBefore - 1;
+      if (jetonsDispo >= 1) user.jetonsRattrapage = jetonsDispo - 1;
+      else user.falconix = falcBefore - 1;
       user.consecutiveDaily     = streakMiss;
       user.lostConsecutiveDaily = 0;
       user.malusDaily           = malus;
