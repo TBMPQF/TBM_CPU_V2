@@ -415,7 +415,7 @@ module.exports = {
       }
 
       default:
-        return interaction.deferUpdate();
+        return interaction.update({ components: [buildBaseSelectMenuRow("after")] });
     }
   },
 };

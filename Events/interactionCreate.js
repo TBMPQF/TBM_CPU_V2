@@ -47,6 +47,7 @@ const {
 } = require("../utils/saviezVous");
 
 const { signalerErreur } = require("../utils/erreursInteraction");
+const { reinitialiserMenu } = require("../utils/menuReset");
 const {
   ouvrirChoixPrestige,
   afficherPrestige,
@@ -1331,6 +1332,7 @@ async function traiterInteraction(interaction, bot) {
 
     // Menu déroulant « Ouvrir un ticket » : la catégorie choisie est notée dans le ticket
     if (interaction.isStringSelectMenu() && interaction.customId === "TICKET_SELECT") {
+      reinitialiserMenu(interaction); // le menu du panneau revient à sa version de base
       return ouvrirTicket(interaction, interaction.values[0]);
     }
 
@@ -1340,6 +1342,7 @@ async function traiterInteraction(interaction, bot) {
 
       if (interaction.customId === "RoleCustomID") {
         let choice = interaction.values[0];
+        reinitialiserMenu(interaction); // le menu du panneau revient à sa version de base
         interaction.deferReply({ flags: MessageFlags.Ephemeral }).then(() => {
           if (choice == "APEX") {
             const roleID = "811662603713511425";
@@ -1601,7 +1604,7 @@ async function traiterInteraction(interaction, bot) {
       }
       const channelId = interaction.values[0];
       const channel = interaction.guild.channels.cache.get(channelId);
-      if (!channel) return;
+      if (!channel) return updateConfigEmbed(interaction, "𝐒alon actuel", "𝐍on défini", buildConfigComponents(false));
 
       await ServerConfig.findOneAndUpdate(
         { serverID: interaction.guild.id },
@@ -1685,7 +1688,7 @@ async function traiterInteraction(interaction, bot) {
 
       const channelId = interaction.values[0];
       const channel = interaction.guild.channels.cache.get(channelId);
-      if (!channel) return;
+      if (!channel) return updateConfigEmbed(interaction, "𝐒alon actuel", "𝐍on défini", buildConfigComponents(false));
 
       await ServerConfig.findOneAndUpdate(
         { serverID: interaction.guild.id },
@@ -1703,16 +1706,25 @@ async function traiterInteraction(interaction, bot) {
       await updateConfigEmbed(interaction, "𝐒alon actuel", channel.name, buildConfigComponents(!!serverConfig?.reglementChannelID));
     }
     if (interaction.customId === "REGL_PUSH") { 
-      let serverConfig = await ServerConfig.findOne({
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      const serverConfig = await ServerConfig.findOne({
         serverID: interaction.guild.id,
       });
-      if (!serverConfig || !serverConfig.reglementChannelID) {
-        return interaction.reply({
-          content:
-            "Aucun salon de 𝐑èglement n'est configuré pour ce serveur. Veuillez en __configurer__ un en séléctionnant `Modifié Salons`.",
-          flags: MessageFlags.Ephemeral,
+      if (!serverConfig?.reglementChannelID) {
+        return interaction.editReply({
+          content: "Aucun salon de 𝐑èglement n'est configuré pour ce serveur. Veuillez en __configurer__ un en sélectionnant `Modifier Salons`.",
         });
       }
+      if (!serverConfig.roleReglementID) {
+        return interaction.editReply({
+          content: "Aucun **rôle règlement** n'est configuré. Configure-le d'abord dans `Modifier Salons/Rôles`, sinon la validation ne fonctionnera pas.",
+        });
+      }
+
+      // Le délai de 3 jours avant retrait automatique n'existe que sur le serveur TBM : seul ce serveur l'annonce.
+      const delaiConformite = interaction.guild.id === "716810235985133568"
+        ? "\n\n:hourglass_flowing_sand:`丨𝐃élai :`\nTu as **3 jours** pour valider le règlement et choisir au moins un rôle de jeu. Passé ce délai, tu seras retiré du serveur (tu pourras revenir avec une invitation)."
+        : "";
 
       const Reglementembed = new EmbedBuilder()
         .setColor("#b3c7ff")
@@ -1720,7 +1732,7 @@ async function traiterInteraction(interaction, bot) {
           `*_~𝐑èglement de la ${interaction.guild.name} pour votre bonne formation~_*`
         )
         .setDescription(
-          `\n**Merci de bien vouloir lire toute les règles ainsi que de les respecter !**\n\n:wave:\`丨𝐁ienvenue :\` \nTout d'abord bienvenue parmi nous. Tu peux à présent lire et valider le règlement puis choisir tes rôles dans le salon \`Rôles\`. Si tu es un streamer, tu peux obtenir le rôle \`Streamer\` pour avoir les notifications de TES lives sur notre serveur ! Pour toute demande, informations ou signalement, tu peux ouvrir un ticket dans le \`salon prévu à cet effet\`, un modérateur se fera un plaisir de te répondre.\n\n:rotating_light:\`丨𝐌entions :\`\n Évitez les mentions inutiles et \`réfléchissez\` avant de poser une question. Vous n'êtes pas seuls et les réponses ont souvent déjà été données. Il sera punissable d'une \`exclusion\` et/ou d'un \`bannissement\` avec sursis.\n\n:warning:\`丨𝐏ublicités :\`\n Toute publicité \`non autorisé\` par un membre du staff est \`strictement interdite\` sur le serveur mais également par message privé. Il sera punissable d'une \`exclusion\` et/ou d'un \`bannissement\` avec sursis.\n\n:underage:\`丨𝐍SFW :\`\nNSFW, NSFL et le contenu malsain n'est \`pas autorisé\` sur le serveur. Il sera punissable d'un \`bannissement\` !\n\n:flag_fr:\`丨𝐅rançais :\`\nLa structure est \`francophone\`, veuillez donc écrire français uniquement pour une compréhension facile de tous les membres de la communauté. Il sera punissable si les avertissements sont répétés et non écoutés.`
+          `\n**Merci de bien vouloir lire toutes les règles et de les respecter !**\n\n:wave:\`丨𝐁ienvenue :\` \nTout d'abord, bienvenue parmi nous ! Lis et valide le règlement, puis choisis tes rôles dans le salon \`Rôles\`. Si tu es streamer, ouvre un ticket pour que le staff t'ajoute à la liste des streamers : tes lives seront annoncés sur le serveur ! Pour toute demande, information ou signalement, ouvre un ticket dans le \`salon prévu à cet effet\` : un modérateur se fera un plaisir de te répondre.\n\n:rotating_light:\`丨𝐌entions :\`\nÉvite les mentions inutiles et \`réfléchis\` avant de poser une question : tu n'es pas seul, et la réponse a souvent déjà été donnée. Tu encours une \`exclusion\` et/ou un \`bannissement\` avec sursis.\n\n:warning:\`丨𝐏ublicités :\`\nToute publicité \`non autorisée\` par un membre du staff est \`strictement interdite\` sur le serveur, comme en message privé. Tu encours une \`exclusion\` et/ou un \`bannissement\` avec sursis.\n\n:underage:\`丨𝐍SFW :\`\nLe NSFW, le NSFL et le contenu malsain ne sont \`pas autorisés\` sur le serveur. Tu encours un \`bannissement\` !\n\n:flag_fr:\`丨𝐅rançais :\`\nLa communauté est \`francophone\` : écris uniquement en français, pour que chacun puisse te comprendre. Tu t'exposes à des sanctions si les avertissements répétés restent sans effet.${delaiConformite}`
         )
         .setThumbnail(interaction.guild.iconURL())
         .setFooter({
@@ -1734,15 +1746,17 @@ async function traiterInteraction(interaction, bot) {
           .setLabel("📝丨𝐕alider le 𝐑èglement丨📝")
           .setStyle(ButtonStyle.Success)
       );
-      const ReglementChannel = bot.channels.cache.get(
-        serverConfig.reglementChannelID
-      );
-      if (ReglementChannel) {
-        ReglementChannel.send({
-          embeds: [Reglementembed],
-          components: [rowValidRegl],
-        });
+      const salon = await bot.channels.fetch(serverConfig.reglementChannelID).catch(() => null);
+      if (!salon) {
+        return interaction.editReply({ content: "😵丨Le salon du 𝐑èglement est introuvable. Reconfigure-le dans `Modifier Salons`." });
       }
+      try {
+        await salon.send({ embeds: [Reglementembed], components: [rowValidRegl] });
+      } catch (erreur) {
+        console.error("[REGLEMENT] Publication impossible :", erreur.message);
+        return interaction.editReply({ content: "😵丨Je n'ai pas pu publier le règlement dans ce salon. Vérifie mes permissions dedans." });
+      }
+      return interaction.editReply({ content: `🤘丨Le règlement est publié dans ${salon}.` });
     }
     if (interaction.customId === "VALID_REGL") {
       const serverConfig = await ServerConfig.findOne({ serverID: interaction.guild.id });
@@ -1763,7 +1777,12 @@ async function traiterInteraction(interaction, bot) {
         return interaction.reply({ content: "Tu as déjà validé le règlement. Quelque chose à te reprocher ?", flags: MessageFlags.Ephemeral });
       }
 
-      await member.roles.add(role).catch(() => {});
+      try {
+        await member.roles.add(role);
+      } catch (erreur) {
+        console.error("[REGLEMENT] Attribution du rôle impossible :", erreur.message);
+        return interaction.reply({ content: "😵丨Je n'ai pas pu t'attribuer le rôle. Préviens un modérateur.", flags: MessageFlags.Ephemeral });
+      }
       await interaction.reply({ content: "✅ Règlement validé. Bienvenue !", flags: MessageFlags.Ephemeral });
     }
     if (interaction.customId === "REGL_DESAC") { // Bouton pour réinitialiser le règlement
@@ -2990,6 +3009,7 @@ async function traiterInteraction(interaction, bot) {
       });
     }
     if (interaction.customId === "Role_Menu") { 
+      reinitialiserMenu(interaction); // le menu revient à sa version de base
       const roleId = interaction.values[0];
       const role = interaction.guild.roles.cache.get(roleId);
       const serverRoleMenus = await ServerRoleMenu.findOne({ serverID: interaction.guild.id });

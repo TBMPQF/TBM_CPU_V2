@@ -71,13 +71,12 @@ async function chargerPrestige(guild, cle) {
   return { server, rolesPrestige };
 }
 
-// Menu des prestiges ; le prestige affiché est présélectionné.
-function construireRangeePrestiges(cle) {
+// Menu des prestiges : aucun choix n'est gardé affiché, le menu revient toujours à sa version de base.
+function construireRangeePrestiges() {
   const options = Array.from({ length: 11 }, (_, i) => ({
     label: i === 0 ? "🎓丨𝐍iveau 𝐒tandard" : `${BADGES[i] ?? "🏆"}丨𝐏restige ${i}`,
     value: `prestige${i}Roles`,
     description: i === 0 ? "𝐂onfigurer les rôles standard" : `𝐂onfigurer les rôles pour le Prestige ${i}`,
-    default: cle === `prestige${i}Roles`,
   }));
   return new ActionRowBuilder().addComponents(
     new StringSelectMenuBuilder()
@@ -127,7 +126,7 @@ function construireVue(guild, cle, rolesPrestige, contenu = TEXTE_PAR_DEFAUT) {
     content: contenu,
     embeds: [construireEmbedRoles(guild, cle, rolesPrestige)],
     components: [
-      construireRangeePrestiges(cle),
+      construireRangeePrestiges(),
       construireMenuNiveaux(guild, cle, rolesPrestige),
       buildBaseSelectMenuRow("after"),
     ],
@@ -163,7 +162,7 @@ function ouvrirChoixPrestige(interaction) {
   return interaction.update({
     content: "🎯丨𝐒électionne un prestige pour voir ou modifier ses rôles :",
     embeds: [],
-    components: [construireRangeePrestiges(null), buildBaseSelectMenuRow("after")],
+    components: [construireRangeePrestiges(), buildBaseSelectMenuRow("after")],
   });
 }
 

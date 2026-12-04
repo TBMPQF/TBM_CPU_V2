@@ -1,13 +1,11 @@
 // Suivi du match du PSG dans l'activité du bot.
-// L'API-Football n'est interrogée que pendant les matchs, avec un quota journalier maîtrisé :
+// Les données viennent de football-data.org (voir utils/footballData.js), interrogé avec un rythme modéré :
 // - le calendrier est lu une fois par jour (1 appel) ;
 // - le suivi commence 10 min avant le coup d'envoi, interroge l'API toutes les 3 min pendant le jeu
 //   et toutes les 5 min en mi-temps ou en interruption, puis s'arrête à la fin du match ;
-// - hors match, aucun appel. Le nombre d'appels restants est lu dans chaque réponse : le suivi s'arrête s'il est presque épuisé.
+// - hors match, aucun appel. L'offre gratuite accepte 10 requêtes par minute : ce rythme n'en approche jamais.
 const { afficherActiviteMatch, effacerActiviteMatch } = require("./activite");
-
-const PSG_ID = 85;
-const URL_FIXTURES = "https://v3.football.api-sports.io/fixtures";
+const { appelerFootballData, normaliser, PSG_ID } = require("./footballData");
 
 const MINUTE = 60 * 1000;
 const HEURE = 60 * MINUTE;
@@ -23,8 +21,7 @@ const DELAI_JEU_MS = 3 * MINUTE; // pendant le jeu : un appel toutes les 3 min
 const DELAI_PAUSE_MS = 5 * MINUTE; // mi-temps ou interruption : un appel toutes les 5 min
 const RETARD_COUP_ENVOI_MS = 30 * MINUTE; // au-delà, le coup d'envoi est considéré comme retardé
 const DELAI_RETARD_MS = 15 * MINUTE; // coup d'envoi retardé : un appel toutes les 15 min
-const QUOTA_JOUR_MAX = 90; // l'offre gratuite donne 100 appels par jour (UTC) : on garde une marge
-const QUOTA_RESERVE = 5; // plus d'appel si l'API annonce moins de 5 appels restants
+const PLAFOND_APPELS_JOUR = 90; // garde-fou contre une boucle d'appels (un match en demande une cinquantaine)
 
 const JEU = ["1H", "2H", "ET", "LIVE", "P"];
 const MI_TEMPS = ["HT", "BT"];
@@ -39,28 +36,6 @@ const delaiSelonStatut = (statut) =>
   MI_TEMPS.includes(statut) || INTERROMPU.includes(statut) ? DELAI_PAUSE_MS : DELAI_JEU_MS;
 
 const jourDecale = (maintenant, jours) => new Date(maintenant + jours * JOUR).toISOString().slice(0, 10);
-
-// Saison de l'API : 2026 désigne la saison 2026/2027, qui commence en été.
-const saisonDe = (maintenant) => {
-  const date = new Date(maintenant);
-  return date.getUTCMonth() >= 6 ? date.getUTCFullYear() : date.getUTCFullYear() - 1;
-};
-
-// Match tel que le suivi le garde : les scores sont exprimés du point de vue du PSG.
-function normaliser(fixture) {
-  const domicile = fixture.teams?.home?.id === PSG_ID;
-  const buts = fixture.goals ?? {};
-  return {
-    id: fixture.fixture.id,
-    coup: fixture.fixture.timestamp * 1000,
-    statut: fixture.fixture.status?.short ?? "NS",
-    elapsed: fixture.fixture.status?.elapsed ?? null,
-    extra: fixture.fixture.status?.extra ?? null,
-    adversaire: domicile ? fixture.teams.away.name : fixture.teams.home.name,
-    butsPSG: (domicile ? buts.home : buts.away) ?? 0,
-    butsAdv: (domicile ? buts.away : buts.home) ?? 0,
-  };
-}
 
 // Match à suivre : le plus proche parmi ceux qui ne sont ni terminés, ni annulés, ni trop anciens.
 function choisirMatch(matchs, maintenant, termines) {
@@ -96,27 +71,8 @@ function libelleActivite(c, maintenant) {
   if (c.statut === "BT") return `⏸️丨Pause · ${score}`;
   if (c.statut === "P") return `🥅丨Tirs au but · ${score}`;
   if (INTERROMPU.includes(c.statut)) return `⚠️丨Match interrompu · ${score}`;
+  if (c.elapsed == null) return `⚽丨${score}`; // minute inconnue : le score seul
   return `⚽丨${score} (${minuteAffichee(c, maintenant)})`;
-}
-
-// Appel de l'API : renvoie la liste des matchs et le nombre d'appels restant pour la journée.
-async function appelerApi(cle, params) {
-  // Chargé à l'appel : le calcul du suivi reste utilisable sans cette dépendance réseau (tests).
-  const axios = require("axios");
-  const res = await axios.get(URL_FIXTURES, {
-    headers: { "x-apisports-key": cle },
-    params,
-    timeout: 10_000,
-  });
-  const erreurs = res.data?.errors;
-  // L'offre gratuite n'ouvre que certaines saisons : la saison demandée est alors refusée par un champ « plan ».
-  if (erreurs && !Array.isArray(erreurs) && erreurs.plan) {
-    throw Object.assign(new Error(erreurs.plan), { refusPlan: true });
-  }
-  const nombreErreurs = Array.isArray(erreurs) ? erreurs.length : Object.keys(erreurs ?? {}).length;
-  if (nombreErreurs > 0) throw new Error(JSON.stringify(erreurs));
-  const restant = parseInt(res.headers?.["x-ratelimit-requests-remaining"], 10);
-  return { liste: res.data?.response ?? [], restant: Number.isFinite(restant) ? restant : null };
 }
 
 // Le suivi reçoit ses dépendances (appel API, activité, horloge) : il peut ainsi être testé sans réseau.
@@ -130,7 +86,6 @@ function creerSuivi({ appeler, afficher, effacer, horloge = () => Date.now() }) 
     enCours: false,
     jour: null,
     appelsJour: 0,
-    quotaRestant: null, // x-ratelimit-requests-remaining, lu dans la dernière réponse
   };
 
   function quotaDisponible(maintenant) {
@@ -138,16 +93,13 @@ function creerSuivi({ appeler, afficher, effacer, horloge = () => Date.now() }) 
     if (etat.jour !== jour) {
       etat.jour = jour;
       etat.appelsJour = 0;
-      etat.quotaRestant = null;
     }
-    if (etat.appelsJour >= QUOTA_JOUR_MAX) return false;
-    return etat.quotaRestant === null || etat.quotaRestant > QUOTA_RESERVE;
+    return etat.appelsJour < PLAFOND_APPELS_JOUR;
   }
 
   async function appelerQuota(params) {
     etat.appelsJour++;
-    const { liste, restant } = await appeler(params);
-    if (restant !== null) etat.quotaRestant = restant;
+    const { liste } = await appeler(params);
     return liste;
   }
 
@@ -157,17 +109,16 @@ function creerSuivi({ appeler, afficher, effacer, horloge = () => Date.now() }) 
     try {
       const liste = await appelerQuota({
         team: PSG_ID,
-        season: saisonDe(maintenant),
         from: jourDecale(maintenant, -1),
         to: jourDecale(maintenant, 30),
       });
       etat.matchs = liste.map(normaliser);
       etat.calendrierProchainLe = maintenant + RELECTURE_CALENDRIER_MS;
     } catch (erreur) {
-      if (erreur.refusPlan) {
-        // Chaque essai compte dans le quota : inutile de réessayer avant le lendemain.
+      if (erreur.refusAcces) {
+        // L'offre refuse l'accès à ces données : inutile de réessayer avant le lendemain.
         etat.calendrierProchainLe = maintenant + RELECTURE_CALENDRIER_MS;
-        console.error(`[FOOTBALL] Saison ${saisonDe(maintenant)} absente de l'offre de l'API (${erreur.message}). Nouvel essai demain.`);
+        console.error(`[FOOTBALL] Accès refusé par football-data.org (${erreur.message}). Nouvel essai demain.`);
         return;
       }
       console.error(`[FOOTBALL] Calendrier impossible : ${erreur.message}`);
@@ -261,13 +212,13 @@ function creerSuivi({ appeler, afficher, effacer, horloge = () => Date.now() }) 
 }
 
 // Lancement au démarrage du bot : un contrôle chaque minute, sans appel à l'API hors match.
-function demarrerFootball(bot, cle) {
-  if (!cle) {
-    console.warn("[FOOTBALL] Clé API absente : suivi du match désactivé.");
+function demarrerFootball(bot, jeton) {
+  if (!jeton) {
+    console.warn("[FOOTBALL] Jeton football-data.org absent (FOOTBALL_DATA_TOKEN) : suivi du match désactivé.");
     return;
   }
   const suivi = creerSuivi({
-    appeler: (params) => appelerApi(cle, params),
+    appeler: (params) => appelerFootballData(jeton, params),
     afficher: (texte) => afficherActiviteMatch(bot, texte),
     effacer: () => effacerActiviteMatch(bot),
   });
@@ -278,7 +229,6 @@ function demarrerFootball(bot, cle) {
 
 module.exports = {
   demarrerFootball,
-  appelerApi,
   creerSuivi,
   choisirMatch,
   normaliser,

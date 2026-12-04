@@ -49,11 +49,11 @@ async function ajouterFalconixUtilisateur(userId, guildId, elapsedSeconds = 0, t
     const user = await User.findOne({ userID: userId, serverID: guildId });
     if (!user) return null;
 
-    let base = 0.001 + Math.random() * 0.002;
+    let base = 0.0005 + Math.random() * 0.001;
     let speedBonus = Math.max(1, 2.5 - (elapsedSeconds / 90));
     let attemptMalus = Math.max(0.6, 1.3 - totalAttempts / 70);
     let finalFalconix = base * speedBonus * attemptMalus;
-    finalFalconix = Math.max(0.0008, Math.min(finalFalconix, 0.007));
+    finalFalconix = Math.max(0.0004, Math.min(finalFalconix, 0.0035));
 
     finalFalconix = parseFloat(finalFalconix.toFixed(5));
 
@@ -152,15 +152,12 @@ function buildHints(bingoNumber, getClosest) {
     },
     {
       delay: 240000, // 4 min
+      // Sans proposition des joueurs, pas d'indice 4 : une tranche de 10 le trouvait en 2 ou 3 essais.
       make: () => {
         const closest = getClosest();
-        if (closest?.guess != null) {
-          const direction = closest.guess < bingoNumber ? "plus grand" : "plus petit";
-          return `💡**丨**𝐈ndice 4 : la meilleure proposition jusqu'ici était **\`${closest.guess}\`** — le nombre mystère est **${direction}**.`;
-        }
-        const bucketStart = Math.floor((bingoNumber - 1) / 10) * 10 + 1;
-        const bucketEnd = bucketStart + 9;
-        return `💡**丨**𝐈ndice 4 : le nombre mystère est entre **\`${bucketStart}\`** et **\`${bucketEnd}\`**.`;
+        if (closest?.guess == null) return null;
+        const direction = closest.guess < bingoNumber ? "plus grand" : "plus petit";
+        return `💡**丨**𝐈ndice 4 : la meilleure proposition jusqu'ici était **\`${closest.guess}\`** — le nombre mystère est **${direction}**.`;
       },
     },
   ];
@@ -267,9 +264,11 @@ async function lancerJeuBingo(guildId, bot) {
     for (const hint of hints) {
       const timer = setTimeout(async () => {
         if (bingoWinner) return;
+        const texte = hint.make();
+        if (!texte) return;
         const hintEmbed = new EmbedBuilder()
           .setColor('#f5c243')
-          .setDescription(hint.make());
+          .setDescription(texte);
         const sent = await channel.send({ embeds: [hintEmbed] }).catch(() => null);
         if (sent) hintMessageIds.push(sent.id);
       }, hint.delay);

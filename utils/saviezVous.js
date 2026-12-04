@@ -100,7 +100,7 @@ async function ouvrirChoixSalonSaviezVous(interaction) {
 // Salon choisi dans la liste : enregistrement puis retour à l'écran de configuration.
 async function enregistrerSalonSaviezVous(interaction) {
   const salon = interaction.guild.channels.cache.get(interaction.values[0]);
-  if (!salon) return interaction.deferUpdate();
+  if (!salon) return updateConfigEmbed(interaction, "𝐒alon actuel", "𝐍on défini", [construireBoutons(false), buildBaseSelectMenuRow("after")]);
 
   await ServerConfig.findOneAndUpdate(
     { serverID: interaction.guild.id },

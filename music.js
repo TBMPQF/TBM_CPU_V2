@@ -1,19 +1,12 @@
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
-const { DisTube } = require('distube');
-const { YtDlpPlugin } = require('@distube/yt-dlp');
 const yts = require('yt-search');
 const Music = require("./models/music");
 const Genius = require('genius-lyrics');
 const config = require("./config.json");
 const Client = new Genius.Client(config.genius_api);
 
-module.exports = (bot) => {
-  const distube = new DisTube(bot, {
-    plugins: [new YtDlpPlugin({ update: false })],
-    emitNewSongOnly: true,
-});
-  module.exports = distube;
-
+// `distube` est créé dans index.js : une seule instance DisTube pour tout le bot.
+module.exports = (bot, distube) => {
   let EMBED_UPDATE_LOCK = false;
 
   const autoDjEnabled = new Map();
@@ -220,6 +213,18 @@ module.exports = (bot) => {
     try { await interaction.followUp({ content, ephemeral: true }); } catch { }
   }
 
+  // DisTube rejoint le salon en casque coupé (selfDeaf par défaut) : le bot a l'air « muet ». On réactive son son au démarrage d'une musique.
+  function ouvrirAudio(guildId) {
+    try {
+      const voix = distube.voices.get(guildId);
+      if (!voix) return;
+      if (voix.selfDeaf) voix.setSelfDeaf(false);
+      if (voix.selfMute) voix.setSelfMute(false);
+    } catch (error) {
+      console.error("[MUSIC] Impossible de réactiver le son du bot :", error.message);
+    }
+  }
+
   function normalizeTitleForLyrics(t) {
     return String(t || '')
       .replace(/\([^)]*\)/g, '')
@@ -329,6 +334,7 @@ module.exports = (bot) => {
 
       try { rememberPlay(queue.textChannel.guild.id, song); } catch { }
       lastPlayedSong.set(queue.textChannel.guild.id, song);
+      ouvrirAudio(queue.textChannel.guild.id);
 
       if (!EMBED_UPDATE_LOCK) {
         await updateMusicEmbed(queue.textChannel, queue.textChannel.guild.id);
@@ -383,6 +389,14 @@ module.exports = (bot) => {
       console.error(`[MUSIC] Error in ${channel?.name || "unknown"}:`, error);
       if (error?.errorCode) console.error("[MUSIC] errorCode:", error.errorCode);
       if (error?.stack) console.error("[MUSIC] stack:", error.stack);
+
+      // Le salon voit pourquoi la musique n'a pas démarré (au lieu d'un bot qui rejoint puis repart sans rien dire).
+      const description = error?.errorCode === "YTDLP_ERROR"
+        ? ":x:丨𝐂ette musique est **indisponible** (vidéo supprimée, restreinte ou bloquée). Essaie un autre lien."
+        : ":x:丨𝐔n problème est survenu pendant la lecture. 𝐎n regarde ça !";
+      channel?.send({ embeds: [new EmbedBuilder().setColor("Red").setDescription(description)] })
+        .then((msg) => setTimeout(() => msg.delete().catch(() => { }), 10000))
+        .catch(() => { });
     });
 
   bot.on('interactionCreate', async interaction => {

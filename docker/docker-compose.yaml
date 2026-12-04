@@ -7,7 +7,7 @@ services:
     environment:
       APEX_API: ${APEX_API:?required}
       BDD_URL: ${BDD_URL:?required}
-      FOOTBALL_API: ${FOOTBALL_API:?required}
+      FOOTBALL_DATA_TOKEN: ${FOOTBALL_DATA_TOKEN:-}
       GENIUS_API: ${GENIUS_API:?required}
       MINECRAFT_SERVER_URL: ${MINECRAFT_SERVER_URL:?required}
       TOKEN: ${TOKEN:?required}
