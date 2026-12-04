@@ -385,16 +385,20 @@ module.exports = (bot, distube) => {
       disconnectIfEmpty(queue);
     })
     .on('disconnect', () => { })
-    .on('error', (channel, error) => {
-      console.error(`[MUSIC] Error in ${channel?.name || "unknown"}:`, error);
-      if (error?.errorCode) console.error("[MUSIC] errorCode:", error.errorCode);
+    // DisTube 5 émet (erreur, file d'attente, musique) : le salon se lit sur la file, pas en premier argument.
+    .on('error', (error, queue) => {
+      const salon = queue?.textChannel;
+      console.error(`[MUSIC] Erreur ${error?.errorCode ?? "inconnue"} (${salon?.guild?.name ?? "serveur inconnu"}) :`, error?.message ?? error);
       if (error?.stack) console.error("[MUSIC] stack:", error.stack);
 
       // Le salon voit pourquoi la musique n'a pas démarré (au lieu d'un bot qui rejoint puis repart sans rien dire).
       const description = error?.errorCode === "YTDLP_ERROR"
         ? ":x:丨𝐂ette musique est **indisponible** (vidéo supprimée, restreinte ou bloquée). Essaie un autre lien."
-        : ":x:丨𝐔n problème est survenu pendant la lecture. 𝐎n regarde ça !";
-      channel?.send({ embeds: [new EmbedBuilder().setColor("Red").setDescription(description)] })
+        : error?.errorCode === "FLUX_REFUSE" || error?.errorCode === "FFMPEG_EXITED"
+          ? ":x:丨𝐘ouTube a refusé le flux de cette musique. Essaie un autre lien."
+          : ":x:丨𝐔n problème est survenu pendant la lecture. 𝐎n regarde ça !";
+      if (typeof salon?.send !== "function") return;
+      salon.send({ embeds: [new EmbedBuilder().setColor("Red").setDescription(description)] })
         .then((msg) => setTimeout(() => msg.delete().catch(() => { }), 10000))
         .catch(() => { });
     });

@@ -14,6 +14,9 @@ const YTDLP_CHEMIN = path.join(YTDLP_DIR, YTDLP_FICHIER);
 
 // Une vidéo bloquée ne doit pas figer la file d'attente.
 const DELAI_YTDLP_MS = 60 * 1000;
+// Un lien est essayé dans ces formats, dans l'ordre : YouTube refuse parfois un format sans refuser les autres.
+const FORMATS_FLUX = ["ba/ba*", "bestaudio/best", "best[height<=360]/best"];
+const DELAI_SONDE_MS = 20 * 1000;
 
 const OPTIONS_INFOS = {
   dumpSingleJson: true,
@@ -74,6 +77,29 @@ function lancerYtDlp(url, options) {
   });
 }
 
+// ffmpeg ouvre le flux pendant deux secondes. En cas d'échec, sa dernière ligne d'erreur (par exemple « HTTP error 403 ») est renvoyée.
+function sonderFlux(url) {
+  return new Promise((resolve) => {
+    const processus = spawn("ffmpeg", ["-v", "error", "-i", url, "-t", "2", "-f", "null", "-"], {
+      stdio: ["ignore", "ignore", "pipe"],
+      windowsHide: true,
+    });
+    const erreurs = [];
+    const minuterie = setTimeout(() => processus.kill("SIGKILL"), DELAI_SONDE_MS);
+    processus.stderr.on("data", (morceau) => erreurs.push(morceau));
+    processus.on("error", (erreur) => {
+      clearTimeout(minuterie);
+      resolve({ ok: false, raison: erreur.message });
+    });
+    processus.on("close", (code, signal) => {
+      clearTimeout(minuterie);
+      if (code === 0) return resolve({ ok: true });
+      const derniereLigne = Buffer.concat(erreurs).toString("utf8").trim().split("\n").pop();
+      resolve({ ok: false, raison: derniereLigne || (signal ? `arrêté (${signal})` : `code ${code}`) });
+    });
+  });
+}
+
 class ExtracteurYtDlp extends PlayableExtractorPlugin {
   // Seules les adresses web sont confiées à yt-dlp : une recherche texte est refusée.
   validate(url) {
@@ -107,14 +133,22 @@ class ExtracteurYtDlp extends PlayableExtractorPlugin {
     if (!song.url) {
       throw new DisTubeError("YTDLP_PLUGIN_INVALID_SONG", "Impossible d'obtenir le flux d'une musique sans lien");
     }
-    const info = await lancerYtDlp(song.url, { ...OPTIONS_INFOS, format: "ba/ba*" }).catch((erreur) => {
-      throw new DisTubeError("YTDLP_ERROR", erreur.message);
-    });
-    if (Array.isArray(info.entries)) {
-      throw new DisTubeError("YTDLP_ERROR", "Impossible d'obtenir le flux d'une playlist entière");
+    // Un format refusé par YouTube (HTTP 403, par exemple) ne bloque pas les autres : on garde le premier flux que ffmpeg arrive à ouvrir.
+    let raison = "aucun flux audio disponible pour cette musique";
+    for (const format of FORMATS_FLUX) {
+      const info = await lancerYtDlp(song.url, { ...OPTIONS_INFOS, format }).catch((erreur) => {
+        throw new DisTubeError("YTDLP_ERROR", erreur.message);
+      });
+      if (Array.isArray(info.entries)) {
+        throw new DisTubeError("YTDLP_ERROR", "Impossible d'obtenir le flux d'une playlist entière");
+      }
+      if (!info.url) continue;
+      const sonde = await sonderFlux(info.url);
+      if (sonde.ok) return info.url;
+      raison = sonde.raison;
+      console.warn(`[MUSIC] Format « ${format} » refusé pour ${song.url} : ${sonde.raison}`);
     }
-    if (!info.url) throw new DisTubeError("YTDLP_ERROR", "Aucun flux audio disponible pour cette musique");
-    return info.url;
+    throw new DisTubeError("FLUX_REFUSE", raison);
   }
 
   getRelatedSongs() {
@@ -160,4 +194,4 @@ function creerDisTube(bot) {
   });
 }
 
-module.exports = { creerDisTube, ExtracteurYtDlp, argumentsYtDlp, lancerYtDlp, OPTIONS_INFOS };
+module.exports = { creerDisTube, ExtracteurYtDlp, argumentsYtDlp, lancerYtDlp, sonderFlux, OPTIONS_INFOS };

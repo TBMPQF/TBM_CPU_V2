@@ -38,6 +38,7 @@ const serverConfigSchema = new mongoose.Schema({
   saviezVousChannelName: { type: String, default: null },
   saviezVousDernierEnvoi: { type: Date, default: null },
   saviezVousMessageID: { type: String, default: null },
+  saviezVousMessageChannelID: { type: String, default: null },
   dailyMessageID: { type: String, default: null },
   dailyDernierEnvoi: { type: Date, default: null },
 }, { versionKey: false, strict: true });

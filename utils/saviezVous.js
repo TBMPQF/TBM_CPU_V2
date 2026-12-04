@@ -26,12 +26,25 @@ function construireEmbedSaviezVous(guild) {
 }
 
 // Publie un fait. Le fait précédent est d'abord supprimé, s'il est encore accessible et supprimable, pour ne pas encombrer le salon.
-async function envoyerSaviezVous(salon, idPrecedent) {
+// Il est cherché dans le salon où il a été publié (enregistré avec lui) : il disparaît même si le salon a changé depuis.
+async function envoyerSaviezVous(salon, idPrecedent, salonPrecedentID = null) {
   if (idPrecedent) {
-    const precedent = await salon.messages.fetch(idPrecedent).catch(() => null);
+    const salonPrecedent = !salonPrecedentID || salonPrecedentID === salon.id
+      ? salon
+      : await salon.client.channels.fetch(salonPrecedentID).catch(() => null);
+    const precedent = await salonPrecedent?.messages?.fetch(idPrecedent).catch(() => null);
     if (precedent?.deletable) await precedent.delete().catch(() => {});
   }
   return salon.send({ embeds: [construireEmbedSaviezVous(salon.guild)] });
+}
+
+// Enregistre le fait publié avec un simple $set : save() revaliderait tout le document, et les anciens documents
+// n'ont pas tous leurs champs requis (serverName). Sans cet enregistrement, le fait suivant ne peut plus supprimer celui-ci.
+async function enregistrerDernierSaviezVous(serverID, message, date = new Date()) {
+  await ServerConfig.updateOne(
+    { serverID },
+    { $set: { saviezVousMessageID: message.id, saviezVousMessageChannelID: message.channelId, saviezVousDernierEnvoi: date } }
+  );
 }
 
 function construireBoutons(hasSalon) {
@@ -102,9 +115,13 @@ async function enregistrerSalonSaviezVous(interaction) {
   const salon = interaction.guild.channels.cache.get(interaction.values[0]);
   if (!salon) return updateConfigEmbed(interaction, "𝐒alon actuel", "𝐍on défini", [construireBoutons(false), buildBaseSelectMenuRow("after")]);
 
+  // serverName est requis par le modèle : il est renseigné à la création du document.
   await ServerConfig.findOneAndUpdate(
     { serverID: interaction.guild.id },
-    { saviezVousChannelID: salon.id, saviezVousChannelName: salon.name },
+    {
+      $set: { saviezVousChannelID: salon.id, saviezVousChannelName: salon.name },
+      $setOnInsert: { serverName: interaction.guild.name },
+    },
     { upsert: true }
   );
   return updateConfigEmbed(interaction, "𝐒alon actuel", salon.name, [construireBoutons(true), buildBaseSelectMenuRow("after")]);
@@ -126,11 +143,8 @@ async function envoyerSaviezVousMaintenant(interaction) {
     return interaction.editReply({ content: "😵丨Le salon du 𝐒aviez-vous est introuvable. Reconfigure-le." });
   }
 
-  const envoye = await envoyerSaviezVous(salon, serverConfig.saviezVousMessageID);
-  await ServerConfig.updateOne(
-    { serverID: interaction.guild.id },
-    { saviezVousDernierEnvoi: new Date(), saviezVousMessageID: envoye.id }
-  );
+  const envoye = await envoyerSaviezVous(salon, serverConfig.saviezVousMessageID, serverConfig.saviezVousMessageChannelID);
+  await enregistrerDernierSaviezVous(interaction.guild.id, envoye);
   return interaction.editReply({ content: `🤘丨Le fait du jour est envoyé dans ${salon}.` });
 }
 
@@ -138,7 +152,7 @@ async function envoyerSaviezVousMaintenant(interaction) {
 async function reinitialiserSaviezVous(interaction) {
   await ServerConfig.findOneAndUpdate(
     { serverID: interaction.guild.id },
-    { saviezVousChannelID: null, saviezVousChannelName: null, saviezVousMessageID: null }
+    { $set: { saviezVousChannelID: null, saviezVousChannelName: null, saviezVousMessageID: null, saviezVousMessageChannelID: null } }
   );
   return updateConfigEmbed(interaction, "𝐒alon actuel", "𝐍on défini", [construireBoutons(false), buildBaseSelectMenuRow("after")]);
 }
@@ -146,6 +160,7 @@ async function reinitialiserSaviezVous(interaction) {
 module.exports = {
   construireEmbedSaviezVous,
   envoyerSaviezVous,
+  enregistrerDernierSaviezVous,
   construireConfigSaviezVous,
   ouvrirChoixSalonSaviezVous,
   enregistrerSalonSaviezVous,
