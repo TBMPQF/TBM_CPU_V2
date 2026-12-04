@@ -8,6 +8,8 @@ const ServerConfig = require("../models/serverConfig");
 const Bingo = require("../models/bingo");
 const { buildBaseSelectMenuRow } = require("../utils/menuSetconfig");
 const { construireConfigSaviezVous } = require("../utils/saviezVous");
+const { chargerBoutique } = require("../utils/boutique");
+const { vuePanneauBoutique } = require("../utils/boutiqueAdmin");
 
 const ETAT_DB = { ACTIF: "𝐀𝐂𝐓𝐈𝐅", INACTIF: "𝐈𝐍𝐀𝐂𝐓𝐈𝐅" };
 
@@ -238,6 +240,12 @@ module.exports = {
             : undefined;
         const { embed, boutons } = construireConfigSaviezVous(serverConfig, nomSalonConnu);
         return interaction.update({ embeds: [embed], components: [boutons, buildBaseSelectMenuRow("after")] });
+      }
+
+      /* ========= BOUTIQUE ========= */
+      case "BOUTIQUE": {
+        const boutique = await chargerBoutique(serverID);
+        return interaction.update(vuePanneauBoutique(boutique));
       }
 
       case "TICKET": {

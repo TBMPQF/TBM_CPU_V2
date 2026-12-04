@@ -157,6 +157,8 @@ module.exports = {
       let randomXP = Math.floor(Math.random() * 50) + 1;
       randomXP *= rolePercentage;
       randomXP *= weekendPercentage;
+      // Boost acheté dans la boutique : l'XP est multipliée tant qu'il est actif.
+      if (user.boostXpJusqua && new Date(user.boostXpJusqua) > now) randomXP *= user.boostXpMultiplicateur || 2;
 
       randomXP = Math.round(randomXP);
       user.xp = (user.xp || 0) + randomXP;

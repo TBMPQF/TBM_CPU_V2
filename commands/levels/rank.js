@@ -1,5 +1,6 @@
 const path = require("path");
-const { AttachmentBuilder } = require("discord.js");
+const { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle } = require("discord.js");
+const { BOUTON_OUVRIR } = require("../../utils/boutique");
 const { createCanvas, loadImage, GlobalFonts } = require("@napi-rs/canvas");
 const User = require("../../models/experience");
 const { longDescription } = require("../modération/setconfig");
@@ -140,8 +141,13 @@ module.exports = {
     });
 
     const file = new AttachmentBuilder(buffer, { name: "rank.png" });
-    const sent = await interaction.editReply({ files: [file] });
-    setTimeout(() => { sent.delete().catch(() => {}); }, 30000);
+    // Bouton « Boutique » : la boutique s'ouvre en privé pour celui qui clique (voir utils/boutique.js).
+    const ligneBoutique = new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(BOUTON_OUVRIR).setLabel("Boutique").setEmoji("🛒").setStyle(ButtonStyle.Primary)
+    );
+    const sent = await interaction.editReply({ files: [file], components: [ligneBoutique] });
+    // La carte reste deux minutes, le temps de cliquer sur le bouton.
+    setTimeout(() => { sent.delete().catch(() => {}); }, 120000);
   },
 };
 

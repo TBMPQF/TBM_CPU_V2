@@ -14,6 +14,7 @@ const OPTIONS = [
   { label: "丨𝐑ôles des 𝐍iveaux", emoji: "🧪", value: "ROLES" },
   { label: "丨𝐓icket", emoji: "🎫", value: "TICKET" },
   { label: "丨𝐁ingo", emoji: "🎱", value: "BINGO" },
+  { label: "丨𝐁outique", emoji: "🛒", value: "BOUTIQUE" },
 ];
 
 // mode « after » : texte affiché quand le menu revient après une modification.

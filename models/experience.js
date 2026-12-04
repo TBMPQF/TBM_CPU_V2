@@ -1,5 +1,13 @@
 const mongoose = require('mongoose');
 
+// Achat de la boutique : un rôle (définitif ou temporaire). expireLe reste vide pour un achat définitif.
+const achatSchema = new mongoose.Schema({
+  articleID: { type: String, required: true },
+  achatLe: { type: Date, default: Date.now },
+  expireLe: { type: Date, default: null },
+  roleID: { type: String, default: null },
+});
+
 const userSchema = new mongoose.Schema({
   userID: { type: String, required: true },
   joinedAt: { type: Date, default: Date.now },
@@ -21,8 +29,15 @@ const userSchema = new mongoose.Schema({
   falconix: { type: Number, default: 0},
   recidive: { type: Number, default: 0},
   careerXP: { type: Number, default: 0 },
+  // Boutique
+  achats: { type: [achatSchema], default: [] },
+  boostXpJusqua: { type: Date, default: null },
+  boostXpMultiplicateur: { type: Number, default: 1 },
+  jetonsRattrapage: { type: Number, default: 0 },
 }, { versionKey: false, strict: true });
 
 userSchema.index({ userID: 1, serverID: 1 }, { unique: true });
+// Le planificateur cherche les achats échus toutes les 10 minutes (utils/boutique.js).
+userSchema.index({ 'achats.expireLe': 1 });
 
 module.exports = mongoose.model('User', userSchema, 'Levels');
