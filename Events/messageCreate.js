@@ -14,6 +14,7 @@ const messagesRandom = require('../models/messageRandom');
 const { estMessageBoost, repondreBoost } = require("../utils/boost");
 const { mentionsGlobalesDeclenchees } = require("../utils/detecteurs");
 const { muterSpamMentions } = require("../utils/moderation");
+const { configServeur } = require("../utils/configServeur");
 
 // Historique des mentions @everyone / @here, par membre (détection du spam de mentions)
 const historiqueMentions = new Map();
@@ -165,19 +166,15 @@ module.exports = {
       user.careerXP = (user.careerXP || 0) + randomXP;
 
       await levelUp(message, user, user.xp);
-    } else {
-      user.lastMessageDate = now;
-      await user.save();
     }
 
+    // Une seule sauvegarde par message (avant, les messages dans le délai de 10 s en faisaient deux).
     user.lastMessageDate = now;
 
     await user.save();
 
-    // Gestion des suggestions
-    const serverConfig = await ServerConfig.findOne({
-      serverID: message.guild.id,
-    });
+    // Gestion des suggestions (configuration lue depuis le cache, voir utils/configServeur.js)
+    const serverConfig = await configServeur(message.guild.id);
 
     if (!serverConfig || !serverConfig.suggestionsChannelID) return;
     if (message.channel.id !== serverConfig.suggestionsChannelID) return;
