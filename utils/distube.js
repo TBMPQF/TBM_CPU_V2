@@ -36,6 +36,8 @@ const OPTIONS_INFOS = {
   preferFreeFormats: true,
   skipDownload: true,
   simulate: true,
+  // Un lien « watch?v=…&list=… » ne donne que sa vidéo, pas toute la playlist.
+  noPlaylist: true,
   jsRuntimes: "node",
 };
 
@@ -63,7 +65,8 @@ function argumentsYtDlp(options) {
 
 // Lance yt-dlp et renvoie son JSON. La sortie standard sert au JSON ; la sortie d'erreur donne les erreurs
 // et, recopiées dans « avertissements » quand on les fournit, les lignes « WARNING: » de yt-dlp.
-function lancerYtDlp(url, options, avertissements = []) {
+// « delai » : durée maximale de l'appel (60 s par défaut ; la recherche en demande moins).
+function lancerYtDlp(url, options, avertissements = [], delai = DELAI_YTDLP_MS) {
   return new Promise((resolve, reject) => {
     const processus = spawn(YTDLP_CHEMIN, [...argumentsYtDlp(options), url], {
       stdio: ["ignore", "pipe", "pipe"],
@@ -74,7 +77,7 @@ function lancerYtDlp(url, options, avertissements = []) {
     const minuterie = setTimeout(() => {
       processus.kill("SIGKILL");
       reject(new Error("yt-dlp n'a pas répondu à temps"));
-    }, DELAI_YTDLP_MS);
+    }, delai);
 
     processus.stdout.on("data", (morceau) => sortie.push(morceau));
     processus.stderr.on("data", (morceau) => erreurs.push(morceau));
@@ -217,6 +220,11 @@ class ExtracteurYtDlp extends PlayableExtractorPlugin {
     return [];
   }
 
+  // Musique dont les informations sont déjà connues (recherche, lien lu) : DisTube ne relance pas yt-dlp pour la créer.
+  creerChanson(info, options = {}) {
+    return this.#chanson(info, options);
+  }
+
   #chanson(info, options) {
     return new Song(
       {
@@ -241,11 +249,14 @@ class ExtracteurYtDlp extends PlayableExtractorPlugin {
   }
 }
 
+// Une seule instance du plugin : les musiques créées par la recherche doivent pointer vers lui.
+const extracteurYtDlp = new ExtracteurYtDlp();
+
 // Une seule instance DisTube pour tout le bot (créée dans index.js).
 function creerDisTube(bot) {
   versionYtDlp().then((version) => console.log(`[MUSIC] yt-dlp version ${version}`));
   return new DisTube(bot, {
-    plugins: [new ExtracteurYtDlp()],
+    plugins: [extracteurYtDlp],
     emitNewSongOnly: true,
     ffmpeg: {
       args: {
@@ -257,4 +268,4 @@ function creerDisTube(bot) {
   });
 }
 
-module.exports = { creerDisTube, ExtracteurYtDlp, argumentsYtDlp, lancerYtDlp, sonderFlux, OPTIONS_INFOS };
+module.exports = { creerDisTube, ExtracteurYtDlp, extracteurYtDlp, argumentsYtDlp, lancerYtDlp, sonderFlux, OPTIONS_INFOS };
