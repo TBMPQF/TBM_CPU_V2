@@ -27,7 +27,7 @@ const { COMMIT } = require("../utils/version");
 
 module.exports = {
   name: "clientReady",
-  async execute(bot, member) {
+  async execute(bot) {
     startComplianceTicker(bot);
     
     //Log de portainer en fichier .txt
@@ -114,7 +114,7 @@ module.exports = {
     //Gestion qui supprime le vocal de jeu crée lorsqu'il tombe à 0 utilisateurs
     const ApexVoiceCategoryID = '716810236417278034';
     const CODVoiceCategoryID = '908478418939707493';
-    bot.on('voiceStateUpdate', async (oldState, newState) => {
+    bot.on('voiceStateUpdate', async (oldState) => {
       if (oldState.channel && oldState.channel.members.size === 0) {
         const voiceChannel = oldState.channel;
     

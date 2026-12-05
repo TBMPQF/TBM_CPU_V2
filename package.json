@@ -6,7 +6,9 @@
   "repository": "",
   "description": "tbmcpuv2",
   "scripts": {
-    "start": "node index.js"
+    "start": "node index.js",
+    "test": "node tests/dependances.js && node tests/test-recherche.js && node tests/test-distube.js && node tests/test-music.js",
+    "lint": "npx --yes eslint@8.57.0 --no-eslintrc --env node,es2022 --rule 'no-undef: error' --rule 'no-unused-vars: [error, {ignoreRestSiblings: true}]' --rule 'no-redeclare: error' ."
   },
   "engines": {
     "node": ">=22.6.0"

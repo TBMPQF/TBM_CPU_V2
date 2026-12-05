@@ -160,7 +160,7 @@ async function traiterInteraction(interaction, bot) {
 
       return filtered.join("\n");
     }
-    function applyNextBingoFooterNoTs(embed, bingoDoc, guild) {
+    function applyNextBingoFooterNoTs(embed, bingoDoc) {
       const ETAT_DB_LOCAL = (typeof ETAT_DB !== "undefined")
         ? ETAT_DB
         : { ACTIF: '𝐀𝐂𝐓𝐈𝐅', INACTIF: '𝐈𝐍𝐀𝐂𝐓𝐈𝐅' };
@@ -3866,8 +3866,7 @@ async function traiterInteraction(interaction, bot) {
       ServerConfig.findOneAndUpdate({ serverID: interaction.guild.id }, { 
           bingoChannelID: null, 
           bingoChannelName: null 
-      }, { new: true }).then(updatedServerConfig => {
-      }).catch(error => {
+      }, { new: true }).catch(error => {
           console.error('Erreur lors de la mise à jour de la configuration du serveur:', error);
       });
     }

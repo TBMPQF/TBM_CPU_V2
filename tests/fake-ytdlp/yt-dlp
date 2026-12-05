@@ -1,0 +1,13 @@
+#!/bin/sh
+# Faux yt-dlp pour les tests : journalise ses arguments et répond selon les variables FAKE_*.
+echo "$*" >> "$FAKE_LOG"
+case "$*" in
+  *--no-call-home*) echo "Deprecated Feature: The following options have been deprecated: --no-call-home" >&2 ;;
+esac
+if [ -n "$FAKE_BRUIT" ]; then echo "WARNING: [youtube] bruit sans importance" >&2; fi
+if [ -n "$FAKE_ERREUR" ]; then echo "ERROR: [youtube] abc123: Video unavailable" >&2; exit 1; fi
+if [ -n "$FAKE_PLAYLIST" ]; then
+  printf '%s' '{"extractor":"youtube","id":"PL1","title":"Ma liste","webpage_url":"https://www.youtube.com/playlist?list=PL1","entries":[{"extractor":"youtube","id":"a1","title":"Titre A","webpage_url":"https://www.youtube.com/watch?v=a1","duration":120},null]}'
+  exit 0
+fi
+printf '%s' '{"extractor":"youtube","id":"abc123","title":"Titre — de test 🎵","webpage_url":"https://www.youtube.com/watch?v=abc123","duration":215,"uploader":"Chaine","thumbnail":"https://i.ytimg.com/vi/abc123/hq.jpg","url":"'"${FAKE_URL_FLUX:-https://rr1.googlevideo.com/audio.webm}"'"}'
