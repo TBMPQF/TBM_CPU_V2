@@ -1,4 +1,3 @@
-const Discord = require("discord.js");
 const mongoose = require("mongoose");
 const { configServeur } = require("../utils/configServeur");
 const ServerRole   = require("../models/serverRole");
@@ -166,7 +165,7 @@ async function levelUp(obj, userDoc, newXP) {
   }
 
   if (target > oldLevel && target <= LMAX) {
-      const res = await User.updateOne(
+      await User.updateOne(
         { userID: fresh.userID, serverID: guild.id, level: { $lt: target } },
         { $set: { level: target, xp: newXP } }
       );

@@ -166,7 +166,6 @@ function buildHints(bingoNumber, getClosest) {
 const activeGuildRuns = new Set();
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-const DELETE_GUESS_DELAY_MS = 500;
 
 async function lancerJeuBingo(guildId, bot) {
   if (!guildId) return;

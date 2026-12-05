@@ -41,7 +41,7 @@ module.exports = {
       const serverID = message.guild.id;
     
       try {
-        const user = await User.findOneAndUpdate(
+        await User.findOneAndUpdate(
           { userID, serverID },
           {
             $inc: { xp: 25, careerXP: 25 },

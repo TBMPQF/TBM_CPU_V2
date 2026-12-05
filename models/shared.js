@@ -97,4 +97,5 @@ module.exports = {
   initializeXpDistributionInterval,
   updateUserVoiceTime,
   updateVoiceTimeForUser,
+  unmuteRequests,
 };
