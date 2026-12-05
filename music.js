@@ -1,9 +1,30 @@
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } = require('discord.js');
-const yts = require('yt-search');
 const Music = require("./models/music");
+const { extracteurYtDlp } = require("./utils/distube");
+const { rechercher, meilleurResultat, lireLien } = require("./utils/recherche");
 const Genius = require('genius-lyrics');
 const config = require("./config.json");
 const Client = new Genius.Client(config.genius_api);
+
+// Salon réservé aux demandes de musique.
+const SALON_MUSIQUE_ID = '1136327173343559810';
+const DELAI_MESSAGE_MS = 5000;
+// Nombre maximal de musiques gardées dans l'historique AutoDJ d'un serveur (les plus anciennes sont oubliées).
+const HISTORIQUE_AUTODJ_MAX = 200;
+// Adresse web : elle est lue directement, sans recherche.
+const LIEN_WEB = /^https?:\/\/\S+$/i;
+
+// Retire du titre le bruit habituel des clips (parenthèses, « Official Video »…).
+const nettoyerTitre = (titre = '') => String(titre)
+  .replace(/\([^)]*\)/g, '')
+  .replace(/\[[^\]]*\]/g, '')
+  .replace(/\{[^}]*\}/g, '')
+  .replace(/\b(official|video|4k|hd|lyrics|ft\.|feat\.|remastered|audio)\b/gi, '')
+  .replace(/\s{2,}/g, ' ')
+  .trim();
+
+// Musique créée à partir d'informations déjà connues : DisTube ne relance pas yt-dlp pour la lire.
+const versChanson = (info, membre) => extracteurYtDlp.creerChanson(info, { member: membre });
 
 // `distube` est créé dans index.js : une seule instance DisTube pour tout le bot.
 module.exports = (bot, distube) => {
@@ -62,17 +83,11 @@ module.exports = (bot, distube) => {
     const id = canonicalSongId(songOrUrl);
     if (!id) return;
     if (!autoDjHistory.has(gid)) autoDjHistory.set(gid, new Set());
-    autoDjHistory.get(gid).add(String(id));
+    const historique = autoDjHistory.get(gid);
+    historique.add(String(id));
+    // Un Set garde l'ordre d'arrivée : on oublie la plus ancienne quand il devient trop grand.
+    if (historique.size > HISTORIQUE_AUTODJ_MAX) historique.delete(historique.values().next().value);
   }
-
-  const parseTsToSeconds = (ts) => {
-    if (typeof ts === 'number') return ts;
-    if (!ts || typeof ts !== 'string') return 0;
-    const parts = ts.split(':').map(n => parseInt(n, 10) || 0);
-    if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
-    if (parts.length === 2) return parts[0] * 60 + parts[1];
-    return 0;
-  };
 
   const looksLikeOfficialMusic = (title = "") => {
     const t = String(title).toLowerCase();
@@ -142,18 +157,19 @@ module.exports = (bot, distube) => {
       const recent = (queue?.previousSongs || []).slice(-4).map(s => s?.name || s?.title || "");
 
       for (const q of [...new Set(queries)].filter(Boolean)) {
-        const { videos } = await yts.search(q);
-        if (!Array.isArray(videos)) continue;
+        let videos;
+        try {
+          videos = await rechercher(q, { limite: 10 });
+        } catch (_) {
+          continue;
+        }
 
         const candidate = videos
-          .filter(v => v.type === 'video')
-          .filter(v => {
-            const sec = v.duration?.seconds ?? parseTsToSeconds(v.duration?.timestamp);
-            return sec >= 90 && sec <= 600;
-          })
+          .filter(v => !v.is_live)
+          .filter(v => v.duration >= 90 && v.duration <= 600)
           .filter(v => looksLikeOfficialMusic(v.title))
           .find(v => {
-            const vid = v.videoId || youtubeIdFromUrl(v.url);
+            const vid = v.id;
             if (vid && (vid === currentId || seen.has(String(vid)))) return false;
 
             const candTitle = v.title || "";
@@ -166,7 +182,7 @@ module.exports = (bot, distube) => {
             return true;
           });
 
-        if (candidate) return { url: candidate.url, title: candidate.title };
+        if (candidate) return { url: candidate.webpage_url, title: candidate.title, info: candidate };
       }
     } catch (_) { }
     return null;
@@ -194,11 +210,14 @@ module.exports = (bot, distube) => {
     await updateMusicEmbed(queue.textChannel, guildId).catch(() => { });
   }
 
-  const formatDuration = (duration) => {
-    const parts = duration.split(':');
-    if (parts.length === 2) return parts[0].padStart(2, '0') + ':' + parts[1].padStart(2, '0');
-    if (parts.length === 3) return parts[0].padStart(2, '0') + ':' + parts[1].padStart(2, '0') + ':' + parts[2].padStart(2, '0');
-    return duration;
+  // Durée en secondes → « 03:45 » ou « 1:02:03 ». Une durée inconnue donne « --:-- ».
+  const formatDuration = (secondes) => {
+    const total = Math.floor(Number(secondes)) || 0;
+    if (total <= 0) return '--:--';
+    const heures = Math.floor(total / 3600);
+    const minutes = String(Math.floor((total % 3600) / 60)).padStart(2, '0');
+    const reste = String(total % 60).padStart(2, '0');
+    return heures > 0 ? `${heures}:${minutes}:${reste}` : `${minutes}:${reste}`;
   };
 
   const pauseIcon = "⏸️";
@@ -324,13 +343,7 @@ module.exports = (bot, distube) => {
 
   distube
     .on('playSong', async (queue, song) => {
-      song.name = song.name
-        .replace(/\([^)]*\)/g, '')
-        .replace(/\[[^\]]*\]/g, '')
-        .replace(/\{[^}]*\}/g, '')
-        .replace(/\b(official|video|4k|hd|lyrics|ft\.|feat\.|remastered|audio)\b/gi, '')
-        .replace(/\s{2,}/g, ' ')
-        .trim();
+      song.name = nettoyerTitre(song.name);
 
       try { rememberPlay(queue.textChannel.guild.id, song); } catch { }
       lastPlayedSong.set(queue.textChannel.guild.id, song);
@@ -343,13 +356,7 @@ module.exports = (bot, distube) => {
       precheckLyricsForCurrent(queue.textChannel.guild.id, song, queue.textChannel).catch(() => { });
     })
     .on('addSong', async (queue, song) => {
-      song.name = song.name
-        .replace(/\([^)]*\)/g, '')
-        .replace(/\[[^\]]*\]/g, '')
-        .replace(/\{[^}]*\}/g, '')
-        .replace(/\b(official|video|4k|hd|lyrics|ft\.|feat\.|remastered|audio)\b/gi, '')
-        .replace(/\s{2,}/g, ' ')
-        .trim();
+      song.name = nettoyerTitre(song.name);
 
       if (!EMBED_UPDATE_LOCK) {
         await updateMusicEmbed(queue.textChannel, queue.textChannel.guild.id);
@@ -367,10 +374,9 @@ module.exports = (bot, distube) => {
           const vc = guild?.members?.me?.voice?.channel;
 
           if (next && vc) {
-            await distube.play(vc, next.url, { member: guild.members.me, textChannel: queue.textChannel });
+            await distube.play(vc, versChanson(next.info, guild.members.me), { member: guild.members.me, textChannel: queue.textChannel });
             await updateMusicEmbed(queue.textChannel, guildId);
             return;
-          } else {
           }
         } catch (e) {
           console.error("[MUSIC] AutoDJ error:", e?.message);
@@ -393,9 +399,9 @@ module.exports = (bot, distube) => {
 
       // Le salon voit pourquoi la musique n'a pas démarré (au lieu d'un bot qui rejoint puis repart sans rien dire).
       const description = error?.errorCode === "YTDLP_ERROR"
-        ? ":x:丨𝐂ette musique est **indisponible** (vidéo supprimée, restreinte ou bloquée). Essaie un autre lien."
+        ? ":x:丨𝐂ette musique est **indisponible** (vidéo supprimée, restreinte ou bloquée). Essaie une autre musique."
         : error?.errorCode === "FLUX_REFUSE" || error?.errorCode === "FFMPEG_EXITED"
-          ? ":x:丨𝐘ouTube a refusé le flux de cette musique. Essaie un autre lien."
+          ? ":x:丨𝐘ouTube a refusé le flux de cette musique. Essaie une autre musique."
           : ":x:丨𝐔n problème est survenu pendant la lecture. 𝐎n regarde ça !";
       if (typeof salon?.send !== "function") return;
       salon.send({ embeds: [new EmbedBuilder().setColor("Red").setDescription(description)] })
@@ -540,7 +546,7 @@ module.exports = (bot, distube) => {
         if (next) {
           const previewThumb = getSongThumb(next.url);
           await updateMusicEmbed(interaction.channel, serverId, { previewTitle: next.title, previewThumb });
-          await distube.play(voiceChannel, next.url, { member: interaction.member, textChannel: interaction.channel });
+          await distube.play(voiceChannel, versChanson(next.info, interaction.member), { member: interaction.member, textChannel: interaction.channel });
           await distube.skip(interaction.guild);
           await updateMusicEmbed(interaction.channel, serverId);
           return;
@@ -699,61 +705,97 @@ module.exports = (bot, distube) => {
     await updateMusicEmbed(interaction.channel, serverId);
   }
 
+  // Message bref dans le salon, effacé après quelques secondes.
+  async function notifierSalon(channel, description, couleur = "Purple") {
+    await channel.send({ embeds: [new EmbedBuilder().setColor(couleur).setDescription(description)] })
+      .then((msg) => setTimeout(() => msg.delete().catch(() => { }), DELAI_MESSAGE_MS))
+      .catch(() => { });
+  }
+
+  // Une playlist n'est pas lue : elle peut compter des centaines de titres.
+  const estPlaylist = (url) => /[?&]list=|\/playlist\b|\/sets\//i.test(url) && !/[?&]v=/i.test(url);
+
+  // Renvoie { info } quand une musique est trouvée, sinon { avis } : le message à afficher dans le salon.
+  async function trouverMusique(texte) {
+    if (LIEN_WEB.test(texte)) {
+      if (estPlaylist(texte)) {
+        return { avis: ":x:丨𝐋es playlists ne sont pas encore prises en charge. 𝐄nvoie plutôt le **lien** ou le **nom** d'une musique." };
+      }
+      try {
+        return { info: await lireLien(texte) };
+      } catch (erreur) {
+        console.warn(`[MUSIC] Lien illisible : ${erreur.message.split("\n")[0]}`);
+        return { avis: ":x:丨𝐂e lien n'a pas pu être lu. 𝐄nvoie plutôt le **nom** de la musique." };
+      }
+    }
+
+    let resultats;
+    try {
+      resultats = await rechercher(texte, { secours: true });
+    } catch (erreur) {
+      console.error(`[MUSIC] Recherche indisponible : ${erreur.message.split("\n")[0]}`);
+      return { avis: ":x:丨𝐋a recherche est **indisponible** pour le moment. 𝐑éessaie dans quelques instants." };
+    }
+    const meilleur = meilleurResultat(resultats);
+    if (!meilleur) return { avis: `丨𝐀ucun résultat trouvé pour « ${texte.slice(0, 80)} ».` };
+    return { info: meilleur };
+  }
+
+  // Musique en attente : titre et durée pour l'embed, informations pour la lire plus tard.
+  function versStockee(info, addedBy) {
+    return {
+      title: nettoyerTitre(info.title || 'Musique sans titre'),
+      duration: `\`${formatDuration(info.duration)}\``,
+      url: info.webpage_url,
+      info,
+      addedBy,
+    };
+  }
+
   bot.on('messageCreate', async message => {
     if (message.author.bot) return;
-    if (message.channel.id !== '1136327173343559810') return;
+    if (message.channel.id !== SALON_MUSIQUE_ID) return;
 
-    const { videos } = await yts.search(message.content);
-    if (videos.length === 0) {
-      await message.channel.send({
-        embeds: [new EmbedBuilder().setColor("Purple").setDescription("丨𝐀ucun résultat trouvé.")]
-      }).then(msg => setTimeout(() => msg.delete().catch(() => { }), 5000)).catch(() => { });
+    const texte = message.content.trim();
+    if (!texte) {
       await message.delete().catch(() => { });
       return;
     }
 
-    const song = {
-      url: videos[0].url,
-      title: videos[0].title
-        .replace(/\([^)]*\)/g, '')
-        .replace(/\[[^\]]*\]/g, '')
-        .replace(/\{[^}]*\}/g, '')
-        .replace(/\b(official|video|4k|hd|lyrics|ft\.|feat\.|remastered|audio)\b/gi, '')
-        .replace(/\s{2,}/g, ' ')
-        .trim(),
-      duration: `\`${formatDuration(videos[0].duration.timestamp)}\``,
-      addedBy: message.author.id
-    };
-
-    const voiceChannel = message.member.voice.channel;
-    const queue = distube.getQueue(message.guild.id);
-    const botVoiceChannel = message.guild.members.me.voice.channel;
-
     try {
-      if (queue) {
-        if (!botVoiceChannel || !voiceChannel || botVoiceChannel.id !== voiceChannel.id) {
-          await message.react('🔒').catch(() => { });
-          setTimeout(() => message.delete().catch(() => { }), 5000);
-          return;
-        }
+      const trouve = await trouverMusique(texte);
+      if (!trouve.info) {
+        await notifierSalon(message.channel, trouve.avis);
+        await message.delete().catch(() => { });
+        return;
+      }
 
-        await distube.play(voiceChannel, song.url, {
+      const voiceChannel = message.member.voice.channel;
+      const queue = distube.getQueue(message.guild.id);
+      const botVoiceChannel = message.guild.members.me.voice.channel;
+
+      // File en cours dans un autre salon vocal : la demande n'est pas acceptée (le message est effacé après 5 s).
+      if (queue && (!botVoiceChannel || !voiceChannel || botVoiceChannel.id !== voiceChannel.id)) {
+        await message.react('🔒').catch(() => { });
+        setTimeout(() => message.delete().catch(() => { }), DELAI_MESSAGE_MS);
+        return;
+      }
+
+      if (voiceChannel) {
+        // La musique démarre tout de suite, ou rejoint la file : plus besoin de cliquer sur ▶️.
+        await distube.play(voiceChannel, versChanson(trouve.info, message.member), {
           member: message.member,
           textChannel: message.channel,
         });
-
       } else {
-        await storeSongForLaterPlayback(song, message.guild.id, message.channel);
+        // Personne dans un salon vocal : la musique attend dans l'embed, à lancer avec ▶️.
+        await storeSongForLaterPlayback(versStockee(trouve.info, message.author.id), message.guild.id, message.channel);
       }
 
       await updateMusicEmbed(message.channel, message.guild.id);
     } catch (error) {
-      console.error(`[MUSIC] Error queuing/storing song: ${error.message}`);
-      await message.channel.send({
-        embeds: [new EmbedBuilder()
-          .setColor("Red")
-          .setDescription(":x:丨𝐔n problème est survenu lors de l'ajout de la musique. 𝐎n regarde ça !")]
-      }).then(msg => setTimeout(() => msg.delete().catch(() => { }), 5000)).catch(() => { });
+      console.error(`[MUSIC] Erreur lors de l'ajout de la musique : ${error.message}`);
+      await notifierSalon(message.channel, ":x:丨𝐔n problème est survenu lors de l'ajout de la musique. 𝐎n regarde ça !", "Red");
     }
 
     await message.delete().catch(() => { });
@@ -765,6 +807,50 @@ module.exports = (bot, distube) => {
     if (!songQueues.has(guildId)) songQueues.set(guildId, []);
     songQueues.get(guildId).push(song);
     await updateMusicEmbed(textChannel, guildId);
+  }
+
+  // Emplacement de l'embed par serveur, gardé en mémoire : évite une lecture MongoDB à chaque mise à jour.
+  // Le schéma (models/music.js) et Events/ready.js repèrent le serveur par « serverId ».
+  const entreesEmbed = new Map();
+  // Mises à jour de l'embed, une à la fois par serveur : deux événements simultanés ne postent pas deux embeds.
+  const fileEmbed = new Map();
+
+  async function lireEntreeEmbed(guildId) {
+    if (!entreesEmbed.has(guildId)) {
+      const doc = await Music.findOne({ serverId: guildId });
+      entreesEmbed.set(guildId, doc ? { channelId: doc.channelId, messageId: doc.messageId } : null);
+    }
+    return entreesEmbed.get(guildId);
+  }
+
+  // Met à jour l'embed du serveur. S'il a été supprimé à la main, il est reposté au lieu de disparaître.
+  function publierEmbed(channel, guildId, contenu) {
+    const tache = (fileEmbed.get(guildId) ?? Promise.resolve()).then(() => publierEmbedSansFile(channel, guildId, contenu));
+    fileEmbed.set(guildId, tache.catch(() => { }));
+    return tache;
+  }
+
+  async function publierEmbedSansFile(channel, guildId, contenu) {
+    const entree = await lireEntreeEmbed(guildId);
+    if (entree && entree.channelId && entree.messageId) {
+      const salon = entree.channelId === channel.id
+        ? channel
+        : await channel.guild.channels.fetch(entree.channelId).catch(() => null);
+      const message = salon ? await salon.messages.fetch(entree.messageId).catch(() => null) : null;
+      if (message) {
+        await message.edit(contenu).catch(() => { });
+        return;
+      }
+    }
+
+    const message = await channel.send(contenu).catch(() => null);
+    if (!message) return;
+    await Music.findOneAndUpdate(
+      { serverId: guildId },
+      { serverId: guildId, channelId: channel.id, messageId: message.id },
+      { upsert: true }
+    );
+    entreesEmbed.set(guildId, { channelId: channel.id, messageId: message.id });
   }
 
   const MAX_PLAYLIST_SIZE = 50;
@@ -890,16 +976,7 @@ module.exports = (bot, distube) => {
         components = [rowPlayOnly];
       }
 
-      const musicEntry = await Music.findOne({ guildId });
-      if (musicEntry) {
-        const message = await channel.messages.fetch(musicEntry.messageId).catch(() => null);
-        if (message) await message.edit({ embeds: [newEmbed], components }).catch(() => { });
-      } else {
-        const msg = await channel.send({ embeds: [newEmbed], components }).catch(() => null);
-        if (msg) {
-          await Music.create({ guildId, channelId: channel.id, messageId: msg.id });
-        }
-      }
+      await publierEmbed(channel, guildId, { embeds: [newEmbed], components });
     } catch (error) {
       console.error("[MUSIC] Erreur lors de la mise à jour de l'embed :", error.message);
     }
@@ -941,22 +1018,7 @@ module.exports = (bot, distube) => {
         new ButtonBuilder().setCustomId('PLAY_PAUSE_TOGGLE').setLabel('▶️').setStyle(ButtonStyle.Success)
       );
 
-      const musicEntry = await Music.findOne({ guildId: serverId });
-      if (musicEntry) {
-        const ch = await guild.channels.fetch(musicEntry.channelId).catch(() => null);
-        if (!ch) return;
-        const msg = await ch.messages.fetch(musicEntry.messageId).catch(() => null);
-        if (msg) await msg.edit({ embeds: [initialEmbed], components: [rowPlayOnly] }).catch(() => { });
-      } else {
-        const msg = await channel.send({ embeds: [initialEmbed], components: [rowPlayOnly] }).catch(() => null);
-        if (msg) {
-          await Music.create({
-            guildId: serverId,
-            channelId: channel.id,
-            messageId: msg.id,
-          });
-        }
-      }
+      await publierEmbed(channel, serverId, { embeds: [initialEmbed], components: [rowPlayOnly] });
     } catch (error) {
       console.error("[MUSIC] Erreur lors de la remise à zéro de l'embed :", error.message);
     }
@@ -976,7 +1038,7 @@ module.exports = (bot, distube) => {
     while (stored.length > 0 && !q) {
       const first = stored.shift();
       try {
-        await distube.play(voiceChannel, first.url, { member, textChannel });
+        await distube.play(voiceChannel, versChanson(first.info, member), { member, textChannel });
 
         for (let i = 0; i < 40; i++) {
           q = distube.getQueue(guildId);
@@ -998,17 +1060,13 @@ module.exports = (bot, distube) => {
       return;
     }
 
-    for (let i = 0; i < stored.length; i++) {
-      const song = stored[i];
+    // Les suivantes rejoignent la file du salon où la première vient de démarrer.
+    for (const song of stored) {
+      if (!distube.getQueue(guildId)) break; // arrêtée entre-temps (stop ou déconnexion)
       try {
-        const vc = voiceChannel.guild.members.me?.voice?.channel;
-        if (!vc) break;
-
-        await distube.play(vc, song.url, { member, textChannel });
-        await new Promise(r => setTimeout(r, 800));
+        await distube.play(voiceChannel, versChanson(song.info, member), { member, textChannel });
       } catch (error) {
         console.warn(`[MUSIC] Skip "${song.title}":`, error?.message);
-        continue;
       }
     }
   } finally {
