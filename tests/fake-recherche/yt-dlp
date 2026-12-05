@@ -1,0 +1,20 @@
+#!/bin/sh
+# Faux yt-dlp pour test-recherche.js et test-music.js : journalise ses arguments, répond selon les variables FAKE_*.
+echo "$*" >> "$FAKE_LOG"
+case "$*" in
+  *ytsearch*)
+    if [ -n "$FAKE_YT_ERREUR" ]; then echo "ERROR: [youtube:search] Sign in to confirm you're not a bot" >&2; exit 1; fi
+    if [ -z "$FAKE_YT_JSON" ]; then FAKE_YT_JSON='{"_type":"playlist","entries":[]}'; fi
+    printf '%s' "$FAKE_YT_JSON"
+    exit 0
+    ;;
+  *scsearch*)
+    if [ -n "$FAKE_SC_ERREUR" ]; then echo "ERROR: [soundcloud:search] service indisponible" >&2; exit 1; fi
+    if [ -z "$FAKE_SC_JSON" ]; then FAKE_SC_JSON='{"_type":"playlist","entries":[]}'; fi
+    printf '%s' "$FAKE_SC_JSON"
+    exit 0
+    ;;
+esac
+if [ -n "$FAKE_LIEN_ERREUR" ]; then echo "ERROR: [generic] Unsupported URL" >&2; exit 1; fi
+if [ -z "$FAKE_LIEN_JSON" ]; then FAKE_LIEN_JSON='{"extractor":"youtube","id":"LIEN00000AA","title":"Lien de test","webpage_url":"https://www.youtube.com/watch?v=LIEN00000AA","duration":200}'; fi
+printf '%s' "$FAKE_LIEN_JSON"

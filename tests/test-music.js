@@ -1,0 +1,374 @@
+"use strict";
+// Tests de music.js (demande dans le salon, embed, AutoDJ) avec DisTube, Discord et MongoDB simulés.
+// Lancement : npm test (ou node tests/test-music.js depuis la racine du dépôt).
+const assert = require("assert");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const Module = require("module");
+const { EventEmitter } = require("events");
+
+const FAKE_DIR = path.join(__dirname, "fake-recherche");
+const LOG = path.join(os.tmpdir(), `tbm-music-${process.pid}.log`);
+process.env.YTDLP_DIR = FAKE_DIR;
+process.env.FAKE_LOG = LOG;
+fs.chmodSync(path.join(FAKE_DIR, "yt-dlp"), 0o755);
+
+const RACINE = process.env.RACINE || path.join(__dirname, "..");
+const SALON_ID = "1136327173343559810";
+const SERVEUR_ID = "900000000000000001";
+// Identifiant d'un membre du serveur : DisTube ne garde le demandeur que pour un vrai GuildMember (identifiants Discord).
+const MEMBRE_ID = "900000000000000003";
+
+// Mongoose, Genius et config.json ne sont pas installés ici : on les remplace par des faux.
+const documents = new Map(); // serverId -> document
+const fauxModele = {
+  findOne: async (filtre) => (documents.has(filtre.serverId) ? { ...documents.get(filtre.serverId) } : null),
+  findOneAndUpdate: async (filtre, maj) => {
+    documents.set(filtre.serverId, { ...maj });
+    return { ...maj };
+  },
+};
+const fauxGenius = { Client: class { constructor() { this.songs = { search: async () => [] }; } } };
+const chargementOrigine = Module._load;
+Module._load = function (requete) {
+  if (requete === "./models/music") return fauxModele;
+  if (requete === "genius-lyrics") return fauxGenius;
+  if (requete === "./config.json") return { genius_api: "test" };
+  return chargementOrigine.apply(this, arguments);
+};
+
+const musique = require(path.join(RACINE, "music.js"));
+const { extracteurYtDlp } = require(path.join(RACINE, "utils/distube.js"));
+const { Song } = require("distube");
+
+const FIXTURE_MAKINA = {
+  _type: "playlist",
+  entries: [
+    { id: "SHORT000001", title: "Makina Time #shorts", duration: 40, channel: "Chaine A" },
+    { id: "LIVE0000001", title: "Makina Time en direct", duration: null, is_live: true, channel: "Chaine L" },
+    { id: "MAKINA00001", title: "Makina Time (Official Video)", duration: 215, channel: "Artiste M" },
+    { id: "MAKINA00002", title: "Makina Time autre", duration: 180, channel: "Artiste N" },
+  ],
+};
+const FIXTURE_SUIVANTE = {
+  _type: "playlist",
+  entries: [{ id: "REL00000001", title: "Artiste B - Autre titre (Official Audio)", duration: 200, channel: "Artiste B" }],
+};
+
+const VARIABLES_FAUSSES = ["FAKE_YT_JSON", "FAKE_YT_ERREUR", "FAKE_SC_JSON", "FAKE_SC_ERREUR", "FAKE_LIEN_JSON", "FAKE_LIEN_ERREUR", "RECHERCHE_SOUNDCLOUD"];
+function reinitialiser() {
+  for (const variable of VARIABLES_FAUSSES) delete process.env[variable];
+  documents.clear();
+  fs.rmSync(LOG, { force: true });
+}
+const lireAppels = () => (fs.existsSync(LOG) ? fs.readFileSync(LOG, "utf8").trim().split("\n").filter(Boolean) : []);
+
+const vocalA = { id: "VOCAL-A", name: "Salon A", permissionsFor: () => ({ has: () => true }) };
+const vocalB = { id: "VOCAL-B", name: "Salon B", permissionsFor: () => ({ has: () => true }) };
+
+// Faux DisTube : enregistre les lectures demandées. Une lecture crée la file et la connexion, comme DisTube.
+class FauxDisTube extends EventEmitter {
+  constructor() {
+    super();
+    this.appels = [];
+    this.file = null;
+    this.connexion = undefined;
+    this.surLecture = null; // rappel du test : le bot rejoint le salon
+    this.voices = { get: () => this.connexion, leave: () => { this.connexion = undefined; } };
+  }
+  on(evenement, gestionnaire) {
+    super.on(evenement, gestionnaire);
+    return this;
+  }
+  getQueue() {
+    return this.file;
+  }
+  async play(vocal, chanson, options) {
+    this.appels.push({ vocal, chanson, options });
+    if (!this.file) this.file = { songs: [], textChannel: options?.textChannel, playing: true, paused: false, previousSongs: [] };
+    this.file.songs.push(chanson);
+    this.connexion = { connection: {} };
+    this.surLecture?.(vocal);
+  }
+  pause() { }
+  resume() { }
+  stop() { }
+  async skip() { }
+}
+
+let compteur = 0;
+function creerMessage(contenu, salon) {
+  const message = { id: `M${++compteur}`, contenu, channel: salon, supprime: false };
+  message.edit = async (nouveau) => {
+    message.contenu = nouveau;
+    return message;
+  };
+  message.delete = async () => {
+    message.supprime = true;
+  };
+  return message;
+}
+
+function creerSalon(serveur) {
+  const messages = new Map();
+  const envois = [];
+  const salon = {
+    id: SALON_ID,
+    guild: serveur,
+    envois,
+    send: async (contenu) => {
+      const message = creerMessage(contenu, salon);
+      messages.set(message.id, message);
+      envois.push(message);
+      return message;
+    },
+    messages: {
+      fetch: async (id) => {
+        if (!messages.has(id)) throw new Error("Unknown Message");
+        return messages.get(id);
+      },
+    },
+  };
+  return salon;
+}
+
+function creerMessageUtilisateur(salon, serveur, texte, vocal) {
+  const message = {
+    id: `U${++compteur}`,
+    author: { id: MEMBRE_ID, bot: false },
+    content: texte,
+    channel: salon,
+    guild: serveur,
+    member: { id: MEMBRE_ID, user: { id: MEMBRE_ID }, guild: { id: SERVEUR_ID }, voice: { channel: vocal } },
+    reactions: [],
+    supprime: false,
+  };
+  message.react = async (emoji) => {
+    message.reactions.push(emoji);
+    return message;
+  };
+  message.delete = async () => {
+    message.supprime = true;
+  };
+  return message;
+}
+
+// Une instance du bot neuve pour chaque test : bot, DisTube, serveur et salon.
+function nouvelleInstance({ vocalBot = null } = {}) {
+  const serveur = {
+    id: SERVEUR_ID,
+    name: "Serveur test",
+    iconURL: () => "https://cdn.example.test/icone.png",
+    members: { me: { id: "BOT", voice: { channel: vocalBot } } },
+    channels: { fetch: async () => salon },
+  };
+  const salon = creerSalon(serveur);
+  const bot = new EventEmitter();
+  bot.guilds = { fetch: async () => serveur };
+  const distube = new FauxDisTube();
+  musique(bot, distube);
+  return {
+    bot,
+    distube,
+    serveur,
+    salon,
+    gestionnaireMessage: bot.listeners("messageCreate")[0],
+    gestionnaireInteraction: bot.listeners("interactionCreate")[0],
+  };
+}
+
+const descriptionDuDernierEnvoi = (salon) => {
+  const dernier = salon.envois[salon.envois.length - 1];
+  return dernier?.contenu?.embeds?.[0]?.data?.description ?? "";
+};
+
+const tests = [];
+const test = (nom, fn) => tests.push({ nom, fn });
+
+test("demande avec un vocal : la musique démarre dans le salon du demandeur", async () => {
+  reinitialiser();
+  process.env.FAKE_YT_JSON = JSON.stringify(FIXTURE_MAKINA);
+  const { gestionnaireMessage, distube, salon, serveur } = nouvelleInstance();
+  const message = creerMessageUtilisateur(salon, serveur, "makina time", vocalA);
+  await gestionnaireMessage(message);
+  assert.equal(distube.appels.length, 1, JSON.stringify(salon.envois.map((m) => m.contenu)));
+  const appel = distube.appels[0];
+  assert.equal(appel.vocal, vocalA);
+  assert.ok(appel.chanson instanceof Song);
+  assert.equal(appel.chanson.url, "https://www.youtube.com/watch?v=MAKINA00001");
+  assert.equal(appel.options.member.id, MEMBRE_ID);
+  assert.equal(appel.chanson.member?.id, MEMBRE_ID, "le demandeur doit être gardé sur la musique (purge à la sortie)");
+  assert.equal(message.supprime, true);
+  assert.ok(lireAppels().some((a) => a.endsWith("ytsearch5:makina time")), lireAppels().join("\n"));
+});
+
+test("demande sans vocal : la musique attend dans l'embed (lancement avec ▶️)", async () => {
+  reinitialiser();
+  process.env.FAKE_YT_JSON = JSON.stringify(FIXTURE_MAKINA);
+  const { gestionnaireMessage, distube, salon, serveur } = nouvelleInstance();
+  const message = creerMessageUtilisateur(salon, serveur, "makina time attente", null);
+  await gestionnaireMessage(message);
+  assert.equal(distube.appels.length, 0);
+  assert.ok(descriptionDuDernierEnvoi(salon).includes("Makina Time"), descriptionDuDernierEnvoi(salon));
+  assert.ok(documents.has(SERVEUR_ID), "l'embed doit être enregistré en base");
+  assert.equal(message.supprime, true);
+});
+
+test("recherche indisponible : message d'erreur, aucune lecture", async () => {
+  reinitialiser();
+  process.env.FAKE_YT_ERREUR = "1";
+  process.env.FAKE_SC_ERREUR = "1";
+  const { gestionnaireMessage, distube, salon, serveur } = nouvelleInstance();
+  const message = creerMessageUtilisateur(salon, serveur, "recherche en panne", vocalA);
+  await gestionnaireMessage(message);
+  assert.equal(distube.appels.length, 0);
+  assert.ok(descriptionDuDernierEnvoi(salon).includes("indisponible"), descriptionDuDernierEnvoi(salon));
+  assert.equal(message.supprime, true);
+});
+
+test("aucun résultat : message clair, aucune lecture", async () => {
+  reinitialiser();
+  process.env.FAKE_YT_JSON = '{"_type":"playlist","entries":[]}';
+  const { gestionnaireMessage, distube, salon, serveur } = nouvelleInstance();
+  await gestionnaireMessage(creerMessageUtilisateur(salon, serveur, "rien du tout", vocalA));
+  assert.equal(distube.appels.length, 0);
+  assert.ok(descriptionDuDernierEnvoi(salon).includes("résultat trouvé"), descriptionDuDernierEnvoi(salon));
+});
+
+test("playlist : refusée sans appel à yt-dlp", async () => {
+  reinitialiser();
+  const { gestionnaireMessage, distube, salon, serveur } = nouvelleInstance();
+  await gestionnaireMessage(creerMessageUtilisateur(salon, serveur, "https://www.youtube.com/playlist?list=PL123abc", vocalA));
+  assert.equal(distube.appels.length, 0);
+  assert.equal(lireAppels().length, 0);
+  assert.ok(descriptionDuDernierEnvoi(salon).includes("playlists"), descriptionDuDernierEnvoi(salon));
+});
+
+test("lien vers une vidéo : lu directement, une seule vidéo (--no-playlist)", async () => {
+  reinitialiser();
+  const { gestionnaireMessage, distube, salon, serveur } = nouvelleInstance();
+  await gestionnaireMessage(creerMessageUtilisateur(salon, serveur, "https://youtu.be/LIEN00000AA", vocalA));
+  assert.equal(distube.appels.length, 1);
+  assert.equal(distube.appels[0].chanson.url, "https://www.youtube.com/watch?v=LIEN00000AA");
+  assert.ok(lireAppels().some((a) => a.includes("--no-playlist")), lireAppels().join("\n"));
+});
+
+test("file dans un autre salon vocal : demande refusée (🔒)", async () => {
+  reinitialiser();
+  process.env.FAKE_YT_JSON = JSON.stringify(FIXTURE_MAKINA);
+  const { gestionnaireMessage, distube, salon, serveur } = nouvelleInstance({ vocalBot: vocalA });
+  distube.file = { songs: [{}], textChannel: salon, playing: true, paused: false };
+  const message = creerMessageUtilisateur(salon, serveur, "makina time salon", vocalB);
+  await gestionnaireMessage(message);
+  assert.equal(distube.appels.length, 0);
+  assert.deepEqual(message.reactions, ["🔒"]);
+});
+
+test("file dans le même salon vocal : la musique rejoint la file", async () => {
+  reinitialiser();
+  process.env.FAKE_YT_JSON = JSON.stringify(FIXTURE_MAKINA);
+  const { gestionnaireMessage, distube, salon, serveur } = nouvelleInstance({ vocalBot: vocalA });
+  distube.file = { songs: [{}], textChannel: salon, playing: true, paused: false };
+  const message = creerMessageUtilisateur(salon, serveur, "makina time file", vocalA);
+  await gestionnaireMessage(message);
+  assert.equal(distube.appels.length, 1);
+  assert.equal(distube.appels[0].vocal, vocalA);
+  assert.deepEqual(message.reactions, []);
+});
+
+test("embed supprimé à la main : il est reposté et la base pointe vers le nouveau", async () => {
+  reinitialiser();
+  process.env.FAKE_YT_JSON = JSON.stringify(FIXTURE_MAKINA);
+  const { gestionnaireMessage, salon, serveur } = nouvelleInstance();
+  documents.set(SERVEUR_ID, { serverId: SERVEUR_ID, channelId: SALON_ID, messageId: "FANTOME" });
+  await gestionnaireMessage(creerMessageUtilisateur(salon, serveur, "makina time embed supprime", null));
+  const dernier = salon.envois[salon.envois.length - 1];
+  assert.equal(documents.get(SERVEUR_ID).messageId, dernier.id);
+  assert.ok(descriptionDuDernierEnvoi(salon).includes("Makina Time"), descriptionDuDernierEnvoi(salon));
+});
+
+test("AutoDJ : la musique suivante est lue à partir des informations de la recherche", async () => {
+  reinitialiser();
+  process.env.FAKE_YT_JSON = JSON.stringify(FIXTURE_SUIVANTE);
+  const { distube, salon, serveur, gestionnaireInteraction } = nouvelleInstance({ vocalBot: vocalA });
+  // Activer l'AutoDJ comme le bouton 🔁.
+  await gestionnaireInteraction({
+    isButton: () => true,
+    customId: "AUTODJ_TOGGLE",
+    guild: serveur,
+    member: { voice: { channel: vocalA } },
+    channel: salon,
+    user: { id: "USER1" },
+    deferred: false,
+    replied: false,
+    deferUpdate: async () => { },
+    followUp: async () => { },
+  });
+  // Le morceau se lance, puis se termine : l'AutoDJ doit proposer le suivant.
+  const courante = extracteurYtDlp.creerChanson(
+    { id: "CURRENT0001", title: "Makina Time (Official Video)", webpage_url: "https://www.youtube.com/watch?v=CURRENT0001", duration: 215, extractor: "youtube", uploader: "Artiste M" },
+    { member: { id: "USER1" } }
+  );
+  const file = { songs: [courante], textChannel: salon, playing: true, paused: false, previousSongs: [] };
+  distube.file = file;
+  distube.emit("playSong", file, courante);
+  distube.emit("finish", file);
+  const debut = Date.now();
+  while (distube.appels.length === 0 && Date.now() - debut < 3000) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(distube.appels.length, 1, lireAppels().join("\n"));
+  assert.ok(distube.appels[0].chanson instanceof Song);
+  assert.equal(distube.appels[0].chanson.url, "https://www.youtube.com/watch?v=REL00000001");
+});
+
+test("▶️ sur des musiques en attente : la première démarre, les suivantes rejoignent la file", async () => {
+  reinitialiser();
+  process.env.FAKE_YT_JSON = JSON.stringify(FIXTURE_MAKINA);
+  const { bot, distube, salon, serveur, gestionnaireMessage } = nouvelleInstance();
+  distube.surLecture = (vocal) => {
+    serveur.members.me.voice.channel = vocal;
+  };
+  await gestionnaireMessage(creerMessageUtilisateur(salon, serveur, "makina time un", null));
+  await gestionnaireMessage(creerMessageUtilisateur(salon, serveur, "makina time deux", null));
+  assert.equal(distube.appels.length, 0);
+  const gestionnaireInteraction = bot.listeners("interactionCreate")[0];
+  await gestionnaireInteraction({
+    isButton: () => true,
+    customId: "PLAY_PAUSE_TOGGLE",
+    guild: serveur,
+    member: { voice: { channel: vocalA } },
+    channel: salon,
+    deferred: false,
+    replied: false,
+    deferUpdate: async () => { },
+    followUp: async () => { },
+  });
+  assert.equal(distube.appels.length, 2, lireAppels().join("\n"));
+  assert.ok(distube.appels.every((a) => a.vocal === vocalA), "les musiques doivent rejoindre le salon du demandeur");
+  assert.ok(distube.appels.every((a) => a.chanson instanceof Song && a.chanson.url === "https://www.youtube.com/watch?v=MAKINA00001"));
+});
+
+test("message vide : effacé sans recherche", async () => {
+  reinitialiser();
+  const { gestionnaireMessage, salon, serveur } = nouvelleInstance();
+  const message = creerMessageUtilisateur(salon, serveur, "   ", vocalA);
+  await gestionnaireMessage(message);
+  assert.equal(message.supprime, true);
+  assert.equal(lireAppels().length, 0);
+});
+
+(async () => {
+  let reussis = 0;
+  for (const { nom, fn } of tests) {
+    try {
+      await fn();
+      reussis++;
+      console.log(`  ok  ${nom}`);
+    } catch (erreur) {
+      console.log(`  KO  ${nom}\n      ${String(erreur.stack || erreur).split("\n").slice(0, 4).join("\n      ")}`);
+    }
+  }
+  fs.rmSync(LOG, { force: true });
+  console.log(`\n${reussis}/${tests.length} tests réussis`);
+  process.exit(reussis === tests.length ? 0 : 1);
+})();

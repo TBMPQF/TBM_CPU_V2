@@ -11,3 +11,12 @@ Bot Discord by TBMPQF, n'hésitez pas a venir sur Discord pour de plus amples in
 ## Ajouté la variable dans portainer
 - Dans la stack TBM_CPU_V2, ajouter la variable d'environnement correspondante à la valeur de la nouvelle entrée du config.json
 - Redémarrer la stack avec '*Re-pull image and redeploy*' cochée
+
+## Tests
+Les tests simulent yt-dlp, Discord et MongoDB : ils ne demandent ni connexion ni `config.json`. Ils ont besoin de `ffmpeg` dans le PATH.
+
+```bash
+npm install
+npm test
+npm run lint
+```
