@@ -665,5 +665,9 @@ async function safetyCheckApexResets() {
 
     if (changed) await user.save();
   }
+
+  if (dailyFixed || weeklyFixed) {
+    console.log(`[APEX] Remise à zéro : ${dailyFixed} quotidienne(s), ${weeklyFixed} hebdomadaire(s)`);
+  }
 }
 safetyCheckApexResets();

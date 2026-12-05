@@ -1,6 +1,6 @@
 // Modération automatique : mute pour spam de mentions globales, et anti-raid (bannissement des comptes récents).
 const ServerConfig = require("../models/serverConfig");
-const { pause, DELAI_ENTRE_APPELS_MS } = require("./cadence");
+const { pause } = require("./cadence");
 const { enGras } = require("./typographie");
 const { identifiantsARannir } = require("./detecteurs");
 

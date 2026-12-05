@@ -4,7 +4,9 @@ Bot Discord by TBMPQF, n'hésitez pas a venir sur Discord pour de plus amples in
 
 ## Modifier la création du fichier dans le containeur Docker
 - Ouvrir le fichier docker/create-config.sh
-- Ajouter les éléments voulus dans la section correspondante
+- Ajouter une ligne `--arg nom "$VARIABLE"` pour la nouvelle variable d'environnement
+- Ajouter le champ correspondant dans le filtre JSON (`'{ ... }'`), en utilisant `$nom`
+- jq échappe les valeurs : pas besoin de se soucier des guillemets dans les secrets
 
 ## Ajouté la variable dans portainer
 - Dans la stack TBM_CPU_V2, ajouter la variable d'environnement correspondante à la valeur de la nouvelle entrée du config.json

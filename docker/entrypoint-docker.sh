@@ -17,7 +17,7 @@ for LOGFILE in $LOGFILES; do
   # Deplacement des fichiers de logs précedent pour les lire au prochain démmarrage
   if [ -f "./logs/current_${LOGFILE}.log" ]; then
     echo "INF - Déplacement des anciens fichiers de logs ${LOGFILE}..."
-    rm ./logs/${LOGFILE}.log
+    rm -f ./logs/${LOGFILE}.log
     mv ./logs/current_${LOGFILE}.log ./logs/${LOGFILE}.log
   fi
   echo "INF - Creation du fichier de logs ${LOGFILE} pour l'execution du bot en cours..."

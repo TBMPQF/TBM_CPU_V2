@@ -11,24 +11,19 @@ WORKDIR /data
 # Copie des fichiers locaux dans l'image
 COPY . .
 
-# Installation des dépendances système
+# Installation des dépendances système (les bibliothèques de dessin ne sont plus nécessaires : @napi-rs/canvas est précompilé)
 RUN apk add --no-cache \
     build-base \
-    cairo-dev \
     ffmpeg \
-    fontconfig  \
+    fontconfig \
     gawk \
-    giflib-dev \
-    jpeg-dev \
     jq \
     nano \
-    pango-dev \
-    pixman-dev \
     py3-pip \
     wget
 
-# Installation des dépendances nodejs
-RUN npm install
+# Installation des dépendances nodejs, sans les dépendances de développement
+RUN npm install --omit=dev --no-audit --no-fund
 
 # Installation des polices d'écritures
 RUN mkdir -p /usr/share/fonts/truetype/noto && \

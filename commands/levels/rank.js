@@ -3,7 +3,6 @@ const { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, Message
 const { BOUTON_OUVRIR } = require("../../utils/boutique");
 const { createCanvas, loadImage, GlobalFonts } = require("@napi-rs/canvas");
 const User = require("../../models/experience");
-const { longDescription } = require("../modération/setconfig");
 
 const MEDAL_GOLD_PNG   = "https://twemoji.maxcdn.com/v/latest/72x72/1f947.png";
 const MEDAL_SILVER_PNG = "https://twemoji.maxcdn.com/v/latest/72x72/1f948.png";
@@ -336,17 +335,6 @@ async function renderRankCard({
       tailX = mX + mSize;
     } catch {}
   }
-
-  // Rôle (petit rond + texte coloré)
-  function splitRoleGlyph(name) {
-  if (!name) return { glyph: null, rest: "" };
-  const trimmed = String(name).trimStart();
-  if (trimmed.startsWith("丨")) {
-    return { glyph: "丨", rest: trimmed.replace(/^丨\s*/, "") };
-  }
-  // ajoute ici d'autres variantes si tu en utilises : "┃", "❘", etc.
-  return { glyph: null, rest: trimmed };
-}
 
 // Rôle (glyphe + texte dans la couleur du rôle)
   const roleRawName = roleName && roleName !== "@everyone" ? roleName : "";

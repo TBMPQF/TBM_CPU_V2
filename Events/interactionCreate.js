@@ -4,16 +4,13 @@ const {
   ModalBuilder,
   TextInputBuilder,
   TextInputStyle,
-  TextInputComponent,
-  TextInputAssertions,
   PermissionsBitField,
   ButtonBuilder,
   EmbedBuilder,
   ChannelType,
   ButtonStyle,
   StringSelectMenuBuilder,
-  MessageFlags,
-  Embed, Discord
+  MessageFlags
 } = require("discord.js");
 const mongoose = require("mongoose");
 const config = require("../config");
@@ -776,7 +773,6 @@ async function traiterInteraction(interaction, bot) {
     }
 
     const FALCON_BG_URL = "https://i.postimg.cc/Zn88HV3f/Falcon23.png";
-    const FALCONIX_EMOJI_URL = "https://cdn.discordapp.com/emojis/1186719745106513971.png?size=64&quality=lossless";
     const FLAME_PNG = "https://twemoji.maxcdn.com/v/latest/72x72/1f525.png";
     const CHECK_PNG = "https://twemoji.maxcdn.com/v/latest/72x72/2705.png";
 
@@ -841,10 +837,6 @@ async function traiterInteraction(interaction, bot) {
       return Math.round(baseDaily * baseRate * multiplier);
     }
 
-    function malusDaysFromStreakMiss(n) {
-      const m = Math.max(0, Number(n) || 0);
-      return Math.max(1, Math.floor(m / 7));
-    }
     function malusDaysFromStreakMiss(n) {
       const m = Math.max(0, Number(n) || 0);
       return Math.max(1, Math.floor(m / 7));
@@ -3219,7 +3211,7 @@ async function traiterInteraction(interaction, bot) {
       await interaction.update({ embeds: [newEmbed], components: [row] });
     }
     if (interaction.customId === "BINGO_DISABLE") {
-      const bingoDoc = await Bingo.findOneAndUpdate(
+      await Bingo.findOneAndUpdate(
         { serverID: interaction.guild.id },
         { $set: { etat: ETAT_DB.INACTIF, nextBingoTime: null, serverName: interaction.guild.name } },
         { upsert: true, new: true, setDefaultsOnInsert: true }

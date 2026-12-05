@@ -25,6 +25,7 @@ const C = {
   gray: s => `\x1b[90m${s}\x1b[0m`,
   green: s => `\x1b[32m${s}\x1b[0m`,
   purple: s => `\x1b[35m${s}\x1b[0m`,
+  red: s => `\x1b[31m${s}\x1b[0m`,
   bold: s => `\x1b[1m${s}\x1b[0m`,
 };
 
@@ -36,11 +37,12 @@ function logBox(message) {
   console.log(separator);
 }
 
-mongoose.connect(bot.config.mongourl, {
-  useNewUrlParser: true,
-  useUnifiedTopology: true,
-}).then(() => {
+mongoose.connect(bot.config.mongourl).then(() => {
   logBox("La base de données est chargée avec succès !");
+}).catch((erreur) => {
+  // Sans base de données le bot ne peut rien faire : on quitte, Docker le relance.
+  console.error("[MONGO] Connexion à la base impossible :", erreur.message);
+  process.exit(1);
 });
 
 const distube = creerDisTube(bot);

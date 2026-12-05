@@ -23,7 +23,6 @@ const RETARD_COUP_ENVOI_MS = 30 * MINUTE; // au-delà, le coup d'envoi est consi
 const DELAI_RETARD_MS = 15 * MINUTE; // coup d'envoi retardé : un appel toutes les 15 min
 const PLAFOND_APPELS_JOUR = 90; // garde-fou contre une boucle d'appels (un match en demande une cinquantaine)
 
-const JEU = ["1H", "2H", "ET", "LIVE", "P"];
 const MI_TEMPS = ["HT", "BT"];
 const INTERROMPU = ["SUSP", "INT"];
 const AVANT = ["TBD", "NS"];
