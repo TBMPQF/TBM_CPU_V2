@@ -12,6 +12,13 @@ Bot Discord by TBMPQF, n'hésitez pas a venir sur Discord pour de plus amples in
 - Dans la stack TBM_CPU_V2, ajouter la variable d'environnement correspondante à la valeur de la nouvelle entrée du config.json
 - Redémarrer la stack avec '*Re-pull image and redeploy*' cochée
 
+## Recherche YouTube refusée (« pas un robot »)
+Si les logs affichent `[MUSIC] … pas un robot`, YouTube refuse les requêtes du serveur. Le remède le plus efficace : les cookies d'un compte YouTube dédié (à ne pas utiliser avec un compte personnel).
+- Exporter les cookies de ce compte au format Netscape (extension de navigateur « Get cookies.txt LOCALLY », par exemple).
+- Rendre le fichier accessible dans le conteneur (fichier monté dans la stack).
+- Dans Portainer, ajouter la variable `YTDLP_COOKIES` avec le chemin du fichier dans le conteneur, puis cocher « Re-pull image and redeploy ».
+- Au démarrage, les logs affichent `[MUSIC] Test de recherche ytsearch : OK` quand la recherche répond.
+
 ## Tests
 Les tests simulent yt-dlp, Discord et MongoDB : ils ne demandent ni connexion ni `config.json`. Ils ont besoin de `ffmpeg` dans le PATH.
 

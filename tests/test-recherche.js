@@ -13,7 +13,7 @@ process.env.FAKE_LOG = LOG;
 fs.chmodSync(path.join(FAKE_DIR, "yt-dlp"), 0o755);
 
 const RACINE = process.env.RACINE || path.join(__dirname, "..");
-const { rechercher, meilleurResultat, lireLien, nettoyerRequete, versInformations } = require(path.join(RACINE, "utils/recherche.js"));
+const { rechercher, meilleurResultat, lireLien, nettoyerRequete, versInformations, raisonIndisponible, verifierRecherche } = require(path.join(RACINE, "utils/recherche.js"));
 const { extracteurYtDlp } = require(path.join(RACINE, "utils/distube.js"));
 const { Song } = require("distube");
 
@@ -29,7 +29,7 @@ const FIXTURE = {
   ],
 };
 
-const VARIABLES_FAUSSES = ["FAKE_YT_JSON", "FAKE_YT_ERREUR", "FAKE_SC_JSON", "FAKE_SC_ERREUR", "FAKE_LIEN_JSON", "FAKE_LIEN_ERREUR", "RECHERCHE_SOUNDCLOUD"];
+const VARIABLES_FAUSSES = ["FAKE_YT_JSON", "FAKE_YT_ERREUR", "FAKE_SC_JSON", "FAKE_SC_ERREUR", "FAKE_LIEN_JSON", "FAKE_LIEN_ERREUR", "RECHERCHE_SOUNDCLOUD", "YTDLP_COOKIES"];
 function reinitialiser() {
   for (const variable of VARIABLES_FAUSSES) delete process.env[variable];
   fs.rmSync(LOG, { force: true });
@@ -168,6 +168,65 @@ test("lireLien : un lien de playlist est refusé", async () => {
   reinitialiser();
   process.env.FAKE_LIEN_JSON = '{"_type":"playlist","entries":[{"id":"abcdefghijk"}]}';
   await assert.rejects(() => lireLien("https://www.youtube.com/playlist?list=PLabc"), /playlist/);
+});
+
+test("raisonIndisponible : cause lisible pour le salon, rien pour une erreur inconnue", () => {
+  assert.match(raisonIndisponible(new Error("ERROR: [youtube:search] Sign in to confirm you're not a bot")), /pas un robot/);
+  assert.match(raisonIndisponible(new Error("ERROR: HTTP Error 429: Too Many Requests")), /limite/);
+  assert.match(raisonIndisponible(new Error("yt-dlp n'a pas répondu à temps")), /trop de temps/);
+  assert.match(raisonIndisponible(new Error("spawn /data/yt-dlp ENOENT")), /introuvable/);
+  assert.match(raisonIndisponible(new Error("Unable to connect to proxy: Tunnel connection failed")), /joindre/);
+  assert.match(raisonIndisponible(new Error("ERROR: HTTP Error 403: Forbidden")), /refuse/);
+  assert.equal(raisonIndisponible(new Error("quelque chose d'autre")), null);
+});
+
+test("YouTube et SoundCloud en erreur : c'est l'erreur de YouTube qui remonte", async () => {
+  reinitialiser();
+  process.env.FAKE_YT_ERREUR = "1";
+  process.env.FAKE_SC_ERREUR = "1";
+  await assert.rejects(() => rechercher("les deux en erreur", { secours: true }), /Sign in/);
+  assert.ok(lireAppels().some((a) => a.endsWith("scsearch5:les deux en erreur")), lireAppels().join("\n"));
+});
+
+test("cookies YouTube : copie privée passée à yt-dlp, effacée après l'appel", async () => {
+  reinitialiser();
+  const cookies = path.join(os.tmpdir(), `tbm-test-cookies-${process.pid}.txt`);
+  fs.writeFileSync(cookies, "# Netscape HTTP Cookie File\n");
+  process.env.YTDLP_COOKIES = cookies;
+  process.env.FAKE_YT_JSON = JSON.stringify(FIXTURE);
+  try {
+    await rechercher("avec cookies");
+  } finally {
+    delete process.env.YTDLP_COOKIES;
+    fs.rmSync(cookies, { force: true });
+  }
+  const appel = lireAppels()[0];
+  const copie = /--cookies (\S+)/.exec(appel)?.[1];
+  assert.ok(copie, appel);
+  assert.notEqual(copie, cookies);
+  assert.ok(!fs.existsSync(copie), "la copie doit être effacée après l'appel");
+});
+
+test("YTDLP_COOKIES vers un fichier absent : yt-dlp est lancé sans cookies", async () => {
+  reinitialiser();
+  process.env.YTDLP_COOKIES = path.join(os.tmpdir(), `tbm-absent-${process.pid}.txt`);
+  process.env.FAKE_YT_JSON = JSON.stringify(FIXTURE);
+  try {
+    assert.equal((await rechercher("cookies absents")).length, 4);
+  } finally {
+    delete process.env.YTDLP_COOKIES;
+  }
+  assert.ok(!lireAppels().some((a) => a.includes("--cookies")), lireAppels().join("\n"));
+});
+
+test("verifierRecherche : ne lève jamais d'erreur et teste les deux plateformes", async () => {
+  reinitialiser();
+  process.env.FAKE_YT_ERREUR = "1";
+  process.env.FAKE_SC_ERREUR = "1";
+  await verifierRecherche();
+  const appels = lireAppels();
+  assert.ok(appels.some((a) => a.endsWith("ytsearch1:musique")), appels.join("\n"));
+  assert.ok(appels.some((a) => a.endsWith("scsearch1:musique")), appels.join("\n"));
 });
 
 (async () => {

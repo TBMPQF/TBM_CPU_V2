@@ -1,7 +1,7 @@
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } = require('discord.js');
 const Music = require("./models/music");
 const { extracteurYtDlp } = require("./utils/distube");
-const { rechercher, meilleurResultat, lireLien } = require("./utils/recherche");
+const { rechercher, meilleurResultat, lireLien, raisonIndisponible } = require("./utils/recherche");
 const Genius = require('genius-lyrics');
 const config = require("./config.json");
 const Client = new Genius.Client(config.genius_api);
@@ -734,7 +734,9 @@ module.exports = (bot, distube) => {
       resultats = await rechercher(texte, { secours: true });
     } catch (erreur) {
       console.error(`[MUSIC] Recherche indisponible : ${erreur.message.split("\n")[0]}`);
-      return { avis: ":x:丨𝐋a recherche est **indisponible** pour le moment. 𝐑éessaie dans quelques instants." };
+      // La cause est montrée quand elle est connue : « réessayer » ne sert à rien si YouTube refuse le serveur.
+      const cause = raisonIndisponible(erreur) ?? "𝐑éessaie dans quelques instants.";
+      return { avis: `:x:丨𝐋a recherche est **indisponible** pour le moment. ${cause}` };
     }
     const meilleur = meilleurResultat(resultats);
     if (!meilleur) return { avis: `丨𝐀ucun résultat trouvé pour « ${texte.slice(0, 80)} ».` };

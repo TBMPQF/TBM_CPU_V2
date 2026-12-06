@@ -1,3 +1,6 @@
+const crypto = require("crypto");
+const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const { spawn } = require("child_process");
 const { DisTube, PlayableExtractorPlugin, Song, Playlist, DisTubeError } = require("distube");
@@ -63,15 +66,45 @@ function argumentsYtDlp(options) {
   return args;
 }
 
+// Cookies d'un compte YouTube (fichier au format Netscape, variable YTDLP_COOKIES). YouTube demande parfois une
+// vérification « pas un robot » aux serveurs : les cookies d'un compte la lèvent le plus souvent.
+let cookiesAbsentsSignales = false;
+
+// yt-dlp réécrit le fichier de cookies à chaque exécution : chaque appel travaille donc sur sa propre copie,
+// effacée à la fin. Des appels simultanés ne peuvent ainsi pas abîmer le fichier d'origine.
+function copierCookiesPourAppel() {
+  const source = process.env.YTDLP_COOKIES;
+  if (!source) return null;
+  if (!fs.existsSync(source)) {
+    if (!cookiesAbsentsSignales) {
+      cookiesAbsentsSignales = true;
+      console.warn(`[MUSIC] YTDLP_COOKIES pointe vers un fichier introuvable : ${source}`);
+    }
+    return null;
+  }
+  try {
+    const copie = path.join(os.tmpdir(), `tbm-cookies-${process.pid}-${crypto.randomUUID()}.txt`);
+    fs.copyFileSync(source, copie);
+    return copie;
+  } catch (erreur) {
+    console.warn(`[MUSIC] Cookies YouTube illisibles (${erreur.code || erreur.message}) : yt-dlp est lancé sans cookies.`);
+    return null;
+  }
+}
+
 // Lance yt-dlp et renvoie son JSON. La sortie standard sert au JSON ; la sortie d'erreur donne les erreurs
 // et, recopiées dans « avertissements » quand on les fournit, les lignes « WARNING: » de yt-dlp.
 // « delai » : durée maximale de l'appel (60 s par défaut ; la recherche en demande moins).
 function lancerYtDlp(url, options, avertissements = [], delai = DELAI_YTDLP_MS) {
   return new Promise((resolve, reject) => {
-    const processus = spawn(YTDLP_CHEMIN, [...argumentsYtDlp(options), url], {
+    const cookies = copierCookiesPourAppel();
+    const processus = spawn(YTDLP_CHEMIN, [...argumentsYtDlp({ ...(cookies ? { cookies } : {}), ...options }), url], {
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
     });
+    const nettoyer = () => {
+      if (cookies) fs.rmSync(cookies, { force: true });
+    };
     const sortie = [];
     const erreurs = [];
     const minuterie = setTimeout(() => {
@@ -83,10 +116,12 @@ function lancerYtDlp(url, options, avertissements = [], delai = DELAI_YTDLP_MS) 
     processus.stderr.on("data", (morceau) => erreurs.push(morceau));
     processus.on("error", (erreur) => {
       clearTimeout(minuterie);
+      nettoyer();
       reject(erreur);
     });
     processus.on("close", (code) => {
       clearTimeout(minuterie);
+      nettoyer();
       const texteSortie = Buffer.concat(sortie).toString("utf8");
       const texteErreurs = Buffer.concat(erreurs).toString("utf8").trim();
       avertissements.push(...texteErreurs.split("\n").filter((ligne) => ligne.startsWith("WARNING:")));
