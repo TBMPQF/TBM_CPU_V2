@@ -139,12 +139,25 @@ module.exports = (bot, distube) => {
     return jaccardSim(ta, tb) >= 0.5;
   }
 
+  // « Artiste - Topic » ou « ArtisteVEVO » : on garde le nom pour chercher d'autres morceaux de l'artiste.
+  function nomArtiste(nom = "") {
+    return String(nom || "").replace(/\s*-\s*topic$/i, "").replace(/vevo$/i, "").trim() || null;
+  }
+
+  // Trois niveaux, du meilleur au dépannage. On cherche d'abord les autres morceaux de l'artiste :
+  // une recherche sur le titre ne ramène que des variantes de la même chanson (remix, live, clips...).
+  //   1. une autre chanson, clip officiel de préférence : la suite idéale, lancée tout de suite ;
+  //   2. une autre chanson avec une étiquette douteuse (cover, lyrics...) ;
+  //   3. une variante de la même chanson : en dernier recours, plutôt que de quitter en silence.
+  // Jamais proposés : lives, Shorts, mix trop longs, même vidéo et musiques déjà jouées dans le salon.
   async function pickRelatedTrack(guildId, currentSong) {
     try {
       if (!currentSong) return null;
 
       const { cleanedTitle, artistFromTitle, titleFromTitle, uploader } = parseArtistAndTitle(currentSong);
       const queries = [];
+      const artiste = nomArtiste(artistFromTitle || uploader);
+      if (artiste) queries.push(artiste);
       if (artistFromTitle && titleFromTitle) queries.push(`${artistFromTitle} ${titleFromTitle}`);
       queries.push(cleanedTitle);
       if (uploader) queries.push(`${cleanedTitle} ${uploader}`);
@@ -152,10 +165,14 @@ module.exports = (bot, distube) => {
       const seen = autoDjHistory.get(guildId) || new Set();
       const currentId = canonicalSongId(currentSong);
       const currentTitle = currentSong?.name || currentSong?.title || "";
-      const currentSeries = seriesKey(currentTitle);
       const queue = distube.getQueue(guildId);
       const recent = (queue?.previousSongs || []).slice(-4).map(s => s?.name || s?.title || "");
+      const series = [currentTitle, ...recent].map(seriesKey).filter(Boolean);
+      const memeChanson = (titre) => series.includes(seriesKey(titre));
+      const procheDeLaPrecedente = (titre) => tooSimilarTitle(titre, currentTitle) || recent.some(t => tooSimilarTitle(titre, t));
+      const candidat = (v) => ({ url: v.webpage_url, title: v.title, info: v });
 
+      const trouvees = [];
       for (const q of [...new Set(queries)].filter(Boolean)) {
         let videos;
         try {
@@ -164,28 +181,56 @@ module.exports = (bot, distube) => {
           continue;
         }
 
-        const candidate = videos
-          .filter(v => !v.is_live)
-          .filter(v => v.duration >= 90 && v.duration <= 600)
-          .filter(v => looksLikeOfficialMusic(v.title))
-          .find(v => {
-            const vid = v.id;
-            if (vid && (vid === currentId || seen.has(String(vid)))) return false;
+        for (const v of videos) {
+          if (v.is_live || !(v.duration >= 90 && v.duration <= 600)) continue;
+          const vid = v.id;
+          if (vid && (vid === currentId || seen.has(String(vid)))) continue;
 
-            const candTitle = v.title || "";
-            if (seriesKey(candTitle) === currentSeries) return false;
-            if (tooSimilarTitle(candTitle, currentTitle)) return false;
-            for (const t of recent) {
-              if (seriesKey(candTitle) === seriesKey(t)) return false;
-              if (tooSimilarTitle(candTitle, t)) return false;
-            }
-            return true;
-          });
-
-        if (candidate) return { url: candidate.webpage_url, title: candidate.title, info: candidate };
+          const titre = v.title || "";
+          if (memeChanson(titre)) {
+            trouvees.push({ video: v, niveau: 3 });
+          } else if (looksLikeOfficialMusic(titre) && !procheDeLaPrecedente(titre)) {
+            return candidat(v);
+          } else {
+            trouvees.push({ video: v, niveau: 2 });
+          }
+        }
       }
+
+      const choix = trouvees.find(t => t.niveau === 2) || trouvees[0];
+      return choix ? candidat(choix.video) : null;
     } catch (_) { }
     return null;
+  }
+
+  // Quand la file se termine, l'AutoDJ lance la suite. Renvoie false si rien n'a été lancé : le salon est alors
+  // prévenu, puis le bot quitte le vocal, au lieu de partir en silence.
+  async function enchainerAutoDj(queue, guildId) {
+    const salon = queue.textChannel;
+    try {
+      const last = lastPlayedSong.get(guildId) || queue.songs?.[0] || null;
+      const next = await pickRelatedTrack(guildId, last);
+      if (!next) {
+        await annoncerDansSalon(salon, ":repeat:丨𝐋'AutoDJ n'a **trouvé aucune musique** à enchaîner. Je quitte le salon vocal.");
+        return false;
+      }
+
+      const guild = await bot.guilds.fetch(guildId).catch(() => null);
+      const vc = guild?.members?.me?.voice?.channel;
+      if (!vc) return false;
+
+      await distube.play(vc, versChanson(next.info, guild.members.me), { member: guild.members.me, textChannel: salon });
+      return true;
+    } catch (e) {
+      console.error("[MUSIC] AutoDJ error:", e?.message);
+      await annoncerDansSalon(salon, ":x:丨𝐋a musique suivante n'a **pas pu démarrer**. Je quitte le salon vocal.");
+      return false;
+    }
+  }
+
+  function annoncerDansSalon(salon, description) {
+    if (typeof salon?.send !== "function") return Promise.resolve(null);
+    return salon.send({ embeds: [new EmbedBuilder().setColor("Orange").setDescription(description)] }).catch(() => null);
   }
 
   function getRequesterId(song) {
@@ -365,22 +410,10 @@ module.exports = (bot, distube) => {
     .on('finish', async (queue) => {
       const guildId = queue.textChannel.guild.id;
 
-      if (isAutoOn(guildId)) {
-        try {
-          // ✅ On utilise notre Map fiable au lieu de queue.previousSongs
-          const last = lastPlayedSong.get(guildId) || queue.songs?.[0] || null;
-          const next = await pickRelatedTrack(guildId, last);
-          const guild = await bot.guilds.fetch(guildId).catch(() => null);
-          const vc = guild?.members?.me?.voice?.channel;
-
-          if (next && vc) {
-            await distube.play(vc, versChanson(next.info, guild.members.me), { member: guild.members.me, textChannel: queue.textChannel });
-            await updateMusicEmbed(queue.textChannel, guildId);
-            return;
-          }
-        } catch (e) {
-          console.error("[MUSIC] AutoDJ error:", e?.message);
-        }
+      // AutoDJ : on enchaîne une musique liée. Si ce n'est pas possible, le salon est prévenu avant le départ.
+      if (isAutoOn(guildId) && await enchainerAutoDj(queue, guildId)) {
+        await updateMusicEmbed(queue.textChannel, guildId);
+        return;
       }
 
       await updateMusicEmbed(queue.textChannel, guildId);
