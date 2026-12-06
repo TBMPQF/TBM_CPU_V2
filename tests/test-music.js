@@ -364,6 +364,89 @@ test("AutoDJ : la musique suivante est lue à partir des informations de la rech
   assert.equal(distube.appels[0].chanson.url, "https://www.youtube.com/watch?v=REL00000001");
 });
 
+// Attend qu'une condition soit vraie : l'AutoDJ tourne en tâche de fond après l'événement « finish ».
+async function attendre(condition, delaiMs = 3000) {
+  const debut = Date.now();
+  while (!condition() && Date.now() - debut < delaiMs) await new Promise((r) => setTimeout(r, 20));
+}
+
+// Une musique se lance puis se termine : c'est ce que fait DisTube quand la file est vide.
+// Les titres et artistes de ces tests sont uniques : le cache de recherche garde les résultats entre les tests.
+function terminerMorceau(distube, salon, { identifiant, titre, artiste }) {
+  const courante = extracteurYtDlp.creerChanson(
+    { id: identifiant, title: titre, webpage_url: `https://www.youtube.com/watch?v=${identifiant}`, duration: 215, extractor: "youtube", uploader: artiste },
+    { member: { id: "USER1" } }
+  );
+  const file = { songs: [courante], textChannel: salon, playing: true, paused: false, previousSongs: [] };
+  distube.file = file;
+  distube.emit("playSong", file, courante);
+  distube.emit("finish", file);
+}
+
+const annonceAutoDj = (salon) => salon.envois.some((m) => /aucune musique/.test(m.contenu?.embeds?.[0]?.data?.description ?? ""));
+
+test("AutoDJ : sans autre chanson, joue une variante de la même chanson au lieu de quitter", async () => {
+  reinitialiser();
+  process.env.FAKE_YT_JSON = JSON.stringify({
+    _type: "playlist",
+    entries: [
+      { id: "ORBSHORT001", title: "Orbite Lointaine #shorts", duration: 40, channel: "Groupe Orbite" },
+      { id: "ORBLIVE0001", title: "Orbite Lointaine en direct", duration: null, is_live: true, channel: "Groupe Orbite" },
+      { id: "ORBREMIX001", title: "Orbite Lointaine (Remix)", duration: 240, channel: "Groupe Orbite" },
+    ],
+  });
+  const { distube, salon, serveur, gestionnaireInteraction } = nouvelleInstance({ vocalBot: vocalA });
+  await gestionnaireInteraction(interactionBouton("AUTODJ_TOGGLE", serveur, salon, vocalA));
+
+  terminerMorceau(distube, salon, { identifiant: "ORBCURRENT1", titre: "Orbite Lointaine (Official Video)", artiste: "Groupe Orbite" });
+  await attendre(() => distube.appels.length > 0);
+
+  assert.equal(distube.appels.length, 1, lireAppels().join("\n"));
+  assert.equal(distube.appels[0].chanson.url, "https://www.youtube.com/watch?v=ORBREMIX001");
+});
+
+test("AutoDJ : une autre chanson de l'artiste passe avant une variante, et la recherche vise l'artiste", async () => {
+  reinitialiser();
+  process.env.FAKE_YT_JSON = JSON.stringify({
+    _type: "playlist",
+    entries: [
+      { id: "AURREMIX001", title: "Aurore Boreale (Remix)", duration: 240, channel: "Groupe Aurore" },
+      { id: "AURAUTRE001", title: "Groupe Aurore - Autre chanson (Official Audio)", duration: 200, channel: "Groupe Aurore" },
+    ],
+  });
+  const { distube, salon, serveur, gestionnaireInteraction } = nouvelleInstance({ vocalBot: vocalA });
+  await gestionnaireInteraction(interactionBouton("AUTODJ_TOGGLE", serveur, salon, vocalA));
+
+  terminerMorceau(distube, salon, { identifiant: "AURCURRENT1", titre: "Aurore Boreale (Official Video)", artiste: "Groupe Aurore" });
+  await attendre(() => distube.appels.length > 0);
+
+  assert.equal(distube.appels.length, 1, lireAppels().join("\n"));
+  assert.equal(distube.appels[0].chanson.url, "https://www.youtube.com/watch?v=AURAUTRE001");
+  const recherches = lireAppels().filter((ligne) => ligne.includes("ytsearch"));
+  assert.match(recherches[0] ?? "", /groupe aurore/i, "la première recherche doit viser l'artiste, pas le titre");
+});
+
+test("AutoDJ : rien à enchaîner, le salon est prévenu avant que le bot quitte le vocal", async () => {
+  reinitialiser();
+  process.env.FAKE_YT_JSON = JSON.stringify({
+    _type: "playlist",
+    entries: [
+      { id: "SILSHORT001", title: "Silence Radio #shorts", duration: 40, channel: "Groupe Silence" },
+      { id: "SILLIVE0001", title: "Silence Radio en direct", duration: null, is_live: true, channel: "Groupe Silence" },
+    ],
+  });
+  const { distube, salon, serveur, gestionnaireInteraction } = nouvelleInstance({ vocalBot: vocalA });
+  await gestionnaireInteraction(interactionBouton("AUTODJ_TOGGLE", serveur, salon, vocalA));
+  distube.connexion = { connection: {} }; // le bot est bien dans le salon vocal
+
+  terminerMorceau(distube, salon, { identifiant: "SILCURRENT1", titre: "Silence Radio (Official Video)", artiste: "Groupe Silence" });
+  await attendre(() => distube.connexion === undefined && annonceAutoDj(salon));
+
+  assert.equal(distube.appels.length, 0, "rien à lancer");
+  assert.ok(annonceAutoDj(salon), "le salon doit savoir pourquoi le bot part");
+  assert.equal(distube.connexion, undefined, "le bot quitte le vocal après l'annonce");
+});
+
 test("▶️ sur des musiques en attente : la première démarre, les suivantes rejoignent la file", async () => {
   reinitialiser();
   process.env.FAKE_YT_JSON = JSON.stringify(FIXTURE_MAKINA);
