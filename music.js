@@ -477,18 +477,18 @@ module.exports = (bot, distube) => {
       return;
     }
 
-    // Toggle pause/play normal
+    // Toggle pause/play : DisTube tient l'état (queue.paused). Son verrou fait attendre une pause cliquée
+    // pendant le chargement d'une musique : elle est appliquée dès que la musique est prête.
     try {
-      if (queue.playing && !queue.paused) {
-        distube.pause(queue);
-        queue.paused = true;
-      } else {
-        distube.resume(queue);
+      if (queue.paused) await queue.resume();
+      else await queue.pause();
+    } catch (erreur) {
+      // PAUSED / RESUMED : double clic, la lecture est déjà dans l'état demandé.
+      if (erreur?.errorCode !== "PAUSED" && erreur?.errorCode !== "RESUMED") {
+        console.error("[MUSIC] Erreur toggle play/pause :", erreur);
       }
-      await updateMusicEmbed(interaction.channel, serverId);
-    } catch (error) {
-      console.error("[MUSIC] Erreur toggle play/pause :", error);
     }
+    await updateMusicEmbed(interaction.channel, serverId);
   }
 
   async function handleStopMusic(interaction, serverId) {
@@ -508,7 +508,7 @@ module.exports = (bot, distube) => {
 
     try {
       if (queue) {
-        distube.stop(interaction.guild);
+        await queue.stop();
         resetAutoDj(serverId);
         await updateMusicEmbedInitial(interaction.channel, serverId).catch(() => { });
         disconnectIfEmpty(queue);
@@ -783,14 +783,14 @@ module.exports = (bot, distube) => {
         return;
       }
 
-      if (voiceChannel) {
-        // La musique démarre tout de suite, ou rejoint la file : plus besoin de cliquer sur ▶️.
+      if (queue) {
+        // Une file tourne déjà dans ce salon (vérifié plus haut) : la musique la rejoint.
         await distube.play(voiceChannel, versChanson(trouve.info, message.member), {
           member: message.member,
           textChannel: message.channel,
         });
       } else {
-        // Personne dans un salon vocal : la musique attend dans l'embed, à lancer avec ▶️.
+        // Pas de file : la musique attend dans l'embed. Le bot ne rejoint aucun salon, c'est ▶️ qui lance la lecture.
         await storeSongForLaterPlayback(versStockee(trouve.info, message.author.id), message.guild.id, message.channel);
       }
 

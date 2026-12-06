@@ -40,7 +40,8 @@ Module._load = function (requete) {
 
 const musique = require(path.join(RACINE, "music.js"));
 const { extracteurYtDlp } = require(path.join(RACINE, "utils/distube.js"));
-const { Song } = require("distube");
+const { Song, Queue, DisTube } = require("distube");
+const { Client } = require("discord.js");
 
 const FIXTURE_MAKINA = {
   _type: "playlist",
@@ -183,22 +184,62 @@ const descriptionDuDernierEnvoi = (salon) => {
   return dernier?.contenu?.embeds?.[0]?.data?.description ?? "";
 };
 
+// Libellé du bouton principal (▶️ ou ⏸️) de la dernière mise à jour de l'embed.
+const libelleBouton = (salon) => salon.envois[salon.envois.length - 1]?.contenu?.components?.[0]?.components?.[0]?.data?.label ?? "";
+
+// Clic d'un membre sur un bouton de l'embed.
+function interactionBouton(identifiant, serveur, salon, vocal) {
+  return {
+    isButton: () => true,
+    customId: identifiant,
+    guild: serveur,
+    member: { voice: { channel: vocal } },
+    channel: salon,
+    user: { id: "USER1" },
+    deferred: false,
+    replied: false,
+    deferUpdate: async () => { },
+    followUp: async () => { },
+  };
+}
+
+// Vraie file de DisTube (classe Queue : pause, reprise, arrêt et verrou de chargement réels). Seule la voix est factice.
+let vraiDisTube = null;
+function creerVraieFile(salon) {
+  vraiDisTube ??= new DisTube(new Client({ intents: ["Guilds", "GuildVoiceStates"] }), { plugins: [] });
+  const voix = {
+    id: SERVEUR_ID,
+    appels: [],
+    pause() { voix.appels.push("pause"); },
+    unpause() { voix.appels.push("unpause"); },
+    stop() { voix.appels.push("stop"); },
+    setSelfDeaf() { },
+    leave() { },
+    destroy() { },
+  };
+  const file = new Queue(vraiDisTube, voix, salon);
+  file.songs.push(extracteurYtDlp.creerChanson(
+    { id: "CURRENT0001", title: "Makina Time (Official Video)", webpage_url: "https://www.youtube.com/watch?v=CURRENT0001", duration: 215, extractor: "youtube", uploader: "Artiste M" },
+    { member: { id: "USER1" } }
+  ));
+  file.playing = true; // ce que fait Queue.play() au lancement de la première musique
+  return { file, voix };
+}
+
 const tests = [];
 const test = (nom, fn) => tests.push({ nom, fn });
 
-test("demande avec un vocal : la musique démarre dans le salon du demandeur", async () => {
+test("demande avec un vocal, sans file : la musique attend dans l'embed, le bot ne rejoint pas le salon", async () => {
   reinitialiser();
   process.env.FAKE_YT_JSON = JSON.stringify(FIXTURE_MAKINA);
   const { gestionnaireMessage, distube, salon, serveur } = nouvelleInstance();
   const message = creerMessageUtilisateur(salon, serveur, "makina time", vocalA);
   await gestionnaireMessage(message);
-  assert.equal(distube.appels.length, 1, JSON.stringify(salon.envois.map((m) => m.contenu)));
-  const appel = distube.appels[0];
-  assert.equal(appel.vocal, vocalA);
-  assert.ok(appel.chanson instanceof Song);
-  assert.equal(appel.chanson.url, "https://www.youtube.com/watch?v=MAKINA00001");
-  assert.equal(appel.options.member.id, MEMBRE_ID);
-  assert.equal(appel.chanson.member?.id, MEMBRE_ID, "le demandeur doit être gardé sur la musique (purge à la sortie)");
+  assert.equal(distube.appels.length, 0, "rien ne doit démarrer sans ▶️");
+  assert.equal(distube.connexion, undefined, "le bot ne doit pas rejoindre le salon vocal");
+  assert.equal(serveur.members.me.voice.channel, null);
+  assert.ok(descriptionDuDernierEnvoi(salon).includes("Makina Time"), descriptionDuDernierEnvoi(salon));
+  assert.ok(documents.has(SERVEUR_ID), "l'embed doit être enregistré en base");
   assert.equal(message.supprime, true);
   assert.ok(lireAppels().some((a) => a.endsWith("ytsearch5:makina time")), lireAppels().join("\n"));
 });
@@ -245,13 +286,15 @@ test("playlist : refusée sans appel à yt-dlp", async () => {
   assert.ok(descriptionDuDernierEnvoi(salon).includes("playlists"), descriptionDuDernierEnvoi(salon));
 });
 
-test("lien vers une vidéo : lu directement, une seule vidéo (--no-playlist)", async () => {
+test("lien vers une vidéo : une seule vidéo (--no-playlist), attend dans l'embed puis ▶️ la lance", async () => {
   reinitialiser();
-  const { gestionnaireMessage, distube, salon, serveur } = nouvelleInstance();
+  const { gestionnaireMessage, gestionnaireInteraction, distube, salon, serveur } = nouvelleInstance();
   await gestionnaireMessage(creerMessageUtilisateur(salon, serveur, "https://youtu.be/LIEN00000AA", vocalA));
+  assert.equal(distube.appels.length, 0, "le lien attend dans l'embed");
+  assert.ok(lireAppels().some((a) => a.includes("--no-playlist")), lireAppels().join("\n"));
+  await gestionnaireInteraction(interactionBouton("PLAY_PAUSE_TOGGLE", serveur, salon, vocalA));
   assert.equal(distube.appels.length, 1);
   assert.equal(distube.appels[0].chanson.url, "https://www.youtube.com/watch?v=LIEN00000AA");
-  assert.ok(lireAppels().some((a) => a.includes("--no-playlist")), lireAppels().join("\n"));
 });
 
 test("file dans un autre salon vocal : demande refusée (🔒)", async () => {
@@ -346,6 +389,50 @@ test("▶️ sur des musiques en attente : la première démarre, les suivantes 
   assert.equal(distube.appels.length, 2, lireAppels().join("\n"));
   assert.ok(distube.appels.every((a) => a.vocal === vocalA), "les musiques doivent rejoindre le salon du demandeur");
   assert.ok(distube.appels.every((a) => a.chanson instanceof Song && a.chanson.url === "https://www.youtube.com/watch?v=MAKINA00001"));
+});
+
+test("pause cliquée pendant le chargement : rien avant la fin du chargement, puis mise en pause", async () => {
+  reinitialiser();
+  const { gestionnaireInteraction, distube, salon, serveur } = nouvelleInstance({ vocalBot: vocalA });
+  const { file, voix } = creerVraieFile(salon);
+  distube.file = file;
+  // DisTube.play() tient la file pendant tout le chargement : on pose le même verrou.
+  file._taskQueue.queuing(true);
+  const clic = gestionnaireInteraction(interactionBouton("PLAY_PAUSE_TOGGLE", serveur, salon, vocalA));
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(file.paused, false, "rien ne doit être marqué en pause pendant le chargement");
+  assert.deepEqual(voix.appels, [], "la voix ne doit pas être touchée pendant le chargement");
+  file._taskQueue.resolve(); // fin du chargement
+  await clic;
+  assert.equal(file.paused, true);
+  assert.deepEqual(voix.appels, ["pause"]);
+  assert.equal(libelleBouton(salon), "▶️", "le bouton doit montrer ▶️ : la musique est en pause");
+});
+
+test("⏸️ puis ▶️ : la lecture se met en pause puis reprend, le bouton suit", async () => {
+  reinitialiser();
+  const { gestionnaireInteraction, distube, salon, serveur } = nouvelleInstance({ vocalBot: vocalA });
+  const { file, voix } = creerVraieFile(salon);
+  distube.file = file;
+  await gestionnaireInteraction(interactionBouton("PLAY_PAUSE_TOGGLE", serveur, salon, vocalA));
+  assert.equal(file.paused, true);
+  assert.deepEqual(voix.appels, ["pause"], "la voix doit être mise en pause : c'est elle qui arrête le son");
+  assert.equal(libelleBouton(salon), "▶️");
+  await gestionnaireInteraction(interactionBouton("PLAY_PAUSE_TOGGLE", serveur, salon, vocalA));
+  assert.equal(file.paused, false);
+  assert.deepEqual(voix.appels, ["pause", "unpause"]);
+  assert.equal(libelleBouton(salon), "⏸️");
+});
+
+test("⏹️ : la file est arrêtée et vidée, la voix est coupée", async () => {
+  reinitialiser();
+  const { gestionnaireInteraction, distube, salon, serveur } = nouvelleInstance({ vocalBot: vocalA });
+  const { file, voix } = creerVraieFile(salon);
+  distube.file = file;
+  await gestionnaireInteraction(interactionBouton("STOP_MUSIC", serveur, salon, vocalA));
+  assert.equal(file.stopped, true);
+  assert.deepEqual(voix.appels, ["stop"]);
+  assert.equal(file.songs.length, 0);
 });
 
 test("message vide : effacé sans recherche", async () => {
