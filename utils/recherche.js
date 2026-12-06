@@ -75,13 +75,48 @@ async function chercherSur(prefixe, requete, limite) {
 }
 
 // YouTube d'abord. SoundCloud ne sert qu'en secours, quand YouTube ne répond pas (RECHERCHE_SOUNDCLOUD=0 le désactive).
+// Si les deux échouent, c'est l'erreur de YouTube qui remonte : elle explique le mieux la panne.
 async function chercherAvecSecours(requete, limite, secours) {
   try {
     return await chercherSur("ytsearch", requete, limite);
-  } catch (erreur) {
-    if (!secours || process.env.RECHERCHE_SOUNDCLOUD === "0") throw erreur;
+  } catch (erreurYouTube) {
+    if (!secours || process.env.RECHERCHE_SOUNDCLOUD === "0") throw erreurYouTube;
     console.warn("[MUSIC] YouTube ne répond pas à la recherche : essai sur SoundCloud.");
-    return chercherSur("scsearch", requete, limite);
+    try {
+      return await chercherSur("scsearch", requete, limite);
+    } catch {
+      throw erreurYouTube;
+    }
+  }
+}
+
+// Cause lisible d'une recherche en échec, à montrer dans le salon : sans elle, on ne sait pas si YouTube refuse le
+// serveur, si yt-dlp manque ou si le réseau coupe. Renvoie null pour une erreur inconnue (pas de détail brut en public).
+function raisonIndisponible(erreur) {
+  const texte = String(erreur?.message ?? erreur ?? "");
+  if (/not a bot|pas un robot/i.test(texte)) return "YouTube demande une vérification « pas un robot » au serveur.";
+  if (/HTTP Error 429|Too Many Requests/i.test(texte)) return "YouTube limite les requêtes pour le moment.";
+  if (/pas répondu à temps/i.test(texte)) return "La recherche a pris trop de temps.";
+  if (/ENOENT|EACCES/.test(texte)) return "yt-dlp est introuvable sur le serveur.";
+  if (/ENOTFOUND|ECONNREFUSED|ETIMEDOUT|timed out|Unable to connect|Tunnel connection/i.test(texte)) {
+    return "Le serveur n'arrive pas à joindre les sites de musique.";
+  }
+  if (/HTTP Error 403|Forbidden/i.test(texte)) return "YouTube refuse les requêtes du serveur.";
+  if (/Unable to download webpage/i.test(texte)) return "Le serveur n'arrive pas à joindre les sites de musique.";
+  return null;
+}
+
+// Au démarrage : une recherche de test par plateforme. Les logs disent ainsi tout de suite si la recherche répond.
+// Ne lève jamais d'erreur : chercherSur écrit déjà la cause dans les logs.
+async function verifierRecherche() {
+  for (const prefixe of ["ytsearch", "scsearch"]) {
+    const debut = Date.now();
+    try {
+      const resultats = await chercherSur(prefixe, "musique", 1);
+      console.log(`[MUSIC] Test de recherche ${prefixe} : OK (${resultats.length} résultat en ${Date.now() - debut} ms)`);
+    } catch {
+      // Cause déjà écrite dans les logs.
+    }
   }
 }
 
@@ -118,4 +153,4 @@ async function lireLien(url) {
   return info;
 }
 
-module.exports = { rechercher, meilleurResultat, lireLien, nettoyerRequete, versInformations };
+module.exports = { rechercher, meilleurResultat, lireLien, nettoyerRequete, versInformations, raisonIndisponible, verifierRecherche };

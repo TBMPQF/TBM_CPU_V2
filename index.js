@@ -51,6 +51,7 @@ bot.distube = distube;
 bot.login(bot.config.token);
 
 require("./music")(bot, distube);
+require("./utils/recherche").verifierRecherche();
 require("./handlers/loaders/loadCommands")(bot);
 require("./handlers/loaders/loadEvents")(bot);
 require("./utils/apexResetAuto");
