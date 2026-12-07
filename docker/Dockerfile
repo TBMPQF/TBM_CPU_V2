@@ -1,3 +1,12 @@
+FROM node:24.12.0-alpine AS dependencies
+
+WORKDIR /data
+
+COPY package.json ./
+
+RUN apk add --no-cache build-base python3 && \
+    npm install --omit=dev --no-audit --no-fund
+
 FROM node:24.12.0-alpine
 
 # Etiquette de l'image
@@ -8,22 +17,19 @@ LABEL org.opencontainers.image.description="Image Docker pour lancer le bot disc
 # Definition du repertoire de travail dans l'image docker
 WORKDIR /data
 
-# Copie des fichiers locaux dans l'image
-COPY . .
-
-# Installation des dépendances système (les bibliothèques de dessin ne sont plus nécessaires : @napi-rs/canvas est précompilé)
+# Installation des dépendances système nécessaires à l'exécution
 RUN apk add --no-cache \
-    build-base \
     ffmpeg \
     fontconfig \
     gawk \
     jq \
-    nano \
-    py3-pip \
+    python3 \
     wget
 
-# Installation des dépendances nodejs, sans les dépendances de développement
-RUN npm install --omit=dev --no-audit --no-fund
+COPY --from=dependencies /data/node_modules ./node_modules
+
+# Copie des fichiers de l'application
+COPY . .
 
 # Installation des polices d'écritures
 RUN mkdir -p /usr/share/fonts/truetype/noto && \
