@@ -5,6 +5,8 @@ on:
     secrets:
       dockhand_webhook_url:
         required: true
+      dockhand_webhook_secret:
+        required: true
 
 jobs:
   update:
@@ -13,4 +15,13 @@ jobs:
       - name: Déclencher la mise à jour Dockhand
         env:
           DOCKER_WEBHOOK_URL: ${{ secrets.dockhand_webhook_url }}
-        run: curl --fail-with-body --silent --show-error --request POST "$DOCKER_WEBHOOK_URL"
+          DOCKHAND_WEBHOOK_SECRET: ${{ secrets.dockhand_webhook_secret }}
+        run: |
+          payload="$(jq -cn --arg ref "$GITHUB_REF" '{ref: $ref}')"
+          signature="$(printf '%s' "$payload" | openssl dgst -sha256 -hmac "$DOCKHAND_WEBHOOK_SECRET" -hex | awk '{print $NF}')"
+          curl --fail-with-body --silent --show-error \
+            --request POST \
+            --header "Content-Type: application/json" \
+            --header "X-Hub-Signature-256: sha256=$signature" \
+            --data-binary "$payload" \
+            "$DOCKER_WEBHOOK_URL"

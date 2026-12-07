@@ -88,3 +88,4 @@ jobs:
     uses: ./.github/workflows/update-running-instance.yml
     secrets:
       dockhand_webhook_url: ${{ secrets.DOCKER_WEBHOOK_URL }}
+      dockhand_webhook_secret: ${{ secrets.DOCKER_WEBHOOK_SECRET }}
