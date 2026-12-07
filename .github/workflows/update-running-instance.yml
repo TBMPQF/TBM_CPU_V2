@@ -1,0 +1,16 @@
+name: Update running instance
+
+on:
+  workflow_call:
+    secrets:
+      dockhand_webhook_url:
+        required: true
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Déclencher la mise à jour Dockhand
+        env:
+          DOCKER_WEBHOOK_URL: ${{ secrets.dockhand_webhook_url }}
+        run: curl --fail-with-body --silent --show-error --request POST "$DOCKER_WEBHOOK_URL"
