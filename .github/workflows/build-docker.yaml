@@ -82,3 +82,9 @@ jobs:
     with:
       tag: ${{ github.event.inputs.version }}
     secrets: inherit
+
+  update-running-instance:
+    needs: construction-image-docker
+    uses: ./.github/workflows/update-running-instance.yml
+    secrets:
+      dockhand_webhook_url: ${{ secrets.DOCKER_WEBHOOK_URL }}
