@@ -6,7 +6,7 @@ const ServerConfig = require("../models/serverConfig");
 const { pause, DELAI_ENTRE_APPELS_MS } = require("./cadence");
 const { enGras } = require("./typographie");
 const { viderErreurs } = require("./erreurs");
-const { publierRapportErreurs } = require("./filErreurs");
+const { nettoyerRapportsErreurs, publierRapportErreurs } = require("./filErreurs");
 const { envoyerSaviezVous, enregistrerDernierSaviezVous } = require("./saviezVous");
 const { controlerTicketsInactifs, controlerTicketsVides } = require("./tickets");
 const { expirerEffetsBoutique } = require("./boutique");
@@ -118,6 +118,23 @@ async function rapportErreurs(bot, maintenant = Date.now()) {
   }
 }
 
+// Au démarrage, le fil ERROR de chaque serveur ne garde que son dernier rapport : les autres sont supprimés.
+async function nettoyerFilsErreurs(bot, maintenant = Date.now()) {
+  const configs = await ServerConfig.find({ logChannelID: { $nin: [null, ""] } });
+
+  for (const conf of configs) {
+    try {
+      const salonLog = await trouverSalon(bot, conf.logChannelID);
+      if (!salonLog) throw new Error(`salon Log introuvable (${conf.logChannelID})`);
+
+      await nettoyerRapportsErreurs(salonLog, bot.user.id, maintenant);
+    } catch (erreur) {
+      console.error(`[ERREURS] Nettoyage impossible pour le serveur ${conf.serverID} :`, erreur);
+    }
+    await pause(DELAI_ENTRE_APPELS_MS);
+  }
+}
+
 async function controleTickets(bot, maintenant = Date.now()) {
   if (maintenant - dernierControleTickets < DELAI_CONTROLE_TICKETS_MS) return;
   dernierControleTickets = maintenant;
@@ -161,6 +178,9 @@ function demarrerTaches(bot) {
   };
 
   setTimeout(passage, 60 * 1000);
+  setTimeout(() => {
+    nettoyerFilsErreurs(bot).catch((erreur) => console.error("[ERREURS] Nettoyage du fil impossible :", erreur));
+  }, 60 * 1000);
   setInterval(passage, PERIODE_PASSAGE_MS);
   setInterval(passageTicketsVides, PERIODE_TICKETS_VIDES_MS);
 }
