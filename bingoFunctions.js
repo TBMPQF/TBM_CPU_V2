@@ -25,30 +25,30 @@ function intervalleAleatoire(min, max) {
     return Math.floor(Math.random() * (maxMs - minMs + 1) + minMs);
   }
 }
+// XP ajoutée en une seule écriture ($inc) : un gain de message ou de vocal reçu en même temps n'est pas écrasé.
+// Renvoie true dès que l'XP est créditée (même si la mise à niveau qui suit échoue), false sinon.
 async function ajouterXPUtilisateur(userId, guildId, xpAjouter, bot) {
+  let user;
   try {
-    const user = await User.findOne({ userID: userId, serverID: guildId });
-    if (!user) return;
-
-    user.xp += xpAjouter;
-    await user.save();
-
-    const guild = bot.guilds.cache.get(guildId);
-    if (!guild) return;
-
-    const member = await guild.members.fetch(userId).catch(() => null);
-    if (!member) return;
-
-    await levelUp({ guild, member, author: member.user }, user, user.xp);
+    user = await User.findOneAndUpdate({ userID: userId, serverID: guildId }, { $inc: { xp: xpAjouter } }, { new: true });
   } catch (error) {
     console.error("[XP BINGO] Erreur lors de l'ajout des XP :", error);
+    return false;
   }
+  if (!user) return false;
+
+  try {
+    const guild = bot.guilds.cache.get(guildId);
+    const member = guild ? await guild.members.fetch(userId).catch(() => null) : null;
+    if (member) await levelUp({ guild, member, author: member.user }, user, user.xp, { gainAtomique: true });
+  } catch (error) {
+    console.error("[XP BINGO] Erreur lors de la mise à niveau :", error);
+  }
+  return true;
 }
+// Falconix ajoutés en une seule écriture ($inc) : un achat de boutique fait en même temps n'est pas écrasé.
 async function ajouterFalconixUtilisateur(userId, guildId, elapsedSeconds = 0, totalAttempts = 0) {
   try {
-    const user = await User.findOne({ userID: userId, serverID: guildId });
-    if (!user) return null;
-
     let base = 0.0005 + Math.random() * 0.001;
     let speedBonus = Math.max(1, 2.5 - (elapsedSeconds / 90));
     let attemptMalus = Math.max(0.6, 1.3 - totalAttempts / 70);
@@ -57,11 +57,12 @@ async function ajouterFalconixUtilisateur(userId, guildId, elapsedSeconds = 0, t
 
     finalFalconix = parseFloat(finalFalconix.toFixed(5));
 
-    const currentFalconix = Number(user.falconix) || 0;
-    user.falconix = parseFloat((currentFalconix + finalFalconix).toFixed(5));
-    await user.save();
-
-    return finalFalconix;
+    const user = await User.findOneAndUpdate(
+      { userID: userId, serverID: guildId },
+      { $inc: { falconix: finalFalconix } },
+      { new: true }
+    );
+    return user ? finalFalconix : null;
   } catch (error) {
     console.error("Erreur lors de l'ajout des Falconix :", error);
     return null;
