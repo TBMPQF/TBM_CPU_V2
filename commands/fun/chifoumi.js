@@ -7,6 +7,8 @@ const User = require("../../models/experience");
 const levelUp = require("../../models/levelUp");
 
 const COOLDOWN = 10_000;
+const MISE_MIN = 5;
+const MISE_MAX = 1000;
 const cooldowns = new Map();
 const iaMemory = new Map();
 
@@ -54,6 +56,12 @@ module.exports = {
 
     await interaction.deferReply();
 
+    // Mise entre MISE_MIN et MISE_MAX, comme l'annonce la commande. Sans cette borne, une mise négative
+    // rapportait de l'XP en cas de défaite. Vérifiée avant la mémoire de l'IA, pour qu'un essai refusé ne compte pas.
+    if (!Number.isInteger(mise) || mise < MISE_MIN || mise > MISE_MAX) {
+      return interaction.editReply(`❌ La mise doit être entre ${MISE_MIN} et ${MISE_MAX} XP.`);
+    }
+
     if (!iaMemory.has(userId)) iaMemory.set(userId, { pierre: 0, feuille: 0, ciseaux: 0 });
     iaMemory.get(userId)[joueursH]++;
 
@@ -61,11 +69,6 @@ module.exports = {
     const counter = { pierre: "feuille", feuille: "ciseaux", ciseaux: "pierre" };
 
     const joueursB = Math.random() < 0.7 ? counter[favorite] : Object.keys(images)[Math.floor(Math.random()*3)];
-
-    let user = await User.findOne({ userID: userId, serverID: serverId });
-    if (!user) user = new User({ userID: userId, serverID: serverId, xp: 0 });
-
-    if (user.xp < mise) return interaction.editReply("🚫 XP insuffisant");
 
     let result = "ÉGALITÉ", xpChange = 0;
     if (joueursH !== joueursB) {
@@ -75,9 +78,16 @@ module.exports = {
 
     if (xpChange > 0 && Math.random() < 0.05) xpChange *= 3;
 
-    user.xp += xpChange;
-    await user.save();
-    await levelUp(interaction, user, user.xp);
+    // Le solde doit couvrir la mise, et la mise est appliquée dans la même opération : un gain de message ou
+    // de vocal reçu en même temps n'est pas écrasé, et le solde ne passe jamais sous zéro.
+    const user = await User.findOneAndUpdate(
+      { userID: userId, serverID: serverId, xp: { $gte: mise } },
+      { $inc: { xp: xpChange } },
+      { new: true }
+    );
+    if (!user) return interaction.editReply("🚫 XP insuffisant");
+
+    await levelUp(interaction, user, user.xp, { gainAtomique: true });
 
     // 🎨 CANVAS
     const canvas = createCanvas(900, 300);

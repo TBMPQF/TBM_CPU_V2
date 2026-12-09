@@ -139,42 +139,86 @@ async function ajouterRole(guild, membreID, roleID) {
   return role;
 }
 
-// Applique l'effet d'un article et renvoie le message de confirmation pour le membre.
-async function appliquerArticle({ article, guild, membreID, bot, maintenant = new Date() }) {
-  const filtre = { userID: membreID, serverID: guild.id };
-  const achat = { articleID: article.articleID, achatLe: maintenant };
+// Condition d'achat, vérifiée dans la même opération que le débit : le membre ne doit pas déjà posséder l'article
+// (ou l'avoir encore actif). Ainsi, deux achats simultanés du même article ne sont pas facturés deux fois.
+function conditionAchat(article, maintenant) {
+  switch (article.type) {
+    case "role_permanent":
+      return { achats: { $not: { $elemMatch: { articleID: article.articleID } } } };
+    case "role_temporaire":
+      return { achats: { $not: { $elemMatch: { articleID: article.articleID, expireLe: { $gt: maintenant } } } } };
+    case "boost_xp":
+      return { boostXpJusqua: { $not: { $gt: maintenant } } };
+    default:
+      return {}; // articles qu'on peut acheter plusieurs fois
+  }
+}
 
+// Fin de l'effet d'un achat à durée (rôle temporaire, boost), sinon null.
+function expiration(article, maintenant) {
+  return article.type === "role_temporaire" || article.type === "boost_xp"
+    ? new Date(maintenant.getTime() + article.dureeHeures * HEURE_MS)
+    : null;
+}
+
+// Ce que l'achat écrit dans le profil, en une seule opération avec le débit.
+function miseAJourAchat(article, { achatLe, expireLe }) {
+  const maj = { $inc: { falconix: -article.prix } };
+  switch (article.type) {
+    case "role_permanent":
+      maj.$push = { achats: { articleID: article.articleID, achatLe, roleID: article.roleID } };
+      break;
+    case "role_temporaire":
+      maj.$push = { achats: { articleID: article.articleID, achatLe, expireLe, roleID: article.roleID } };
+      break;
+    case "boost_xp":
+      maj.$set = { boostXpJusqua: expireLe, boostXpMultiplicateur: article.valeur || 2 };
+      break;
+    case "jeton_rattrapage":
+      maj.$inc.jetonsRattrapage = article.valeur || 1;
+      break;
+    default:
+      // Coffre : rien à écrire dans le profil avant le crédit d'XP.
+  }
+  return maj;
+}
+
+// Effet de l'achat hors du profil : rôle à attribuer, XP du coffre. Une erreur ici annule l'achat (voir annulerAchat).
+// Renvoie le message de confirmation pour le membre.
+async function appliquerEffet({ article, guild, membreID, bot, expireLe }) {
   switch (article.type) {
     case "role_permanent": {
       const role = await ajouterRole(guild, membreID, article.roleID);
-      await User.updateOne(filtre, { $push: { achats: { ...achat, roleID: role.id } } });
       return `Rôle **${role.name}** débloqué à vie !`;
     }
     case "role_temporaire": {
-      const expireLe = new Date(maintenant.getTime() + article.dureeHeures * HEURE_MS);
       const role = await ajouterRole(guild, membreID, article.roleID);
-      await User.updateOne(filtre, { $push: { achats: { ...achat, expireLe, roleID: role.id } } });
       return `Rôle **${role.name}** actif pendant ${formaterDuree(article.dureeHeures)}, fin <t:${unix(expireLe)}:R>.`;
     }
-    case "boost_xp": {
-      const expireLe = new Date(maintenant.getTime() + article.dureeHeures * HEURE_MS);
-      const multiplicateur = article.valeur || 2;
-      await User.updateOne(filtre, { $set: { boostXpJusqua: expireLe, boostXpMultiplicateur: multiplicateur } });
-      return `Ton XP est multipliée par **${multiplicateur}** jusqu'à <t:${unix(expireLe)}:f>.`;
-    }
+    case "boost_xp":
+      return `Ton XP est multipliée par **${article.valeur || 2}** jusqu'à <t:${unix(expireLe)}:f>.`;
     case "jeton_rattrapage": {
       const jetons = article.valeur || 1;
-      await User.updateOne(filtre, { $inc: { jetonsRattrapage: jetons } });
       return `Tu reçois **${jetons}** jeton${jetons > 1 ? "s" : ""} de rattrapage 🎟️ : utilise-le pour rattraper un Daily manqué sans Falconix.`;
     }
     case "coffre": {
       const gain = 1 + Math.floor(Math.random() * (article.valeur || 300));
-      await bingo.ajouterXPUtilisateur(membreID, guild.id, gain, bot);
+      const credite = await bingo.ajouterXPUtilisateur(membreID, guild.id, gain, bot);
+      if (!credite) throw new Error("XP du coffre non créditée");
       return `🎁 Le coffre contenait **${gain} XP** !`;
     }
     default:
       throw new Error(`type d'article inconnu : ${article.type}`);
   }
+}
+
+// Remboursement d'un achat dont l'effet a échoué : Falconix rendus, achat retiré du profil.
+async function annulerAchat({ article, membreID, serverID, achatLe }) {
+  const maj = { $inc: { falconix: article.prix } };
+  if (article.type === "role_permanent" || article.type === "role_temporaire") {
+    maj.$pull = { achats: { articleID: article.articleID, achatLe } };
+  }
+  await User.updateOne({ userID: membreID, serverID }, maj);
 }
 
 async function acheter(interaction, bot) {
@@ -205,19 +249,26 @@ async function acheter(interaction, bot) {
     return repondre(`Il te manque **${formaterFalconix(article.prix - solde)} Falconix** pour cet article.`);
   }
 
-  // Débit atomique : le filtre sur le solde empêche deux achats simultanés de passer sous zéro.
+  // Débit, possession et écriture de l'achat dans une seule opération : le solde ne passe jamais sous zéro, et
+  // deux achats simultanés du même article ne sont pas facturés deux fois.
+  const expireLe = expiration(article, maintenant);
   const debite = await User.findOneAndUpdate(
-    { userID: membreID, serverID, falconix: { $gte: article.prix } },
-    { $inc: { falconix: -article.prix } },
+    { userID: membreID, serverID, falconix: { $gte: article.prix }, ...conditionAchat(article, maintenant) },
+    miseAJourAchat(article, { achatLe: maintenant, expireLe }),
     { new: true }
   );
-  if (!debite) return repondre("Ton solde a changé entre-temps : réessaie.");
+  if (!debite) {
+    // Le solde ou la possession a changé depuis la lecture : on dit pourquoi.
+    const actuel = await User.findOne({ userID: membreID, serverID });
+    const etatActuel = etatPour(article, actuel, new Date());
+    return repondre(etatActuel.disponible ? "Ton solde a changé entre-temps : réessaie." : messageRefus(etatActuel));
+  }
 
   try {
-    const bilan = await appliquerArticle({ article, guild: interaction.guild, membreID, bot, maintenant });
+    const bilan = await appliquerEffet({ article, guild: interaction.guild, membreID, bot, expireLe });
     return repondre(bilan);
   } catch (erreur) {
-    await User.updateOne({ userID: membreID, serverID }, { $inc: { falconix: article.prix } });
+    await annulerAchat({ article, membreID, serverID, achatLe: maintenant });
     console.error(`[BOUTIQUE] Achat annulé (« ${article.nom} », serveur ${serverID}) :`, erreur);
     const indice = exigeRole(article.type) ? " Vérifie que le bot peut attribuer ce rôle : son rôle doit être au-dessus." : "";
     return repondre(`L'achat n'a pas pu être appliqué, tes Falconix t'ont été rendus.${indice}`);
@@ -266,7 +317,6 @@ module.exports = {
   BOUTON_OUVRIR,
   chargerBoutique,
   construireVitrine,
-  appliquerArticle,
   expirerEffetsBoutique,
   gererBoutique,
 };
