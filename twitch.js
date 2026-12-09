@@ -5,6 +5,7 @@ const { clientId, clientSecret } = config.twitch;
 
 const TwitchStreamers = require('./models/TwitchStreamers');
 const ServerConfig    = require("./models/serverConfig");
+const { delaiInactiviteJours, doitExpirerRole } = require("./utils/twitchInactivite");
 const TWITCH_TOKEN_URL = 'https://id.twitch.tv/oauth2/token';
 const TWITCH_BASE_API  = 'https://api.twitch.tv/helix';
 const CHECK_INTERVAL   = 60 * 1000;
@@ -241,7 +242,7 @@ async function handleStreamerLive(streamData, streamerEntry, member, channel, da
   }
 }
 
-async function handleStreamerOffline(streamerEntry, member, channel, data, bot, serverConfig) {
+async function handleStreamerOffline(streamerEntry, channel, data, bot) {
   try {
     const duration = getStreamDuration(data.startedAt);
     const profilePic = await getUserProfilePic(streamerEntry.twitchUsername);
@@ -293,13 +294,47 @@ async function handleStreamerOffline(streamerEntry, member, channel, data, bot, 
     streamerEntry.isLive = false;
     streamerEntry.startedAt = null;
     streamerEntry.lastMessageId = data.lastMessageId;
+    // Le délai sans live part de la fin de ce live. Le rôle reste jusqu'à son expiration (voir verifierInactivite).
+    streamerEntry.lastLiveAt = new Date();
     await streamerEntry.save();
-
-    const liveRole = await resolveLiveRole(channel.guild, serverConfig);
-    await setLiveRole(member, liveRole, false);
 
   } catch (error) {
     console.error(`[TWITCH] handleStreamerOffline erreur:`, error?.message);
+  }
+}
+
+// Passé le délai du serveur sans live, le rôle streamer est retiré et le message de live laissé dans le salon est supprimé.
+// Sans délai (« Jamais ») ou streamer en live : rien ne se passe. Une fois fait, il n'y a plus rien à faire : le passage suivant ne touche à rien.
+async function verifierInactivite({ streamerEntry, member, bot, guild, channel, data, serverConfig, maintenant = Date.now() }) {
+  try {
+    const jours = delaiInactiviteJours(serverConfig);
+    if (!jours || streamerEntry.isLive) return;
+
+    // Streamer sans date connue (données d'avant cette version) : le délai commence maintenant.
+    if (!streamerEntry.lastLiveAt) {
+      streamerEntry.lastLiveAt = new Date(maintenant);
+      await streamerEntry.save();
+      return;
+    }
+    if (!doitExpirerRole({ enLive: false, dernierLive: streamerEntry.lastLiveAt, maintenant, jours })) return;
+
+    const liveRole = await resolveLiveRole(guild, serverConfig);
+    const aLeRole = Boolean(member && liveRole && member.roles.cache.has(liveRole.id));
+    const idMessage = data?.lastMessageId || streamerEntry.lastMessageId;
+    if (!aLeRole && !idMessage) return;
+
+    await setLiveRole(member, liveRole, false);
+    if (idMessage) {
+      const message = await channel.messages.fetch(idMessage).catch(() => null);
+      if (message?.author?.id === bot.user.id) await message.delete().catch(() => {});
+    }
+
+    if (data) data.lastMessageId = null;
+    streamerEntry.lastMessageId = null;
+    await streamerEntry.save();
+    console.log(`[TWITCH] ${streamerEntry.twitchUsername} : ${jours} jour(s) sans live, rôle retiré et message supprimé.`);
+  } catch (error) {
+    console.error(`[TWITCH] verifierInactivite erreur:`, error?.message);
   }
 }
 
@@ -397,8 +432,9 @@ async function checkMultipleStreamers(bot, serverID) {
 
     if (!streamData) {
       if (streamerData.isLive) {
-        await handleStreamerOffline(streamerEntry, member, channel, streamerData, bot, serverConfig);
+        await handleStreamerOffline(streamerEntry, channel, streamerData, bot);
       }
+      await verifierInactivite({ streamerEntry, member, bot, guild, channel, data: streamerData, serverConfig });
       continue;
     }
 
@@ -441,4 +477,4 @@ async function startTwitchCheck(bot) {
   }, CHECK_INTERVAL);
 }
 
-module.exports = { startTwitchCheck };
+module.exports = { startTwitchCheck, handleStreamerOffline, verifierInactivite };

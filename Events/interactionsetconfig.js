@@ -7,6 +7,7 @@ const {
 const ServerConfig = require("../models/serverConfig");
 const Bingo = require("../models/bingo");
 const { buildBaseSelectMenuRow } = require("../utils/menuSetconfig");
+const { delaiInactiviteJours, decrireDelai, construireSelectDelai } = require("../utils/twitchInactivite");
 const { construireConfigSaviezVous } = require("../utils/saviezVous");
 const { chargerBoutique } = require("../utils/boutique");
 const { vuePanneauBoutique } = require("../utils/boutiqueAdmin");
@@ -49,8 +50,42 @@ function applyNextBingoFooter(embed, bingoDoc) {
   return embed;
 }
 
+// Écran Twitch de /setconfig. Exporté : le choix du délai sans live le redessine.
+function construireVueTwitch(serverConfig) {
+  const embedTwitch = new EmbedBuilder()
+    .setTitle("`丨𝐂onfiguration 𝐓witch丨`")
+    .setDescription(
+      [
+        "🎥丨**𝐋e projecteur braqué sur tes streamers !**",
+        "",
+        "- **𝐔n live ?** 𝐓out le serveur est prévenu 🔔",
+        "- **𝐑ôle streamer ?** 𝐀ttribué automatiquement 🎮",
+        "- **𝐏lus de viewers ?** 𝐂lairement oui 📈",
+        "",
+        `📌丨**𝐒alon actuel** : \`${serverConfig.TwitchChannelName}\``,
+        `🎭丨**𝐑ôle streamer** : \`${serverConfig.TwitchRoleName}\``,
+        `⏳丨**𝐃élai sans live** : ${decrireDelai(delaiInactiviteJours(serverConfig))}`,
+      ].join("\n")
+    )
+    .setThumbnail("https://i.postimg.cc/63xsHQJW/image-2026-01-04-221014147.png")
+    .setColor("#b3c7ff");
+
+  const rowTwitch = new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId("TWITCH_BUTTON").setEmoji("📝").setLabel("𝐌odifier 𝐒alons").setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId("TWITCH_LISTE").setEmoji("📅").setLabel("𝐋iste 𝐒treamers").setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId("TWITCH_ROLE").setEmoji("👮‍♂️").setLabel("𝐒treamer 𝐑ôle").setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId("TWITCH_DESAC").setEmoji("❌").setLabel("𝐑éinitialiser").setStyle(ButtonStyle.Danger),
+  );
+
+  return {
+    embeds: [embedTwitch],
+    components: [rowTwitch, construireSelectDelai(serverConfig), buildBaseSelectMenuRow("after")],
+  };
+}
+
 module.exports = {
   name: "setConfigCustomID",
+  construireVueTwitch,
   async execute(interaction) {
     if (!interaction.isStringSelectMenu()) return;
     if (interaction.customId !== "setConfigCustomID") return;
@@ -107,29 +142,7 @@ module.exports = {
 
       /* ========= TWITCH ========= */
       case "TWITCH": {
-        const embedTwitch = new EmbedBuilder()
-          .setTitle("`丨𝐂onfiguration 𝐓witch丨`")
-          .setDescription(
-          `🎥丨**𝐋e projecteur braqué sur tes streamers !**
-
-          - **𝐔n live ?** 𝐓out le serveur est prévenu 🔔
-          - **𝐑ôle streamer ?** 𝐀ttribué automatiquement 🎮
-          - **𝐏lus de viewers ?** 𝐂lairement oui 📈
-
-          📌丨**𝐒alon actuel** : \`${serverConfig.TwitchChannelName}\`
-          🎭丨**𝐑ôle streamer** : \`${serverConfig.TwitchRoleName}\``
-          )
-          .setThumbnail("https://i.postimg.cc/63xsHQJW/image-2026-01-04-221014147.png")
-          .setColor("#b3c7ff");
-
-        const rowTwitch = new ActionRowBuilder().addComponents(
-          new ButtonBuilder().setCustomId("TWITCH_BUTTON").setEmoji("📝").setLabel("𝐌odifier 𝐒alons").setStyle(ButtonStyle.Primary),
-          new ButtonBuilder().setCustomId("TWITCH_LISTE").setEmoji("📅").setLabel("𝐋iste 𝐒treamers").setStyle(ButtonStyle.Primary),
-          new ButtonBuilder().setCustomId("TWITCH_ROLE").setEmoji("👮‍♂️").setLabel("𝐒treamer 𝐑ôle").setStyle(ButtonStyle.Primary),
-          new ButtonBuilder().setCustomId("TWITCH_DESAC").setEmoji("❌").setLabel("𝐑éinitialiser").setStyle(ButtonStyle.Danger),
-        );
-
-        return interaction.update({ embeds: [embedTwitch], components: [rowTwitch, buildBaseSelectMenuRow("after")] });
+        return interaction.update(construireVueTwitch(serverConfig));
       }
 
       /* ========= REGLEMENT ========= */
