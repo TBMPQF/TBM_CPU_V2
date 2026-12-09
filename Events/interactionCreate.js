@@ -50,6 +50,7 @@ const {
   enregistrerRoleNiveau,
 } = require("../utils/menuRoles");
 const { gererApexStats } = require("../interactions/apexStats");
+const { DELAIS_INACTIVITE } = require("../utils/twitchInactivite");
 
 const ETAT_DB = {
   ACTIF: '𝐀𝐂𝐓𝐈𝐅',
@@ -3720,6 +3721,16 @@ async function traiterInteraction(interaction, bot) {
           console.error('Erreur lors de la mise à jour de la configuration du serveur:', error);
           await interaction.reply({ content: "❌丨Erreur lors de la réinitialisation du rôle et du salon Twitch.", flags: MessageFlags.Ephemeral });
       }
+    }
+    // Délai sans live (Twitch, /setconfig) : le choix enregistré redessine l'écran Twitch
+    if (interaction.isStringSelectMenu() && interaction.customId === "TWITCH_DELAI") {
+      const jours = Number(interaction.values[0]);
+      if (!DELAIS_INACTIVITE.some((d) => d.jours === jours)) {
+        return interaction.reply({ content: "❌丨Ce délai n'existe pas.", flags: MessageFlags.Ephemeral });
+      }
+      await ServerConfig.updateOne({ serverID: interaction.guild.id }, { TwitchDelaiInactiviteJours: jours });
+      const serverConfig = await ServerConfig.findOne({ serverID: interaction.guild.id });
+      return interaction.update(interactionSetConfig.construireVueTwitch(serverConfig));
     }
     if (interaction.customId === "ROLECHANNEL_DESAC") {
       const serverID = interaction.guild.id;
