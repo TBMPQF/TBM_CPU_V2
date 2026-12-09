@@ -1,7 +1,8 @@
 "use strict";
-// Tests du routage des interactions après le découpage de Events/interactionCreate.js : chaque bouton arrive
-// à la bonne fonction, et les identifiants SUGG_ suivent le bon chemin (SUGG_DESAC n'est pas avalé par
-// gererActionSuggestion). Lancement : node tests/test-routage-interactions.js (depuis la racine du dépôt).
+// Tests du routage des interactions après le découpage de Events/interactionCreate.js : chaque bouton ou menu arrive
+// à la bonne fonction (bingo, suggestions, recherche, tickets, Twitch), avec les bons arguments. Les identifiants SUGG_
+// suivent le bon chemin : SUGG_DESAC n'est pas avalé par gererActionSuggestion.
+// Lancement : node tests/test-routage-interactions.js (depuis la racine du dépôt).
 // Aucun réseau ni base : config.json et mongoose sont remplacés, et les actions sont des espions.
 const assert = require("assert");
 const path = require("path");
@@ -27,16 +28,22 @@ require.cache[CONFIG] = {
 // Pas de connexion à la base : interactionCreate.js appelle mongoose.connect au chargement.
 require("mongoose").connect = async () => {};
 
-// Espions : les vraies actions ne tournent pas, on note seulement quelle fonction a été appelée.
+// Espions : les vraies actions ne tournent pas. On note quelle fonction a été appelée, et avec quels arguments.
 const appels = [];
+let derniersArguments = [];
 const signalements = [];
 function espionner(module, nom) {
-  module[nom] = async () => { appels.push(nom); };
+  module[nom] = async (...args) => {
+    appels.push(nom);
+    derniersArguments = args;
+  };
 }
 
 const suggestions = require(path.join(RACINE, "interactions", "suggestions.js"));
 const bingo = require(path.join(RACINE, "interactions", "bingo.js"));
 const recherche = require(path.join(RACINE, "interactions", "recherche.js"));
+const tickets = require(path.join(RACINE, "interactions", "tickets.js"));
+const twitch = require(path.join(RACINE, "interactions", "twitch.js"));
 const erreurs = require(path.join(RACINE, "utils", "erreursInteraction.js"));
 
 espionner(suggestions, "reinitialiserSalonSuggestions");
@@ -49,26 +56,43 @@ espionner(recherche, "rechercherApex");
 espionner(recherche, "rechercherCod");
 espionner(recherche, "ouvrirVocalApex");
 espionner(recherche, "ouvrirVocalCod");
+espionner(tickets, "ouvrirTicketDepuisMenu");
+espionner(tickets, "ouvrirTicketAncienPanneau");
+espionner(tickets, "demanderSuppressionTicket");
+espionner(tickets, "supprimerSalonTicket");
+espionner(tickets, "basculerVerrouTicket");
+espionner(tickets, "demanderSalonTickets");
+espionner(tickets, "publierPanneauTicket");
+espionner(tickets, "demanderRoleTickets");
+espionner(tickets, "reinitialiserTickets");
+espionner(twitch, "demanderSalonTwitch");
+espionner(twitch, "afficherListeStreamers");
+espionner(twitch, "demanderAjoutStreamer");
+espionner(twitch, "demanderRetraitStreamer");
+espionner(twitch, "demanderRoleTwitch");
+espionner(twitch, "reinitialiserTwitch");
+espionner(twitch, "choisirDelaiInactivite");
 erreurs.signalerErreur = async (interaction, erreur) => { signalements.push(erreur); };
 
 // Les espions doivent être en place avant le chargement : interactionCreate.js lit ces fonctions à ce moment-là.
 const interactionCreate = require(INTERACTION_CREATE);
 const bot = { commands: new Map() };
 
-// Interaction factice : un bouton sur un serveur. Les autres types de composants répondent « non ».
-function fausseInteraction(customId) {
+// Interaction factice sur un serveur : un bouton, ou un menu déroulant si selection est vrai.
+function fausseInteraction(customId, { selection = false } = {}) {
   const reponses = [];
   return {
     customId,
     reponses,
+    values: ["1"],
     user: { id: "membre" },
     guild: { id: "serveur" },
     channel: { id: "salon" },
     client: { user: { id: "bot" }, channels: { cache: new Map(), fetch: async () => null } },
     deferred: false,
     replied: false,
-    isButton: () => true,
-    isStringSelectMenu: () => false,
+    isButton: () => !selection,
+    isStringSelectMenu: () => selection,
     isRoleSelectMenu: () => false,
     isModalSubmit: () => false,
     isCommand: () => false,
@@ -81,7 +105,7 @@ function test(nom, fonction) {
   tests.push({ nom, fonction });
 }
 
-// Routes déplacées (plus CANCEL_SEARCH_, restée dans le dispatch) : seule la bonne fonction est appelée.
+// Routes : seule la bonne fonction est appelée. Options : selection (menu déroulant), bot (la fonction reçoit le client).
 const routes = [
   ["BINGO_BUTTON", "choisirSalonBingo"],
   ["BINGO_PUSH", "activerBingo"],
@@ -93,12 +117,29 @@ const routes = [
   ["OPENVOC_APEX_BUTTON", "ouvrirVocalApex"],
   ["OPENVOC_COD_BUTTON", "ouvrirVocalCod"],
   ["CANCEL_SEARCH_12345", "handleCancelSearch"],
+  ["TICKET_SELECT", "ouvrirTicketDepuisMenu", { selection: true }],
+  ["CREATE_CHANNEL", "ouvrirTicketAncienPanneau"],
+  ["DELETE_TICKET", "demanderSuppressionTicket"],
+  ["VALID_DELETE", "supprimerSalonTicket"],
+  ["TICKET_LOCK", "basculerVerrouTicket"],
+  ["TICKET_BUTTON", "demanderSalonTickets"],
+  ["TICKET_PUSH", "publierPanneauTicket", { bot: true }],
+  ["TICKET_ROLE", "demanderRoleTickets"],
+  ["TICKET_DESAC", "reinitialiserTickets"],
+  ["TWITCH_BUTTON", "demanderSalonTwitch"],
+  ["TWITCH_LISTE", "afficherListeStreamers"],
+  ["TWITCH_ADD_STREAMER", "demanderAjoutStreamer"],
+  ["TWITCH_REMOVE_STREAMER", "demanderRetraitStreamer"],
+  ["TWITCH_ROLE", "demanderRoleTwitch"],
+  ["TWITCH_DESAC", "reinitialiserTwitch"],
+  ["TWITCH_DELAI", "choisirDelaiInactivite", { selection: true }],
 ];
-for (const [customId, attendu] of routes) {
+for (const [customId, attendu, options = {}] of routes) {
   test(`${customId} → ${attendu}`, async () => {
-    const interaction = fausseInteraction(customId);
+    const interaction = fausseInteraction(customId, options);
     await interactionCreate.execute(interaction, bot);
     assert.deepStrictEqual(appels, [attendu]);
+    if (options.bot) assert.strictEqual(derniersArguments[1], bot);
     assert.deepStrictEqual(signalements.map((erreur) => erreur.message), []);
     assert.deepStrictEqual(interaction.reponses, []);
   });
