@@ -24,10 +24,20 @@ const MEMBRE_ID = "900000000000000003";
 const documents = new Map(); // serverId -> document
 const fauxModele = {
   findOne: async (filtre) => (documents.has(filtre.serverId) ? { ...documents.get(filtre.serverId) } : null),
+  // Comme Mongoose : seuls les champs fournis sont mis à jour, le reste du document est conservé.
   findOneAndUpdate: async (filtre, maj) => {
-    documents.set(filtre.serverId, { ...maj });
-    return { ...maj };
+    documents.set(filtre.serverId, { ...documents.get(filtre.serverId), ...maj });
+    return { ...documents.get(filtre.serverId) };
   },
+  updateOne: async (filtre, maj, options = {}) => {
+    const existant = documents.get(filtre.serverId);
+    if (!existant && !options.upsert) return { modifiedCount: 0 };
+    documents.set(filtre.serverId, { serverId: filtre.serverId, ...existant, ...maj.$set });
+    return { modifiedCount: existant ? 1 : 0 };
+  },
+  find: async (filtre) => [...documents.values()]
+    .filter((doc) => Object.entries(filtre).every(([champ, valeur]) => doc[champ] === valeur))
+    .map((doc) => ({ ...doc })),
 };
 const fauxGenius = { Client: class { constructor() { this.songs = { search: async () => [] }; } } };
 const chargementOrigine = Module._load;
@@ -516,6 +526,55 @@ test("⏹️ : la file est arrêtée et vidée, la voix est coupée", async () =
   assert.equal(file.stopped, true);
   assert.deepEqual(voix.appels, ["stop"]);
   assert.equal(file.songs.length, 0);
+});
+
+test("AutoDJ : le mode activé ou désactivé est enregistré en base", async () => {
+  reinitialiser();
+  const { gestionnaireInteraction, salon, serveur } = nouvelleInstance({ vocalBot: vocalA });
+  await gestionnaireInteraction(interactionBouton("AUTODJ_TOGGLE", serveur, salon, vocalA));
+  assert.equal(documents.get(SERVEUR_ID)?.autoDj, true);
+  await gestionnaireInteraction(interactionBouton("AUTODJ_TOGGLE", serveur, salon, vocalA));
+  assert.equal(documents.get(SERVEUR_ID)?.autoDj, false);
+});
+
+test("⏹️ : le mode AutoDJ activé est aussi éteint en base", async () => {
+  reinitialiser();
+  const { gestionnaireInteraction, distube, salon, serveur } = nouvelleInstance({ vocalBot: vocalA });
+  const { file } = creerVraieFile(salon);
+  distube.file = file;
+  await gestionnaireInteraction(interactionBouton("AUTODJ_TOGGLE", serveur, salon, vocalA));
+  assert.equal(documents.get(SERVEUR_ID)?.autoDj, true);
+  await gestionnaireInteraction(interactionBouton("STOP_MUSIC", serveur, salon, vocalA));
+  assert.equal(documents.get(SERVEUR_ID)?.autoDj, false);
+});
+
+test("redémarrage : le mode AutoDJ enregistré en base est rétabli au démarrage", async () => {
+  reinitialiser();
+  process.env.FAKE_YT_JSON = JSON.stringify({
+    _type: "playlist",
+    entries: [{ id: "REDEM000001", title: "Groupe Redemarrage - Suite (Official Audio)", duration: 200, channel: "Groupe Redemarrage" }],
+  });
+  documents.set(SERVEUR_ID, { serverId: SERVEUR_ID, channelId: SALON_ID, messageId: "AVANT", autoDj: true });
+  const { distube, salon } = nouvelleInstance({ vocalBot: vocalA });
+  await new Promise((resolve) => setImmediate(resolve)); // la lecture du mode se fait juste après la création du bot
+  terminerMorceau(distube, salon, { identifiant: "REDCURRENT1", titre: "Redemarrage Test (Official Video)", artiste: "Groupe Redemarrage" });
+  await attendre(() => distube.appels.length > 0);
+  assert.equal(distube.appels.length, 1, lireAppels().join("\n"));
+  assert.equal(distube.appels[0].chanson.url, "https://www.youtube.com/watch?v=REDEM000001");
+});
+
+test("sans mode AutoDJ enregistré en base, la fin d'un morceau ne relance rien", async () => {
+  reinitialiser();
+  process.env.FAKE_YT_JSON = JSON.stringify({
+    _type: "playlist",
+    entries: [{ id: "NOAUTO00001", title: "Sans Relance - Titre (Official Audio)", duration: 200, channel: "Groupe Sans Relance" }],
+  });
+  documents.set(SERVEUR_ID, { serverId: SERVEUR_ID, channelId: SALON_ID, messageId: "AVANT", autoDj: false });
+  const { distube, salon } = nouvelleInstance({ vocalBot: vocalA });
+  await new Promise((resolve) => setImmediate(resolve));
+  terminerMorceau(distube, salon, { identifiant: "NOAUTOCUR01", titre: "Sans Relance (Official Video)", artiste: "Groupe Sans Relance" });
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(distube.appels.length, 0, lireAppels().join("\n"));
 });
 
 test("message vide : effacé sans recherche", async () => {
