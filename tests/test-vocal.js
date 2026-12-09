@@ -43,7 +43,7 @@ async function avancerA(cible) {
   t = cible;
 }
 
-// Base factice : Levels (User) et In Vocals (InVocal).
+// Base factice : Levels (User).
 function correspond(doc, filtre) {
   return Object.entries(filtre).every(([champ, condition]) => {
     const valeur = doc[champ];
@@ -105,13 +105,11 @@ function creerCollection() {
   };
 }
 const User = creerCollection();
-const InVocal = creerCollection();
 function remplacer(cheminRelatif, faux) {
   const fichier = require.resolve(path.join(RACINE, cheminRelatif));
   require.cache[fichier] = { id: fichier, filename: fichier, loaded: true, exports: faux, children: [], paths: [] };
 }
 remplacer("models/experience.js", User);
-remplacer("models/inVocal.js", InVocal);
 remplacer("models/levelUp.js", async () => {});
 
 // Discord simulé : trois membres (X, Y, Z) dans un même salon vocal.
@@ -176,10 +174,6 @@ async function appliquerEvenement(ctx, ev) {
     minuteurs = [];
     return;
   }
-  if (ev.t === "controle") {
-    ctx.releves = { ...ctx.releves, ...ev.fn() };
-    return;
-  }
   const m = ctx.membres[ev.id];
   const avant = instantane(m);
   if (ev.t === "rejoint") {
@@ -201,19 +195,18 @@ async function jouer(evenements) {
   t = 0;
   minuteurs = [];
   User.docs.length = 0;
-  InVocal.docs.length = 0;
   for (const id of ["X", "Y", "Z"]) {
     User.docs.push({ userID: id, serverID: "G", username: id, serverName: "S", xp: 0, careerXP: 0, voiceTime: 0, level: 0, messageCount: 0, vocalCreditedAt: null });
   }
   const { bot, guild, salon } = nouveauMonde();
   const membres = {};
   for (const id of ["X", "Y", "Z"]) membres[id] = creerMembre(guild, id);
-  const ctx = { bot, salon, membres, up: false, vsu: null, shared: null, releves: {} };
+  const ctx = { bot, salon, membres, up: false, vsu: null, shared: null };
   for (const ev of [...evenements].sort((a, b) => a.a - b.a)) {
     await avancerA(ev.a * MIN);
     await appliquerEvenement(ctx, ev);
   }
-  return { docs: User.docs, releves: ctx.releves };
+  return { docs: User.docs };
 }
 
 // attendu : { membre: [minutes créditées, tirages d'XP] }
@@ -230,7 +223,6 @@ const Q = (a, id) => ({ a, t: "quitte", id });
 const M = (a, id, on) => ({ a, t: "mute", id, on });
 const DEM = (a) => ({ a, t: "demarrage" });
 const ARR = (a) => ({ a, t: "arret" });
-const CTRL = (a, fn) => ({ a, t: "controle", fn });
 
 let echecs = 0;
 async function test(nom, fonction) {
@@ -272,14 +264,9 @@ async function test(nom, fonction) {
       { X: [60, 8], Y: [60, 8], Z: [60, 8] });
   });
 
-  await test("départ pendant l'arrêt : pas de crédit pour l'absent, pas de fiche vocal orpheline", async () => {
-    const r = await jouer([
-      DEM(0), J(0, "Y"), J(0, "Z"), J(0, "X"), ARR(10), Q(11, "X"), DEM(12),
-      CTRL(13, () => ({ fichesX: InVocal.docs.filter((d) => d.discordId === "X").length })),
-      Q(60, "Y"), Q(60, "Z"),
-    ]);
-    verifier(r, { X: [7, 1], Y: [60, 8], Z: [60, 8] });
-    assert.strictEqual(r.releves.fichesX, 0, "fiche InVocal de X restée après le redémarrage");
+  await test("départ pendant l'arrêt : pas de crédit pour l'absent", async () => {
+    verifier(await jouer([DEM(0), J(0, "Y"), J(0, "Z"), J(0, "X"), ARR(10), Q(11, "X"), DEM(12), Q(60, "Y"), Q(60, "Z")]),
+      { X: [7, 1], Y: [60, 8], Z: [60, 8] });
   });
 
   await test("plantage long : le rattrapage est limité à 10 min", async () => {

@@ -1,4 +1,4 @@
-const { EmbedBuilder, ChannelType, PermissionFlagsBits, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require("discord.js");
+const { EmbedBuilder, ChannelType, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require("discord.js");
 const Discord = require("discord.js");
 const loadSlashCommands = require("../handlers/loaders/loadSlashCommands");
 const fetch = require("node-fetch");
@@ -21,6 +21,7 @@ const ApexStats = require("../models/apexStats");
 const { demarrerTaches } = require("../utils/taches");
 const { demarrerActivite } = require("../utils/activite");
 const { renommerSiChange } = require("../utils/renommage");
+const { mettreAJourSalonEnLigne } = require("../utils/salonEnLigne");
 const { demarrerFootball } = require("../utils/football");
 const { COMMIT } = require("../utils/version");
 
@@ -240,7 +241,7 @@ module.exports = {
     //Interval pour mettre a jour le salon vocal membre connecté
     setInterval(async () => {
       const server = bot.guilds.cache.get(TBMPQF_SERVER_ID);
-      updateVoiceChannelServer(server);
+      mettreAJourSalonEnLigne(server);
     }, 60000);
 
     // Message lors de la suppression du bot d'un serveur
@@ -523,83 +524,6 @@ async function handleFailure(server, retryCount, error) {
   } else {
     console.warn("[MINECRAFT] Trop d’échecs, pause prolongée (3h).");
     setTimeout(() => updateCategoryMinecraft(server, 0), 3 * 60 * 60 * 1000);
-  }
-}
-
-// Mise à jour du nombre de personnes connectées sur le serveur
-const onlineUpdateLocks = new Map();
-const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-async function withRetries(fn, { retries = 2, baseDelay = 800 } = {}) {
-  let lastErr;
-  for (let i = 0; i <= retries; i++) {
-    try { return await fn(); }
-    catch (e) {
-      lastErr = e;
-      if (e?.code === 'UND_ERR_CONNECT_TIMEOUT' || e?.name === 'ConnectTimeoutError') {
-        if (i < retries) { await sleep(baseDelay * (i + 1)); continue; }
-      }
-      throw e;
-    }
-  }
-  throw lastErr;
-}
-async function updateVoiceChannelServer(guild) {
-  if (!guild || !guild.id) return;
-  if (onlineUpdateLocks.get(guild.id)) return;
-  onlineUpdateLocks.set(guild.id, true);
-
-  let channel;
-  try {
-    let approx = await withRetries(() => guild.fetch({ withCounts: true }).catch(() => null));
-    let onlineMembers = approx?.approximatePresenceCount ?? 0;
-    let memberCount   = approx?.approximateMemberCount ?? (guild.memberCount ?? 0);
-
-    try {
-      await withRetries(() => guild.members.fetch({ withPresences: true }));
-      const filtered = guild.members.cache.filter(
-        (m) => !m.user.bot && ['online', 'idle', 'dnd'].includes(m.presence?.status)
-      );
-      onlineMembers = filtered.size;
-      memberCount   = guild.members.cache.filter(m => !m.user.bot).size;
-    } catch (e) {
-      if (e?.code === 'UND_ERR_CONNECT_TIMEOUT' || e?.name === 'ConnectTimeoutError') {
-        console.warn("[ONLINE] members.fetch timeout — fallback aux compteurs approximatifs.");
-      } else {
-        console.warn("[ONLINE] members.fetch échec — fallback aux compteurs approximatifs.", e?.message);
-      }
-    }
-
-    channel = guild.channels.cache.find(
-      (c) => c.type === ChannelType.GuildVoice && c.name.startsWith("丨𝐎n𝐋ine")
-    );
-    if (!channel) {
-      channel = await withRetries(() => guild.channels.create({
-        name: "丨𝐎n𝐋ine",
-        type: ChannelType.GuildVoice,
-        permissionOverwrites: [
-          { id: guild.id, deny: [PermissionFlagsBits.ViewChannel] },
-        ],
-      }));
-    }
-
-    const newName = `丨𝐎n𝐋ine ${onlineMembers} / ${memberCount}`;
-    if (channel.name !== newName) {
-      await withRetries(() => channel.setName(newName));
-    }
-
-  } catch (error) {
-    if (error?.code === 'UND_ERR_CONNECT_TIMEOUT' || error?.name === 'ConnectTimeoutError') {
-      console.warn("[ONLINE] Timeout réseau — mise à jour reportée.");
-      return;
-    }
-    console.error("[ONLINE] Erreur lors de la mise à jour du salon vocal:", error);
-    if (channel) {
-      channel.setName("丨𝐎n𝐋ine").catch((err) =>
-        console.error("[ONLINE] Impossible de réinitialiser le nom du canal:", err)
-      );
-    }
-  } finally {
-    onlineUpdateLocks.delete(guild.id);
   }
 }
 
