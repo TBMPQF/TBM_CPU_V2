@@ -13,6 +13,22 @@ const serverRoleMenuSchema = new mongoose.Schema(
       required: true
     },
 
+    // Panneau public du salon des rôles : message posté, salon, et s'il reflète la configuration actuelle.
+    panneauMessageID: {
+      type: String,
+      default: null
+    },
+
+    panneauChannelID: {
+      type: String,
+      default: null
+    },
+
+    panneauAJour: {
+      type: Boolean,
+      default: false
+    },
+
     menus: {
       type: [
         {
@@ -39,9 +55,21 @@ const serverRoleMenuSchema = new mongoose.Schema(
                   required: true
                 },
 
+                // Nom affiché dans le panneau. Les anciens rôles peuvent encore contenir leur emoji ici.
                 displayName: {
                   type: String,
                   required: true
+                },
+
+                // Emoji affiché devant le nom : Unicode, ou emoji personnalisé du serveur.
+                emoji: {
+                  type: String,
+                  default: null
+                },
+
+                description: {
+                  type: String,
+                  default: null
                 }
               }
             ],

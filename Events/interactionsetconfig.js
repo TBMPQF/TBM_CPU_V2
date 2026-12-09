@@ -11,6 +11,7 @@ const { delaiInactiviteJours, decrireDelai, construireSelectDelai } = require(".
 const { construireConfigSaviezVous } = require("../utils/saviezVous");
 const { chargerBoutique } = require("../utils/boutique");
 const { vuePanneauBoutique } = require("../utils/boutiqueAdmin");
+const { vueSalonRoles } = require("../interactions/salonRoles");
 
 const ETAT_DB = { ACTIF: "𝐀𝐂𝐓𝐈𝐅", INACTIF: "𝐈𝐍𝐀𝐂𝐓𝐈𝐅" };
 
@@ -408,32 +409,8 @@ module.exports = {
         return interaction.update({ embeds: [embedWelcome], components: [rowWelcome, buildBaseSelectMenuRow("after")] });
       }
 
-      case "ROLECHANNEL": {
-        const hasChannel = Boolean(serverConfig.roleChannelName);
-
-        const embedRoleChannel = new EmbedBuilder()
-          .setTitle("`丨𝐂onfiguration du salon 𝐑ôles丨`")
-          .setDescription(
-          `🎭丨**𝐋e dressing officiel du serveur !**
-
-          - **𝐑ôles de jeux ?** 𝐄n libre-service 🎮
-          - **𝐔n clic = un rôle** (simple et efficace)
-          - **𝐌odifiable à volonté** sans prise de tête
-
-          📌丨**𝐒alon actuel** : \`${serverConfig.roleChannelName}\``
-          )
-          .setThumbnail("https://i.postimg.cc/tCkXYF0h/qqsssq.png")
-          .setColor("#b3c7ff");
-
-        const rowRoleChannel = new ActionRowBuilder().addComponents(
-          new ButtonBuilder().setCustomId("ROLECHANNEL_PUSH").setEmoji("✔️").setLabel("𝐄nvoyer").setStyle(ButtonStyle.Success).setDisabled(!hasChannel),
-          new ButtonBuilder().setCustomId("ROLECHANNEL_BUTTON").setEmoji("📝").setLabel("𝐌odifier 𝐒alons").setStyle(ButtonStyle.Primary),
-          new ButtonBuilder().setCustomId("ROLECHANNEL_LISTE").setEmoji("🕵").setLabel("𝐀fficher 𝐑ôles").setStyle(ButtonStyle.Primary),
-          new ButtonBuilder().setCustomId("ROLECHANNEL_DESAC").setEmoji("❌").setLabel("𝐑éinitialiser").setStyle(ButtonStyle.Danger),
-        );
-
-        return interaction.update({ embeds: [embedRoleChannel], components: [rowRoleChannel, buildBaseSelectMenuRow("after")] });
-      }
+      case "ROLECHANNEL":
+        return interaction.update(await vueSalonRoles(interaction.guild));
 
       default:
         return interaction.update({ components: [buildBaseSelectMenuRow("after")] });
