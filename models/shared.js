@@ -1,4 +1,5 @@
 const User = require("../models/experience");
+const { ajouterXp, ajouterTempsVocal } = require("../utils/experience");
 const voiceUsers = new Map();
 const levelUp = require('../models/levelUp');
 const unmuteRequests = new Map();
@@ -63,11 +64,7 @@ async function updateVoiceTimeForUser(userId /*, bot */) {
 }
 async function updateUserVoiceTime(userId, serverId, durationInSeconds) {
   try {
-    const user = await User.findOne({ userID: userId, serverID: serverId });
-    if (user) {
-      user.voiceTime = (Number(user.voiceTime) || 0) + durationInSeconds;
-      await user.save();
-    }
+    await ajouterTempsVocal(User, { userID: userId, serverID: serverId, secondes: durationInSeconds });
   } catch (error) {
     console.error('[VOICE STATE] Erreur lors de la mise à jour du temps vocal :', error);
   }
@@ -75,17 +72,13 @@ async function updateUserVoiceTime(userId, serverId, durationInSeconds) {
 async function addExperience(member, serverId, xpToAdd) {
   if (!member) return;
   try {
-    const user = await User.findOne({ userID: member.id, serverID: serverId });
+    const user = await ajouterXp(User, { userID: member.id, serverID: serverId, xp: xpToAdd });
     if (!user) {
       console.error(`[ADD XP VOCAL] Utilisateur non trouvé: ${member.id} / ${serverId}`);
       return;
     }
 
-    user.xp        = (Number(user.xp) || 0) + xpToAdd;
-    user.careerXP  = (Number(user.careerXP) || 0) + xpToAdd;
-    await user.save();
-
-    await levelUp({ guild: member.guild, member, author: member.user }, user, user.xp);
+    await levelUp({ guild: member.guild, member, author: member.user }, user, user.xp, { gainAtomique: true });
   } catch (error) {
     console.error('[ADD XP VOCAL] Erreur lors de l\'ajout de l\'expérience:', error);
   }

@@ -22,6 +22,7 @@ const { startComplianceTicker } = require("../utils/complianceTicker");
 const ApexStats = require("../models/apexStats");
 const { demarrerTaches } = require("../utils/taches");
 const { demarrerActivite } = require("../utils/activite");
+const { renommerSiChange } = require("../utils/renommage");
 const { demarrerFootball } = require("../utils/football");
 const { COMMIT } = require("../utils/version");
 
@@ -498,7 +499,7 @@ async function updateCategoryMinecraft(server, retryCount = 0) {
       const playerCount = data.players?.online ?? 0;
       const maxPlayers = data.players?.max ?? "?";
 
-      await category.setName(`丨MINECRAFT丨 ${playerCount} / ${maxPlayers}`);
+      await renommerSiChange(category, `丨MINECRAFT丨 ${playerCount} / ${maxPlayers}`);
 
       if (consecutiveFailures > 0) {
         console.log("[MINECRAFT] Serveur de nouveau accessible, état rétabli.");
@@ -509,7 +510,7 @@ async function updateCategoryMinecraft(server, retryCount = 0) {
       return;
     }
 
-    await category.setName(`丨MINECRAFT丨 OFFLINE`);
+    await renommerSiChange(category, `丨MINECRAFT丨 OFFLINE`);
     consecutiveFailures = 0;
     lastErrorType = null;
 
