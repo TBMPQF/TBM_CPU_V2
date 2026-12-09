@@ -35,6 +35,19 @@ module.exports = (bot, distube) => {
   const lastPlayedSong = new Map();
   const isAutoOn = (gid) => autoDjEnabled.get(gid) === true;
   const setAuto = (gid, v) => autoDjEnabled.set(gid, !!v);
+  // Le mode AutoDJ est gardé en base (champ autoDj du document du serveur) : il survit aux redémarrages.
+  // Les écritures d'un même serveur se suivent, pour que la dernière valeur écrite soit la bonne.
+  const ecrituresAutoDj = new Map();
+  function enregistrerAutoDj(gid, actif) {
+    const suivant = (ecrituresAutoDj.get(gid) ?? Promise.resolve())
+      .then(() => Music.updateOne({ serverId: gid }, { $set: { autoDj: actif } }, { upsert: true }));
+    ecrituresAutoDj.set(gid, suivant.catch(() => { }));
+    return suivant;
+  }
+  // Au démarrage, le mode activé avant le redémarrage est rétabli.
+  Music.find({ autoDj: true })
+    .then((documents) => documents.forEach((doc) => setAuto(doc.serverId, true)))
+    .catch((erreur) => console.error("[MUSIC] Lecture du mode AutoDJ impossible :", erreur));
 
   const DEFAULT_THUMB = "https://yt3.googleusercontent.com/ytc/APkrFKb-qzXQJhx650-CuoonHAnRXk2_wTgHxqcpXzxA_A=s900-c-k-c0x00ffffff-no-rj";
 
@@ -378,12 +391,13 @@ module.exports = (bot, distube) => {
     }
   }
 
-  function resetAutoDj(gid) {
+  async function resetAutoDj(gid) {
     try {
       setAuto(gid, false);
       autoDjHistory.delete(gid);
       lastPlayedSong.delete(gid);
     } catch (_) { }
+    await enregistrerAutoDj(gid, false).catch((erreur) => console.error("[MUSIC] Arrêt du mode AutoDJ non enregistré :", erreur));
   }
 
   distube
@@ -542,7 +556,7 @@ module.exports = (bot, distube) => {
     try {
       if (queue) {
         await queue.stop();
-        resetAutoDj(serverId);
+        await resetAutoDj(serverId);
         await updateMusicEmbedInitial(interaction.channel, serverId).catch(() => { });
         disconnectIfEmpty(queue);
       }
@@ -735,6 +749,7 @@ module.exports = (bot, distube) => {
 
     const newVal = !isAutoOn(serverId);
     setAuto(serverId, newVal);
+    await enregistrerAutoDj(serverId, newVal).catch((erreur) => console.error("[MUSIC] Mode AutoDJ non enregistré :", erreur));
     await updateMusicEmbed(interaction.channel, serverId);
   }
 
