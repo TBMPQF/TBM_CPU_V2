@@ -2,10 +2,11 @@ FROM node:24.12.0-alpine AS dependencies
 
 WORKDIR /data
 
-COPY package.json ./
+# package-lock.json : npm ci installe exactement les versions verrouillées, pas les plus récentes
+COPY package.json package-lock.json ./
 
 RUN apk add --no-cache build-base python3 && \
-    npm install --omit=dev --no-audit --no-fund
+    npm ci --omit=dev --no-audit --no-fund
 
 FROM node:24.12.0-alpine
 

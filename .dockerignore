@@ -9,6 +9,5 @@ docker/Dockerfile
 docker/*.env
 logs
 node_modules/**
-package-lock.json
 README.md
 tests
