@@ -15,6 +15,7 @@ const { estMessageBoost, repondreBoost } = require("../utils/boost");
 const { mentionsGlobalesDeclenchees } = require("../utils/detecteurs");
 const { muterSpamMentions } = require("../utils/moderation");
 const { configServeur } = require("../utils/configServeur");
+const { enregistrerMessage } = require("../utils/experience");
 
 // Historique des mentions @everyone / @here, par membre (détection du spam de mentions)
 const historiqueMentions = new Map();
@@ -93,18 +94,11 @@ module.exports = {
       await muterSpamMentions(message);
     }
 
-    // Expérience pour chaque message
+    // Expérience pour chaque message : écriture atomique (voir utils/experience.js)
     const now = new Date();
 
-    const userData = {
-      userID: message.author.id,
-      username: message.author.username,
-      serverID: message.guild.id,
-      serverName: message.guild.name,
-      lastMessageDate: now,
-    };
-
-    const member = message.guild.members.cache.get(message.author.id);
+    // Le membre peut être absent du cache (après un redémarrage) : il n'a alors pas de bonus de rôle.
+    const member = message.guild.members.cache.get(message.author.id) ?? message.member ?? null;
     const rolesToCheck = {
       "✨丨𝐄lite 𝐒ecrète": 1.05,
       "🧪丨Twitch Sub T1": 1.1,
@@ -115,7 +109,7 @@ module.exports = {
     let rolePercentage = 1;
     let weekendPercentage = 1;
 
-    for (const role of Array.from(member.roles.cache.values())) {
+    for (const role of Array.from(member?.roles?.cache?.values() ?? [])) {
       if (rolesToCheck[role.name]) {
         rolePercentage *= rolesToCheck[role.name];
       }
@@ -127,51 +121,20 @@ module.exports = {
       weekendPercentage = 1.1;
     }
 
-    let user = await User.findOne({
+    // Une seule opération : compteur, date du dernier message et XP (si le délai de 10 s est écoulé).
+    const resultat = await enregistrerMessage(User, {
       userID: message.author.id,
+      username: message.author.username,
       serverID: message.guild.id,
+      serverName: message.guild.name,
+      maintenant: now,
+      multiplicateur: rolePercentage * weekendPercentage,
     });
 
-    if (!user) {
-      user = new User(userData);
-      
-      let initialXP = Math.floor(Math.random() * 50) + 1;
-      initialXP *= rolePercentage;
-      initialXP *= weekendPercentage;
-      initialXP = Math.round(initialXP);
-      user.xp = initialXP;
-      user.careerXP = initialXP;
-      
-      await levelUp(message, user, user.xp);
-    } else {
-      if (message.guild.name !== user.serverName) {
-        user.serverName = message.guild.name;
-      }
+    // Le niveau se met à jour à partir de l'XP déjà écrite : l'XP n'est pas réécrite ici.
+    if (resultat.utilisateur) {
+      await levelUp(message, resultat.utilisateur, resultat.utilisateur.xp, { gainAtomique: true });
     }
-
-    const lastMessageDate = user.lastMessageDate || now;
-    const timeDifference = (now.getTime() - lastMessageDate.getTime()) / 1000;
-
-    user.messageCount = (user.messageCount || 0) + 1;
-
-    if (timeDifference >= 10) {
-      let randomXP = Math.floor(Math.random() * 50) + 1;
-      randomXP *= rolePercentage;
-      randomXP *= weekendPercentage;
-      // Boost acheté dans la boutique : l'XP est multipliée tant qu'il est actif.
-      if (user.boostXpJusqua && new Date(user.boostXpJusqua) > now) randomXP *= user.boostXpMultiplicateur || 2;
-
-      randomXP = Math.round(randomXP);
-      user.xp = (user.xp || 0) + randomXP;
-      user.careerXP = (user.careerXP || 0) + randomXP;
-
-      await levelUp(message, user, user.xp);
-    }
-
-    // Une seule sauvegarde par message (avant, les messages dans le délai de 10 s en faisaient deux).
-    user.lastMessageDate = now;
-
-    await user.save();
 
     // Gestion des suggestions (configuration lue depuis le cache, voir utils/configServeur.js)
     const serverConfig = await configServeur(message.guild.id);

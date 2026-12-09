@@ -11,6 +11,7 @@ const { Client, IntentsBitField, Collection } = require("discord.js");
 const { creerDisTube } = require("./utils/distube");
 const mongoose = require("mongoose");
 const express = require("express");
+const { reponseSante } = require("./utils/sante");
 
 const bot = new Client({
   intents: new IntentsBitField(3276799),
@@ -59,15 +60,10 @@ require("./utils/apexResetAuto");
 const app = express();
 const PORT = 3000;
 
-let isBotReady = false;
-
 app.get("/health", (req, res) => {
   try {
-    if (isBotReady) {
-      res.status(200).send("Le bot est fonctionnel");
-    } else {
-      res.status(503).send("Le bot n'est pas prêt");
-    }
+    const { code, texte } = reponseSante(bot);
+    res.status(code).send(texte);
   } catch (err) {
     console.error(C.red("[HEALTHCHECK] Erreur:"), err);
     res.status(500).send("Internal server error");
@@ -76,12 +72,4 @@ app.get("/health", (req, res) => {
 
 app.listen(PORT, () => {
   logBox(`Healthcheck disponible sur le port ${C.purple(PORT)}`);
-});
-
-bot.once("clientReady", () => {
-  isBotReady = true;
-});
-
-bot.on("disconnect", () => {
-  isBotReady = false;
 });

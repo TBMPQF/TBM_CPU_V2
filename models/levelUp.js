@@ -97,7 +97,10 @@ async function applyPrestigeRole(member, rewards, chosen) {
   }
 }
 
-async function levelUp(obj, userDoc, newXP) {
+// options.gainAtomique : l'XP a déjà été ajoutée par un $inc (utils/experience.js). Dans ce cas levelUp
+// ne réécrit jamais l'XP, elle met seulement le niveau à jour. Sans option : comportement d'origine.
+async function levelUp(obj, userDoc, newXP, options = {}) {
+  const gainAtomique = options.gainAtomique === true;
   const guild = obj.guild;
   const member = obj.member;
   const authorUser = obj.author ?? obj.user ?? member?.user;
@@ -116,12 +119,15 @@ async function levelUp(obj, userDoc, newXP) {
   const p = fresh.prestige || 0;
   const oldLevel = Math.max(p > 0 ? 1 : 0, fresh.level || 0);
   const prevXp = fresh.xp ?? 0;
-  const deltaXP = (newXP ?? 0) - prevXp;
-  const targetRaw = levelFromXP(newXP, p);
+  // En mode atomique, la base est la plus grande des deux valeurs : un gain concurrent déjà écrit
+  // ne doit jamais faire paraître un recul de l'XP (donc une descente de niveau à tort).
+  const xpCible = gainAtomique ? Math.max(newXP ?? 0, prevXp) : newXP;
+  const deltaXP = (xpCible ?? 0) - prevXp;
+  const targetRaw = levelFromXP(xpCible, p);
   const target = Math.min(targetRaw, LMAX + 1);
 
   const prestigeThreshold = xpAtLevel(LMAX + 1, p);
-  if (newXP >= prestigeThreshold) {
+  if (xpCible >= prestigeThreshold) {
     const res = await User.updateOne(
       {
         userID: fresh.userID,
@@ -167,14 +173,14 @@ async function levelUp(obj, userDoc, newXP) {
   if (target > oldLevel && target <= LMAX) {
       await User.updateOne(
         { userID: fresh.userID, serverID: guild.id, level: { $lt: target } },
-        { $set: { level: target, xp: newXP } }
+        { $set: gainAtomique ? { level: target } : { level: target, xp: newXP } }
       );
 
       const after = await User.findOne({ userID: fresh.userID, serverID: guild.id });
       const effectiveLevel = Math.max(p > 0 ? 1 : 0, after?.level ?? oldLevel);
 
       userDoc.level = effectiveLevel;
-      userDoc.xp    = newXP;
+      userDoc.xp    = xpCible;
 
       if (levelUpChannel && effectiveLevel > oldLevel) {
         levelUpChannel.send(`**${authorUser}丨** 𝐓u viens de passer au niveau **\`${effectiveLevel}\`** ! - :worm:`);
@@ -219,11 +225,15 @@ async function levelUp(obj, userDoc, newXP) {
     return;
   }
 
-  await User.updateOne(
-    { userID: fresh.userID, serverID: guild.id, prestige: p, level: oldLevel },
-    { $set: { xp: newXP } }
-  );
-  userDoc.xp = newXP;
+  // Écriture de l'XP d'origine. En mode atomique elle est déjà faite par $inc : une réécriture absolue
+  // perdrait les gains concurrents, on ne la refait donc pas.
+  if (!gainAtomique) {
+    await User.updateOne(
+      { userID: fresh.userID, serverID: guild.id, prestige: p, level: oldLevel },
+      { $set: { xp: newXP } }
+    );
+  }
+  userDoc.xp = xpCible;
 }
 
 module.exports = levelUp;
