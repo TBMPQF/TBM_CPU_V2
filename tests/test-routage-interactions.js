@@ -44,6 +44,7 @@ const bingo = require(path.join(RACINE, "interactions", "bingo.js"));
 const recherche = require(path.join(RACINE, "interactions", "recherche.js"));
 const tickets = require(path.join(RACINE, "interactions", "tickets.js"));
 const twitch = require(path.join(RACINE, "interactions", "twitch.js"));
+const daily = require(path.join(RACINE, "interactions", "daily.js"));
 const erreurs = require(path.join(RACINE, "utils", "erreursInteraction.js"));
 
 espionner(suggestions, "reinitialiserSalonSuggestions");
@@ -72,6 +73,14 @@ espionner(twitch, "demanderRetraitStreamer");
 espionner(twitch, "demanderRoleTwitch");
 espionner(twitch, "reinitialiserTwitch");
 espionner(twitch, "choisirDelaiInactivite");
+espionner(daily, "reclamerDailyXP");
+espionner(daily, "ouvrirRecuperationDaily");
+espionner(daily, "payerRecuperationCarriere");
+espionner(daily, "payerRecuperationFalconix");
+espionner(daily, "annulerRecuperationDaily");
+espionner(daily, "demanderSalonDaily");
+espionner(daily, "publierPanneauDaily");
+espionner(daily, "reinitialiserDaily");
 erreurs.signalerErreur = async (interaction, erreur) => { signalements.push(erreur); };
 
 // Les espions doivent être en place avant le chargement : interactionCreate.js lit ces fonctions à ce moment-là.
@@ -133,6 +142,14 @@ const routes = [
   ["TWITCH_ROLE", "demanderRoleTwitch"],
   ["TWITCH_DESAC", "reinitialiserTwitch"],
   ["TWITCH_DELAI", "choisirDelaiInactivite", { selection: true }],
+  ["DAILYXP", "reclamerDailyXP", { bot: true }],
+  ["RECUPDAILY_BUTTON", "ouvrirRecuperationDaily"],
+  ["CONFIRM_RECUPDAILY_CAREER", "payerRecuperationCarriere"],
+  ["CONFIRM_RECUPDAILY_FALCONIX", "payerRecuperationFalconix"],
+  ["CANCEL_RECUPDAILY_BUTTON", "annulerRecuperationDaily"],
+  ["DAILY_BUTTON", "demanderSalonDaily"],
+  ["DAILY_PUSH", "publierPanneauDaily", { bot: true }],
+  ["DAILY_DESAC", "reinitialiserDaily"],
 ];
 for (const [customId, attendu, options = {}] of routes) {
   test(`${customId} → ${attendu}`, async () => {
