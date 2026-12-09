@@ -11,9 +11,7 @@ const Music = require("../models/music")
 const SearchMateMessage = require('../models/searchMate');
 const userChannels = require('../models/userChannels');
 const VocalChannel = require('../models/vocalGames');
-const InVocal = require("../models/inVocal")
-const { voiceUsers, initializeXpDistributionInterval } = require('../models/shared');
-const moment = require('moment-timezone');
+const { restaurerSuiviVocal, initializeXpDistributionInterval } = require('../models/shared');
 const { verifierEtLancerJeuxBingo } = require('../bingoFunctions');
 const fs = require('fs');
 const { startTwitchCheck } = require('../twitch');
@@ -77,40 +75,19 @@ module.exports = {
     verifierEtLancerJeuxBingo(bot);
     const serverId = '716810235985133568';
     
-    //Si un membre est dans un vocal, l'enregistrer pour qu'il gagne a nouveau l'xp et calcul du temps en vocal
-    function isEligibleChannel(guild, channel) {
-      if (!channel) return false;
-      if (guild?.afkChannelId && guild.afkChannelId === channel.id) return false;
-      return channel.type === ChannelType.GuildVoice || channel.type === ChannelType.GuildStageVoice;
+    //Reprise du suivi vocal (temps et XP) des membres déjà en vocal, là où le bot s'était arrêté : voir models/shared.js
+    for (const [, guild] of bot.guilds.cache) {
+      await guild.members.fetch().catch(() => {});
+      await guild.channels.fetch().catch(() => {});
     }
-    async function rehydrateVoicePresence(bot) {
-      for (const [, guild] of bot.guilds.cache) {
-        await guild.members.fetch().catch(() => {});
-        await guild.channels.fetch().catch(() => {});
-
-        for (const [, channel] of guild.channels.cache) {
-          if (!isEligibleChannel(guild, channel)) continue;
-
-          for (const [, member] of channel.members) {
-            if (member.user.bot) continue;
-
-            await InVocal.updateOne(
-              { discordId: member.id, serverId: guild.id },
-              {
-                $set:   { username: member.user.tag, vocalName: channel.name },
-                $setOnInsert: { joinTimestamp: moment().tz("Europe/Paris").toDate() },
-              },
-              { upsert: true }
-            ).catch(() => {});
-
-            voiceUsers.set(member.id, { joinTimestamp: Date.now(), serverId: guild.id });
-            await sleep(25);
-          }
-        }
-      }
+    // Une erreur ici ne doit pas bloquer le reste du démarrage (playlist, commandes, tâches).
+    let ancrageVocal = null;
+    try {
+      ancrageVocal = await restaurerSuiviVocal(bot);
+    } catch (erreur) {
+      console.error("[VOCAL XP] Reprise du suivi vocal impossible :", erreur);
     }
-    await rehydrateVoicePresence(bot);
-    initializeXpDistributionInterval(bot);
+    initializeXpDistributionInterval(bot, ancrageVocal);
 
     //Gestion qui supprime le vocal de jeu crée lorsqu'il tombe à 0 utilisateurs
     const ApexVoiceCategoryID = '716810236417278034';

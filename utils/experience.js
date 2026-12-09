@@ -30,9 +30,13 @@ function ajouterXp(modele, { userID, serverID, xp }) {
 
 /**
  * Ajoute des secondes de vocal. Ne crée pas le membre s'il n'existe pas.
+ * jusquA (optionnel) : instant jusqu'auquel le temps est compté. Il est écrit dans la même opération que le temps,
+ * pour que le bot sache, après un redémarrage, où reprendre sans compter deux fois ni perdre de temps.
  */
-function ajouterTempsVocal(modele, { userID, serverID, secondes }) {
-  return modele.updateOne({ userID, serverID }, { $inc: { voiceTime: secondes } });
+function ajouterTempsVocal(modele, { userID, serverID, secondes, jusquA }) {
+  const maj = { $inc: { voiceTime: secondes } };
+  if (jusquA) maj.$set = { vocalCreditedAt: jusquA };
+  return modele.updateOne({ userID, serverID }, maj);
 }
 
 /**
