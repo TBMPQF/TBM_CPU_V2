@@ -12,7 +12,6 @@ async function silent(promise) {
 }
 function now() { return new Date(); }
 
-const InVocal            = safeRequire("../models/inVocal");
 const SearchMateMessage  = safeRequire("../models/SearchMateMessage");
 const Suggestion         = safeRequire("../models/suggestion");
 const Ticket             = safeRequire("../models/ticket");
@@ -21,10 +20,6 @@ const Warning            = safeRequire("../models/warns");
 const ApexStats          = safeRequire("../models/ApexStats");
 const TwitchStreamers    = safeRequire("../models/TwitchStreamers");
 
-async function cleanupInVocal(member) {
-  if (!InVocal) return;
-  await silent(InVocal.deleteOne({ discordId: member.id, serverId: member.guild.id }));
-}
 async function cleanupSearchMate(member, bot) {
   if (!SearchMateMessage) return;
   const docs = await silent(SearchMateMessage.find({ userId: member.id, guildId: member.guild.id })) || [];
@@ -115,7 +110,6 @@ module.exports = {
     } catch {}
 
     await Promise.allSettled([
-      cleanupInVocal(member),
       cleanupSearchMate(member, bot),
       cleanupSuggestions(member),
       cleanupTickets(member, bot),

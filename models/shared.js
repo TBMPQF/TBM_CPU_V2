@@ -10,9 +10,7 @@
 // reprend le suivi depuis cet instant, au plus RATTRAPAGE_MAX_MS en arrière : un redémarrage ne fait plus perdre de temps.
 
 const { ChannelType } = require("discord.js");
-const moment = require("moment-timezone");
 const User = require("../models/experience");
-const InVocal = require("../models/inVocal");
 const levelUp = require("../models/levelUp");
 const { ajouterXp, ajouterTempsVocal } = require("../utils/experience");
 
@@ -56,17 +54,6 @@ function countActiveHumans(channel) {
   return channel.members.filter((m) => !m.user.bot && m.voice && !isHumanAfk(m.voice)).size;
 }
 
-async function upsertInVocal(member, channel) {
-  await InVocal.updateOne(
-    { discordId: member.id, serverId: member.guild.id },
-    {
-      $set: { username: member.user.tag, vocalName: channel?.name || "Unknown" },
-      $setOnInsert: { joinTimestamp: moment().tz("Europe/Paris").toDate() },
-    },
-    { upsert: true }
-  );
-}
-
 // Compte le temps écoulé depuis le dernier crédit et repart de maintenant. Synchrone : deux crédits
 // d'un même membre ne peuvent pas se chevaucher.
 function prendreTemps(userId) {
@@ -82,10 +69,7 @@ function prendreTemps(userId) {
 async function ouvrirSuivi(member, channel) {
   const maintenant = Date.now();
   voiceUsers.set(member.id, { joinTimestamp: maintenant, serverId: member.guild.id, channelId: channel.id });
-  await Promise.all([
-    upsertInVocal(member, channel).catch(() => {}),
-    User.updateOne({ userID: member.id, serverID: member.guild.id }, { $set: { vocalCreditedAt: new Date(maintenant) } }).catch(() => {}),
-  ]);
+  await User.updateOne({ userID: member.id, serverID: member.guild.id }, { $set: { vocalCreditedAt: new Date(maintenant) } }).catch(() => {});
 }
 
 // Ferme le suivi : le temps écoulé est compté jusqu'à maintenant, puis le membre est retiré.
@@ -94,7 +78,6 @@ async function fermerSuivi(userId) {
   voiceUsers.delete(userId);
   if (!temps) return;
   await updateUserVoiceTime(userId, temps.serverId, temps.secondes, new Date(temps.now));
-  await InVocal.deleteOne({ discordId: userId, serverId: temps.serverId }).catch(() => {});
 }
 
 // Applique la règle au salon : les membres actifs sont suivis si le salon compte assez d'humains actifs,
@@ -125,13 +108,6 @@ function traiterVocal(guild, member, oldChan, newChan) {
     if (oldChan) salons.set(oldChan.id, oldChan);
     if (newChan) salons.set(newChan.id, newChan);
     for (const salon of salons.values()) await reconcilierSalon(guild, salon);
-
-    // Renommage du salon : la fiche "vocal" des membres suivis garde le bon nom.
-    if (oldChan && newChan && oldChan.id === newChan.id && oldChan.name !== newChan.name) {
-      for (const [, m] of newChan.members) {
-        if (voiceUsers.has(m.id)) await upsertInVocal(m, newChan).catch(() => {});
-      }
-    }
   });
 }
 
@@ -143,7 +119,6 @@ function restaurerSuiviVocal(bot) {
     const maintenant = Date.now();
     let ancrage = null;
     for (const [, guild] of bot.guilds.cache) {
-      const presents = [];
       for (const [, channel] of guild.channels.cache) {
         if (!isEligibleChannel(guild, channel) || countActiveHumans(channel) < MIN_ACTIVE_HUMANS) continue;
         for (const [, member] of channel.members) {
@@ -153,12 +128,8 @@ function restaurerSuiviVocal(bot) {
           const depuis = dernier === null ? maintenant : Math.max(dernier, maintenant - RATTRAPAGE_MAX_MS);
           voiceUsers.set(member.id, { joinTimestamp: depuis, serverId: guild.id, channelId: channel.id });
           if (dernier !== null && (ancrage === null || dernier < ancrage)) ancrage = dernier;
-          presents.push(member.id);
-          await upsertInVocal(member, channel).catch(() => {});
         }
       }
-      // Fiches "vocal" de membres partis pendant l'arrêt : on les retire.
-      await InVocal.deleteMany({ serverId: guild.id, discordId: { $nin: presents } }).catch(() => {});
     }
     return ancrage;
   });
