@@ -9,6 +9,10 @@ on:
       - 'README.md'
     branches:
       - main
+  # Reconstruction chaque lundi à 04h UTC. yt-dlp est téléchargé à l'installation des dépendances :
+  # une image reconstruite régulièrement suit donc les changements de YouTube, même sans push.
+  schedule:
+    - cron: '0 4 * * 1'
   workflow_dispatch:
     inputs:
       version:
@@ -16,8 +20,18 @@ on:
         required: false
         type: string
 
+# Une seule construction à la fois : deux déploiements ne peuvent pas se doubler.
+concurrency:
+  group: construction-image-docker
+  cancel-in-progress: false
+
 jobs:
+  # Les tests passent avant toute construction : une image qui casse les tests n'est ni publiée ni déployée.
+  tests:
+    uses: ./.github/workflows/tests.yml
+
   construction-image-docker:
+    needs: tests
     runs-on: ubuntu-latest
 
     permissions:

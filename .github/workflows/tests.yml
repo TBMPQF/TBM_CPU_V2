@@ -1,8 +1,13 @@
 name: Tests
 
 on:
+  # Les branches de travail sont testées à chaque push. Pour main, les tests tournent
+  # dans build-docker.yaml (via workflow_call), avant la construction de l'image.
   push:
+    branches-ignore:
+      - main
   workflow_dispatch:
+  workflow_call:
 
 jobs:
   tests:
@@ -17,6 +22,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 24
+          cache: npm
 
       - name: Installation de ffmpeg (utilisé par la sonde des flux)
         run: |
@@ -27,7 +33,7 @@ jobs:
           ffmpeg -version | head -n 1
 
       - name: Installation des dépendances
-        run: npm install --ignore-scripts --no-audit --no-fund
+        run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Syntaxe de tous les fichiers JavaScript
         run: find . -name '*.js' -not -path './node_modules/*' -print0 | xargs -0 -n1 node --check
