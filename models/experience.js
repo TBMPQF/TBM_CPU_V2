@@ -25,6 +25,8 @@ const userSchema = new mongoose.Schema({
   malusDaily : {type: Number, default: 0},
   malusDuration : {type: Number, default: 0},
   voiceTime: { type: Number, default: 0 },
+  // Instant jusqu'auquel le temps vocal est compté, écrit avec chaque crédit : sert à reprendre après un redémarrage.
+  vocalCreditedAt: { type: Date, default: null },
   prestige: { type: Number, default: 0 },
   falconix: { type: Number, default: 0},
   recidive: { type: Number, default: 0},
