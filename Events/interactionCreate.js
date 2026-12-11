@@ -40,6 +40,7 @@ const { choisirSanction, appliquerSanction, PREFIXE_TYPE_SANCTION, PREFIXE_RAISO
 const { creerConcours, participerConcours, relancerTirage } = require("../interactions/concours");
 const { creerSondage, voterSondage, PREFIXE_VOTE } = require("../interactions/sondage");
 const { enregistrerAnniversaire, supprimerAnniversaire } = require("../interactions/anniversaire");
+const { creerSession, repondreSession, annulerSession, PREFIXE_REPONSE, ID_ANNULER } = require("../interactions/session");
 const { gererActionSuggestion, reinitialiserSalonSuggestions } = require("../interactions/suggestions");
 const { choisirSalonBingo, activerBingo, desactiverBingo, reinitialiserBingo, enregistrerSalonBingo } = require("../interactions/bingo");
 const { CANCEL_PREFIX, handleCancelSearch, rechercherApex, rechercherCod, ouvrirVocalApex, ouvrirVocalCod } = require("../interactions/recherche");
@@ -177,6 +178,11 @@ async function traiterInteraction(interaction, bot) {
     // Anniversaires : date saisie en fenêtre, suppression par bouton
     if (interaction.isModalSubmit() && interaction.customId === "ANNIVERSAIRE_MODAL") return enregistrerAnniversaire(interaction);
     if (interaction.isButton() && interaction.customId === "ANNIVERSAIRE_SUPPRIMER") return supprimerAnniversaire(interaction);
+
+    // Sessions planifiées : formulaire en modale, réponses par bouton et annulation
+    if (interaction.isModalSubmit() && interaction.customId === "SESSION_CREER_MODAL") return creerSession(interaction);
+    if (interaction.isButton() && interaction.customId.startsWith(PREFIXE_REPONSE)) return repondreSession(interaction);
+    if (interaction.isButton() && interaction.customId === ID_ANNULER) return annulerSession(interaction);
 
     // Gérer les rôles des utilisateurs
     async function handleRole(interaction, member, roleID, roleName) {
