@@ -4,27 +4,11 @@ const { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } = require("
 const Concours = require("../models/concours");
 const { enGras } = require("./typographie");
 
-const MINUTE_MS = 60 * 1000;
-const DUREE_MIN_MS = MINUTE_MS;
-const DUREE_MAX_MS = 30 * 24 * 60 * MINUTE_MS;
+const { lireDuree } = require("./duree");
+
 const GAGNANTS_MAX = 10;
 const COULEUR = "#b3c7ff";
 const LIMITE_CONCOURS_ECHUS = 20;
-
-const DUREE_VALIDE = /^\s*(?:\d+\s*(?:jours?|j|d|heures?|h|minutes?|min|mn|m)\s*)+$/i;
-const MORCEAU_DUREE = /(\d+)\s*(jours?|j|d|heures?|h|minutes?|min|mn|m)/gi;
-
-// Durée lue dans la fenêtre : « 30min », « 2h », « 1j 12h »… Renvoie des millisecondes, ou null si elle est invalide ou hors bornes.
-function lireDuree(texte) {
-  const brut = String(texte ?? "");
-  if (!DUREE_VALIDE.test(brut)) return null;
-  let total = 0;
-  for (const [, nombre, unite] of brut.matchAll(MORCEAU_DUREE)) {
-    const facteur = /^[jd]/i.test(unite) ? 24 * 60 * MINUTE_MS : /^h/i.test(unite) ? 60 * MINUTE_MS : MINUTE_MS;
-    total += Number(nombre) * facteur;
-  }
-  return total >= DUREE_MIN_MS && total <= DUREE_MAX_MS ? total : null;
-}
 
 // Nombre de gagnants : un entier de 1 à 10, sinon null.
 function lireNombreGagnants(texte) {
