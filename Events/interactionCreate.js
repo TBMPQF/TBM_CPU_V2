@@ -37,11 +37,11 @@ const {
 const { gererApexStats } = require("../interactions/apexStats");
 const { gererSalonRoles } = require("../interactions/salonRoles");
 const { gererActionSuggestion, reinitialiserSalonSuggestions } = require("../interactions/suggestions");
-const { choisirSalonBingo, activerBingo, desactiverBingo, reinitialiserBingo } = require("../interactions/bingo");
+const { choisirSalonBingo, activerBingo, desactiverBingo, reinitialiserBingo, enregistrerSalonBingo } = require("../interactions/bingo");
 const { CANCEL_PREFIX, handleCancelSearch, rechercherApex, rechercherCod, ouvrirVocalApex, ouvrirVocalCod } = require("../interactions/recherche");
-const { ouvrirTicketDepuisMenu, ouvrirTicketAncienPanneau, demanderSuppressionTicket, supprimerSalonTicket, basculerVerrouTicket, demanderSalonTickets, publierPanneauTicket, demanderRoleTickets, reinitialiserTickets } = require("../interactions/tickets");
-const { demanderSalonTwitch, afficherListeStreamers, demanderAjoutStreamer, demanderRetraitStreamer, demanderRoleTwitch, reinitialiserTwitch, choisirDelaiInactivite } = require("../interactions/twitch");
-const { reclamerDailyXP, ouvrirRecuperationDaily, payerRecuperationCarriere, payerRecuperationFalconix, annulerRecuperationDaily, demanderSalonDaily, publierPanneauDaily, reinitialiserDaily } = require("../interactions/daily");
+const { ouvrirTicketDepuisMenu, ouvrirTicketAncienPanneau, demanderSuppressionTicket, supprimerSalonTicket, basculerVerrouTicket, demanderSalonTickets, publierPanneauTicket, demanderRoleTickets, reinitialiserTickets, enregistrerSalonTickets, enregistrerRoleTickets } = require("../interactions/tickets");
+const { demanderSalonTwitch, afficherListeStreamers, demanderAjoutStreamer, demanderRetraitStreamer, demanderRoleTwitch, reinitialiserTwitch, choisirDelaiInactivite, enregistrerSalonTwitch, recevoirPseudoStreamer, enregistrerStreamer, retirerStreamer, enregistrerRoleTwitch } = require("../interactions/twitch");
+const { reclamerDailyXP, ouvrirRecuperationDaily, payerRecuperationCarriere, payerRecuperationFalconix, annulerRecuperationDaily, demanderSalonDaily, publierPanneauDaily, reinitialiserDaily, enregistrerSalonDaily } = require("../interactions/daily");
 
 mongoose.connect(config.mongourl, {
   useNewUrlParser: true,
@@ -99,6 +99,17 @@ async function traiterInteraction(interaction, bot) {
 
     // Menu déroulant « Ouvrir un ticket » : la catégorie choisie est notée dans le ticket
     if (interaction.isStringSelectMenu() && interaction.customId === "TICKET_SELECT") return ouvrirTicketDepuisMenu(interaction);
+
+    // Saisies par menus et formulaires (réglages /setconfig) : salon, rôle, membre ou choix dans une liste.
+    if (interaction.isChannelSelectMenu() && interaction.customId === "DAILY_SALON_SELECT") return enregistrerSalonDaily(interaction);
+    if (interaction.isChannelSelectMenu() && interaction.customId === "TICKET_SALON_SELECT") return enregistrerSalonTickets(interaction);
+    if (interaction.isRoleSelectMenu() && interaction.customId === "TICKET_ROLE_SELECT") return enregistrerRoleTickets(interaction);
+    if (interaction.isChannelSelectMenu() && interaction.customId === "TWITCH_SALON_SELECT") return enregistrerSalonTwitch(interaction);
+    if (interaction.isRoleSelectMenu() && interaction.customId === "TWITCH_ROLE_SELECT") return enregistrerRoleTwitch(interaction);
+    if (interaction.isModalSubmit() && interaction.customId === "TWITCH_AJOUT_MODAL") return recevoirPseudoStreamer(interaction);
+    if (interaction.isUserSelectMenu() && interaction.customId.startsWith("TWITCH_MEMBRE_SELECT_")) return enregistrerStreamer(interaction);
+    if (interaction.isStringSelectMenu() && interaction.customId === "TWITCH_RETRAIT_SELECT") return retirerStreamer(interaction);
+    if (interaction.isChannelSelectMenu() && interaction.customId.startsWith("BINGO_SALON_SELECT_")) return enregistrerSalonBingo(interaction);
 
     // SelectMenu pour le channel rôle, sélecteur de jeux.
     if (interaction.isStringSelectMenu()) {

@@ -4,6 +4,10 @@ const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags
 const Bingo = require("../models/bingo");
 const ServerConfig = require("../models/serverConfig");
 const { ETAT_DB, intervalleAleatoire } = require("../bingoFunctions");
+const { menuSalon } = require("../utils/saisies");
+
+// Le menu du salon garde l'identifiant du panneau : il est retrouvé pour afficher le nouveau salon.
+const PREFIXE_SALON_BINGO = "BINGO_SALON_SELECT_";
 
 // Fonction pour le bingo
 const VISUAL_STATUS = {
@@ -98,54 +102,41 @@ function applyNextBingoFooterNoTs(embed, bingoDoc) {
 }
 
 
+// Étape 1 : le salon se choisit dans un menu. L'identifiant du panneau est gardé dans le menu, pour le mettre à jour ensuite.
 async function choisirSalonBingo(interaction) {
-  await interaction.deferUpdate();
-
-  let secondsRemaining = 60;
-  const originalContent = "🙏🏻丨𝐑éponds avec **l’ID** du salon pour le 𝐁ingo (clic droit → Copier l'identifiant).";
-  const promptMsg = await interaction.channel.send(`${originalContent} ***${secondsRemaining}s***`);
-
-  const timer = setInterval(() => {
-    secondsRemaining--;
-    if (secondsRemaining > 0) promptMsg.edit(`${originalContent} ***${secondsRemaining}s***`).catch(() => {});
-    else clearInterval(timer);
-  }, 1000);
-
-  const collector = interaction.channel.createMessageCollector({
-    filter: (m) => m.author.id === interaction.user.id,
-    time: 60000,
-    max: 1,
+  return interaction.reply({
+    content: "🙏🏻丨𝐂hoisis le salon du 𝐁ingo dans le menu ci-dessous.",
+    components: [menuSalon(PREFIXE_SALON_BINGO + interaction.message.id, "Salon du Bingo")],
+    flags: MessageFlags.Ephemeral,
   });
+}
 
-  collector.on('collect', async (m) => {
-    clearInterval(timer);
-    const channelId = m.content.trim();
-    let channel = interaction.guild.channels.cache.get(channelId)
-      || await interaction.guild.channels.fetch(channelId).catch(() => null)
-      || await interaction.client.channels.fetch(channelId).catch(() => null);
+// Étape 2 : le salon est enregistré, puis le panneau affiche le nouveau salon.
+async function enregistrerSalonBingo(interaction) {
+  const idSalon = interaction.values[0];
+  const salon = interaction.guild.channels.cache.get(idSalon) || await interaction.guild.channels.fetch(idSalon).catch(() => null);
+  if (!salon) {
+    return interaction.update({ content: "😵丨𝐒alon invalide.", components: [] });
+  }
 
-    if (!channel) {
-      await interaction.followUp({ content: "😵丨𝐒alon invalide.", flags: MessageFlags.Ephemeral });
-      return;
-    }
+  await ServerConfig.updateOne(
+    { serverID: interaction.guild.id },
+    { $set: { bingoChannelID: salon.id, bingoChannelName: salon.name } },
+    { upsert: true }
+  );
+  await Bingo.updateOne(
+    { serverID: interaction.guild.id },
+    {
+      $set: { serverName: interaction.guild.name, bingoChannelName: salon.name },
+      $setOnInsert: { lastBingoTime: null, nextBingoTime: null, etat: ETAT_DB.INACTIF }
+    },
+    { upsert: true }
+  );
 
-    await ServerConfig.updateOne(
-      { serverID: interaction.guild.id },
-      { $set: { bingoChannelID: channel.id, bingoChannelName: channel.name } },
-      { upsert: true }
-    );
-    await Bingo.updateOne(
-      { serverID: interaction.guild.id },
-      {
-        $set: { serverName: interaction.guild.name, bingoChannelName: channel.name },
-        $setOnInsert: { lastBingoTime: null, nextBingoTime: null, etat: ETAT_DB.INACTIF }
-      },
-      { upsert: true }
-    );
-
-    const baseEmbed = interaction.message.embeds?.[0];
-    const prev = baseEmbed?.data || {};
-    const newDesc = replaceLine(prev.description || "", "𝐒alon actuel", `\`${channel.name}\``);
+  const panneau = await interaction.channel?.messages.fetch(interaction.customId.slice(PREFIXE_SALON_BINGO.length)).catch(() => null);
+  if (panneau) {
+    const prev = panneau.embeds?.[0]?.data || {};
+    const newDesc = replaceLine(prev.description || "", "𝐒alon actuel", `\`${salon.name}\``);
     const newEmbed = new EmbedBuilder(prev).setDescription(newDesc);
 
     const bingoDoc = await Bingo.findOne({ serverID: interaction.guild.id }).lean();
@@ -167,18 +158,9 @@ async function choisirSalonBingo(interaction) {
         .setStyle(ButtonStyle.Secondary)
     );
 
-    await interaction.message.edit({ embeds: [newEmbed], components: [row] }).catch(() => {});
-    await interaction.followUp({ content: `🤘丨𝐒alon mis à jour : **${channel.name}**.`, flags: MessageFlags.Ephemeral });
-
-    m.delete().catch(() => {});
-    promptMsg.delete().catch(() => {});
-  });
-
-  collector.on('end', async (_c, reason) => {
-    if (reason === 'time') await interaction.followUp({ content: '⏳ | Temps écoulé pour la réponse.', flags: MessageFlags.Ephemeral });
-    clearInterval(timer);
-    promptMsg.delete().catch(() => {});
-  });
+    await panneau.edit({ embeds: [newEmbed], components: [row] }).catch(() => {});
+  }
+  return interaction.update({ content: `🤘丨𝐒alon mis à jour : **${salon.name}**.`, components: [] });
 }
 
 async function activerBingo(interaction) {
@@ -286,4 +268,4 @@ async function reinitialiserBingo(interaction) {
   });
 }
 
-module.exports = { choisirSalonBingo, activerBingo, desactiverBingo, reinitialiserBingo };
+module.exports = { choisirSalonBingo, activerBingo, desactiverBingo, reinitialiserBingo, enregistrerSalonBingo };

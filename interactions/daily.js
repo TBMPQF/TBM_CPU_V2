@@ -7,6 +7,7 @@ const ServerRole = require("../models/serverRole");
 const ServerConfig = require("../models/serverConfig");
 const messagesRandom = require("../models/messageRandom");
 const { createCanvas, loadImage } = require("@napi-rs/canvas");
+const { menuSalon } = require("../utils/saisies");
 
 async function getLogChannel(interaction) {
   const conf = await ServerConfig.findOne({ serverID: interaction.guild.id });
@@ -813,89 +814,24 @@ async function annulerRecuperationDaily(interaction) {
 }
 
 async function demanderSalonDaily(interaction) {
-  let secondsRemaining = 60;
-  const originalContent = "🙏🏻丨𝐌erci de répondre l'**ID** du salon pour le `𝐃aily` désiré (clique droit dessus ◟**Copier l'identifiant du salon**).";
-
-  const replyMessage = await interaction.reply({
-      content: `${originalContent} ***${secondsRemaining}s***`,
-      fetchReply: true
+  return interaction.reply({
+    content: "🙏🏻丨𝐂hoisis le salon du `𝐃aily` dans le menu ci-dessous.",
+    components: [menuSalon("DAILY_SALON_SELECT", "Salon du Daily")],
+    flags: MessageFlags.Ephemeral,
   });
+}
 
-  let followUpMessages = [];
-  let messageDeleted = false; // Variable pour suivre si le message initial a été supprimé
-
-  const interval = setInterval(() => {
-      if (messageDeleted) { 
-          clearInterval(interval);
-          return;
-      }
-
-      secondsRemaining--;
-      if (secondsRemaining > 0) {
-          replyMessage.edit(`${originalContent} ***${secondsRemaining}s***`).catch(error => {
-              if (error.code === 10008) { // Si le message n'existe plus
-                  messageDeleted = true;
-                  clearInterval(interval);
-              } else {
-                  console.error('Erreur lors de la mise à jour du message :', error);
-              }
-          });
-      } else {
-          clearInterval(interval);
-      }
-  }, 1000);
-
-  const collector = interaction.channel.createMessageCollector({
-      filter: (m) => m.author.id === interaction.user.id,
-      time: 60000,
-      max: 1
-  });
-
-  collector.on("collect", async (m) => {
-      clearInterval(interval);
-      followUpMessages.push(m);
-
-      const channelId = m.content.trim();
-      const channel = interaction.guild.channels.cache.get(channelId);
-      if (!channel) {
-          const errorMsg = await interaction.followUp({ content: "😵丨𝐒alon invalide. 𝐄ssaie avec un salon qui existe non ?", flags: MessageFlags.Ephemeral });
-          followUpMessages.push(errorMsg);
-          return;
-      }
-      await ServerConfig.findOneAndUpdate(
-          { serverID: interaction.guild.id },
-          {
-              dailyChannelID: channelId,
-              dailyChannelName: channel.name
-          },
-          { upsert: true, new: true }
-      );
-      const successMsg = await interaction.followUp({ content: `🤘丨𝐋e salon pour le \`𝐃aily\` a été mis à jour avec succès : **${channel.name}**.`, flags: MessageFlags.Ephemeral });
-      followUpMessages.push(successMsg);
-  });
-
-  collector.on("end", async (collected, reason) => {
-      if (reason === "time" && !messageDeleted) { // Vérifie si le message initial existe toujours
-          const timeoutMsg = await interaction.followUp({ content: "⏳丨𝐓emps écoulé pour la réponse, on a changé de président depuis.", flags: MessageFlags.Ephemeral });
-          followUpMessages.push(timeoutMsg);
-      }
-      replyMessage.delete().catch(error => {
-          if (error.code === 10008) {
-              messageDeleted = true;
-          } else {
-              console.error('Erreur lors de la suppression du message initial :', error);
-          }
-      });
-      setTimeout(() => {
-          followUpMessages.forEach(msg => {
-              msg.delete().catch(error => {
-                  if (error.code !== 10008) {
-                      console.error('Erreur lors de la suppression du message de suivi :', error);
-                  }
-              });
-          });
-      }, 1000);
-  });
+async function enregistrerSalonDaily(interaction) {
+  const salon = interaction.channels?.get(interaction.values[0]) ?? interaction.guild.channels.cache.get(interaction.values[0]);
+  if (!salon) {
+    return interaction.update({ content: "😵丨𝐒alon invalide. 𝐄ssaie avec un salon qui existe non ?", components: [] });
+  }
+  await ServerConfig.findOneAndUpdate(
+    { serverID: interaction.guild.id },
+    { dailyChannelID: salon.id, dailyChannelName: salon.name },
+    { upsert: true, new: true }
+  );
+  return interaction.update({ content: `🤘丨𝐋e salon pour le \`𝐃aily\` a été mis à jour avec succès : **${salon.name}**.`, components: [] });
 }
 
 async function publierPanneauDaily(interaction, bot) {
@@ -963,4 +899,4 @@ async function reinitialiserDaily(interaction) {
   }
 }
 
-module.exports = { reclamerDailyXP, ouvrirRecuperationDaily, payerRecuperationCarriere, payerRecuperationFalconix, annulerRecuperationDaily, demanderSalonDaily, publierPanneauDaily, reinitialiserDaily };
+module.exports = { reclamerDailyXP, ouvrirRecuperationDaily, payerRecuperationCarriere, payerRecuperationFalconix, annulerRecuperationDaily, demanderSalonDaily, publierPanneauDaily, reinitialiserDaily, enregistrerSalonDaily };
