@@ -52,6 +52,9 @@ const concours = require(path.join(RACINE, "interactions", "concours.js"));
 espionner(concours, "creerConcours");
 espionner(concours, "participerConcours");
 espionner(concours, "relancerTirage");
+const sondage = require(path.join(RACINE, "interactions", "sondage.js"));
+espionner(sondage, "creerSondage");
+espionner(sondage, "voterSondage");
 const erreurs = require(path.join(RACINE, "utils", "erreursInteraction.js"));
 
 espionner(suggestions, "reinitialiserSalonSuggestions");
@@ -215,6 +218,8 @@ const routes = [
   ["CONCOURS_CREER_MODAL", "creerConcours", { composant: "modal" }],
   ["CONCOURS_PARTICIPER", "participerConcours", { composant: "button" }],
   ["CONCOURS_RELANCER", "relancerTirage", { composant: "button" }],
+  ["SONDAGE_CREER_MODAL", "creerSondage", { composant: "modal" }],
+  ["SONDAGE_VOTER_1", "voterSondage", { composant: "button" }],
 ];
 for (const [customId, attendu, options = {}] of routes) {
   test(`${customId} → ${attendu}`, async () => {
