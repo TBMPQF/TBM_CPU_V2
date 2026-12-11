@@ -58,6 +58,10 @@ espionner(sondage, "voterSondage");
 const anniversaire = require(path.join(RACINE, "interactions", "anniversaire.js"));
 espionner(anniversaire, "enregistrerAnniversaire");
 espionner(anniversaire, "supprimerAnniversaire");
+const session = require(path.join(RACINE, "interactions", "session.js"));
+espionner(session, "creerSession");
+espionner(session, "repondreSession");
+espionner(session, "annulerSession");
 const erreurs = require(path.join(RACINE, "utils", "erreursInteraction.js"));
 
 espionner(suggestions, "reinitialiserSalonSuggestions");
@@ -227,6 +231,11 @@ const routes = [
   ["SONDAGE_VOTER_1", "voterSondage", { composant: "button" }],
   ["ANNIVERSAIRE_MODAL", "enregistrerAnniversaire", { composant: "modal" }],
   ["ANNIVERSAIRE_SUPPRIMER", "supprimerAnniversaire", { composant: "button" }],
+  ["SESSION_CREER_MODAL", "creerSession", { composant: "modal" }],
+  ["SESSION_REPONSE_viens", "repondreSession", { composant: "button" }],
+  ["SESSION_REPONSE_peut-etre", "repondreSession", { composant: "button" }],
+  ["SESSION_REPONSE_quitter", "repondreSession", { composant: "button" }],
+  ["SESSION_ANNULER", "annulerSession", { composant: "button" }],
 ];
 for (const [customId, attendu, options = {}] of routes) {
   test(`${customId} → ${attendu}`, async () => {
