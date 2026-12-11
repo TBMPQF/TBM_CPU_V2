@@ -45,6 +45,8 @@ const recherche = require(path.join(RACINE, "interactions", "recherche.js"));
 const tickets = require(path.join(RACINE, "interactions", "tickets.js"));
 const twitch = require(path.join(RACINE, "interactions", "twitch.js"));
 const daily = require(path.join(RACINE, "interactions", "daily.js"));
+const reglages = require(path.join(RACINE, "interactions", "reglages.js"));
+const unmute = require(path.join(RACINE, "interactions", "unmute.js"));
 const erreurs = require(path.join(RACINE, "utils", "erreursInteraction.js"));
 
 espionner(suggestions, "reinitialiserSalonSuggestions");
@@ -90,6 +92,20 @@ espionner(twitch, "recevoirPseudoStreamer");
 espionner(twitch, "enregistrerStreamer");
 espionner(twitch, "retirerStreamer");
 espionner(daily, "enregistrerSalonDaily");
+espionner(reglages, "demanderSalonBienvenue");
+espionner(reglages, "enregistrerSalonBienvenue");
+espionner(reglages, "demanderSalonImplications");
+espionner(reglages, "enregistrerSalonImplications");
+espionner(reglages, "demanderSalonIdees");
+espionner(reglages, "enregistrerSalonIdees");
+espionner(reglages, "demanderSalonAnnonces");
+espionner(reglages, "enregistrerSalonAnnonces");
+espionner(reglages, "demanderRoleBienvenue");
+espionner(reglages, "enregistrerRoleBienvenue");
+espionner(reglages, "demanderRoleReglement");
+espionner(reglages, "enregistrerRoleReglement");
+espionner(unmute, "ouvrirRaisonUnmute");
+espionner(unmute, "unmuteAvecRaison");
 erreurs.signalerErreur = async (interaction, erreur) => { signalements.push(erreur); };
 
 // Les espions doivent être en place avant le chargement : interactionCreate.js lit ces fonctions à ce moment-là.
@@ -172,6 +188,21 @@ const routes = [
   ["TWITCH_MEMBRE_SELECT_Ninja_42", "enregistrerStreamer", { composant: "user" }],
   ["TWITCH_RETRAIT_SELECT", "retirerStreamer", { composant: "string" }],
   ["BINGO_SALON_SELECT_1234567890123456789", "enregistrerSalonBingo", { composant: "channel" }],
+  // Réglages par menus (bienvenue, règlement, implications, suggestions, annonces) et unmute par fenêtre.
+  ["WELCOME_BUTTON", "demanderSalonBienvenue"],
+  ["WELCOME_SALON_SELECT", "enregistrerSalonBienvenue", { composant: "channel" }],
+  ["WELCOME_ROLE", "demanderRoleBienvenue"],
+  ["WELCOME_ROLE_SELECT", "enregistrerRoleBienvenue", { composant: "role" }],
+  ["REGL_ROLE", "demanderRoleReglement"],
+  ["REGL_ROLE_SELECT", "enregistrerRoleReglement", { composant: "role" }],
+  ["IMPLICATION_BUTTON", "demanderSalonImplications"],
+  ["IMPLICATION_SALON_SELECT", "enregistrerSalonImplications", { composant: "channel" }],
+  ["IDEE_BUTTON", "demanderSalonIdees"],
+  ["IDEE_SALON_SELECT", "enregistrerSalonIdees", { composant: "channel" }],
+  ["ANNONCE_BUTTON", "demanderSalonAnnonces"],
+  ["ANNONCE_SALON_SELECT", "enregistrerSalonAnnonces", { composant: "channel" }],
+  ["UNMUTE", "ouvrirRaisonUnmute"],
+  ["UNMUTE_RAISON_111111111111111111_222222222222222222", "unmuteAvecRaison", { composant: "modal" }],
 ];
 for (const [customId, attendu, options = {}] of routes) {
   test(`${customId} → ${attendu}`, async () => {
