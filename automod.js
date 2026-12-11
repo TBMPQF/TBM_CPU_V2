@@ -3,6 +3,7 @@ const Warning = require("./models/warns");
 const ServerConfig = require("./models/serverConfig");
 const User = require("./models/experience");
 const { unmuteRequests } = require("./models/shared");
+const { enregistrerEntree } = require("./utils/casier");
 
 const VIP_ROLE_IDS = ["717122082663694506"]
 const LONG_FORBIDDEN = [
@@ -134,21 +135,13 @@ async function createMutedRole(guild) {
 
   return muteRole;
 }
+// Un message interdit ajoute un avertissement au casier, en une seule écriture atomique, avec sa trace.
 async function handleWarning(user, guild) {
-  let warning = await Warning.findOne({ userId: user.id, guildId: guild.id });
-  if (!warning) {
-    warning = new Warning({
-      userId: user.id,
-      guildId: guild.id,
-      userName: user.username,
-      guildName: guild.name,
-      warnings: 1
-    });
-  } else {
-    warning.warnings += 1;
-  }
-  await warning.save();
-  return warning;
+  return enregistrerEntree(
+    { userId: user.id, guildId: guild.id, userName: user.username, guildName: guild.name },
+    { type: "automod", detail: "", raison: "Message contenant des propos interdits, supprimé", auteurId: "", auteurNom: "Automod" },
+    { compte: 1 }
+  );
 }
 async function muteMember(member, warning) {
   const muteRole = await createMutedRole(member.guild);

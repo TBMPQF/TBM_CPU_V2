@@ -47,6 +47,7 @@ const twitch = require(path.join(RACINE, "interactions", "twitch.js"));
 const daily = require(path.join(RACINE, "interactions", "daily.js"));
 const reglages = require(path.join(RACINE, "interactions", "reglages.js"));
 const unmute = require(path.join(RACINE, "interactions", "unmute.js"));
+const sanctions = require(path.join(RACINE, "interactions", "sanctions.js"));
 const erreurs = require(path.join(RACINE, "utils", "erreursInteraction.js"));
 
 espionner(suggestions, "reinitialiserSalonSuggestions");
@@ -82,6 +83,8 @@ espionner(daily, "payerRecuperationFalconix");
 espionner(daily, "annulerRecuperationDaily");
 espionner(daily, "demanderSalonDaily");
 espionner(daily, "publierPanneauDaily");
+espionner(sanctions, "choisirSanction");
+espionner(sanctions, "appliquerSanction");
 espionner(daily, "reinitialiserDaily");
 espionner(bingo, "enregistrerSalonBingo");
 espionner(tickets, "enregistrerSalonTickets");
@@ -203,6 +206,8 @@ const routes = [
   ["ANNONCE_SALON_SELECT", "enregistrerSalonAnnonces", { composant: "channel" }],
   ["UNMUTE", "ouvrirRaisonUnmute"],
   ["UNMUTE_RAISON_111111111111111111_222222222222222222", "unmuteAvecRaison", { composant: "modal" }],
+  ["SANCTION_TYPE_111111111111111111", "choisirSanction", { composant: "string" }],
+  ["SANCTION_RAISON_timeout60_111111111111111111", "appliquerSanction", { composant: "modal" }],
 ];
 for (const [customId, attendu, options = {}] of routes) {
   test(`${customId} → ${attendu}`, async () => {
