@@ -1,96 +1,36 @@
 // Streamers Twitch : réglages /setconfig (salon, rôle, délai d'inactivité) et gestion de la liste des streamers.
 // Le dispatch reste dans Events/interactionCreate.js : ce module ne contient que les actions.
-const { ActionRowBuilder, ButtonBuilder, EmbedBuilder, ButtonStyle, MessageFlags } = require("discord.js");
+const { ActionRowBuilder, ButtonBuilder, EmbedBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, ButtonStyle, MessageFlags } = require("discord.js");
 const interactionSetConfig = require("../Events/interactionsetconfig");
 const ServerConfig = require("../models/serverConfig");
 const TwitchStreamers = require("../models/TwitchStreamers");
 const { DELAIS_INACTIVITE } = require("../utils/twitchInactivite");
-const { deleteMessage } = require("../utils/deleteMessage");
+const { menuSalon, menuRole, menuMembre, menuChoix, MAX_OPTIONS_MENU, pseudoTwitchValide, erreurRoleAttribuable } = require("../utils/saisies");
+
+// Identifiants de la fenêtre d'ajout et des menus qui suivent (le pseudo est reporté dans l'identifiant du menu membre).
+const PSEUDO_MODAL = "TWITCH_AJOUT_MODAL";
+const PSEUDO_CHAMP = "TWITCH_PSEUDO";
+const PREFIXE_MEMBRE_STREAMER = "TWITCH_MEMBRE_SELECT_";
 
 async function demanderSalonTwitch(interaction) {
-  let secondsRemaining = 60;
-  const originalContent = "🙏🏻丨𝐌erci de répondre l'**ID** du salon `𝐓witch` désiré (clique droit dessus ◟**Copier l'identifiant du salon**).";
-
-  const replyMessage = await interaction.reply({
-      content: `${originalContent} ***${secondsRemaining}s***`,
-      fetchReply: true
+  return interaction.reply({
+    content: "🙏🏻丨𝐂hoisis le salon `𝐓witch` dans le menu ci-dessous.",
+    components: [menuSalon("TWITCH_SALON_SELECT", "Salon Twitch")],
+    flags: MessageFlags.Ephemeral,
   });
+}
 
-  let followUpMessages = [];
-  let messageDeleted = false; 
-
-  const interval = setInterval(() => {
-      if (messageDeleted) { 
-          clearInterval(interval);
-          return;
-      }
-
-      secondsRemaining--;
-      if (secondsRemaining > 0) {
-          replyMessage.edit(`${originalContent} ***${secondsRemaining}s***`).catch(error => {
-              if (error.code === 10008) { 
-                  messageDeleted = true;
-                  clearInterval(interval);
-              } else {
-                  console.error('Erreur lors de la mise à jour du message :', error);
-              }
-          });
-      } else {
-          clearInterval(interval);
-      }
-  }, 1000);
-
-  const collector = interaction.channel.createMessageCollector({
-      filter: (m) => m.author.id === interaction.user.id,
-      time: 60000,
-      max: 1
-  });
-
-  collector.on("collect", async (m) => {
-      clearInterval(interval);
-      followUpMessages.push(m);
-
-      const channelId = m.content.trim();
-      const channel = interaction.guild.channels.cache.get(channelId);
-      if (!channel) {
-          const errorMsg = await interaction.followUp({ content: "😵丨𝐒alon invalide. 𝐘é pas trouvé ton salone (*accent espagnol*).", flags: MessageFlags.Ephemeral });
-          followUpMessages.push(errorMsg);
-          return;
-      }
-      await ServerConfig.findOneAndUpdate(
-          { serverID: interaction.guild.id },
-          {
-              TwitchChannelID: channelId,
-              TwitchChannelName: channel.name
-          },
-          { upsert: true, new: true }
-      );
-      const successMsg = await interaction.followUp({ content: `🤘丨𝐋e salon \`𝐓witch\` a été mis à jour avec succès : **${channel.name}**.`, flags: MessageFlags.Ephemeral });
-      followUpMessages.push(successMsg);
-  });
-
-  collector.on("end", async (collected, reason) => {
-      if (reason === "time" && !messageDeleted) { 
-          const timeoutMsg = await interaction.followUp({ content: "⏳丨𝐓emps écoulé pour la réponse, j'ai lu une bibliothèque entière en t'attendant.", flags: MessageFlags.Ephemeral });
-          followUpMessages.push(timeoutMsg);
-      }
-      replyMessage.delete().catch(error => {
-          if (error.code === 10008) {
-              messageDeleted = true; 
-          } else {
-              console.error('Erreur lors de la suppression du message initial :', error);
-          }
-      });
-      setTimeout(() => {
-          followUpMessages.forEach(msg => {
-              msg.delete().catch(error => {
-                  if (error.code !== 10008) {
-                      console.error('Erreur lors de la suppression du message de suivi :', error);
-                  }
-              });
-          });
-      }, 1000);
-  });
+async function enregistrerSalonTwitch(interaction) {
+  const salon = interaction.channels?.get(interaction.values[0]) ?? interaction.guild.channels.cache.get(interaction.values[0]);
+  if (!salon) {
+    return interaction.update({ content: "😵丨𝐒alon invalide. 𝐘é pas trouvé ton salone (*accent espagnol*).", components: [] });
+  }
+  await ServerConfig.findOneAndUpdate(
+    { serverID: interaction.guild.id },
+    { TwitchChannelID: salon.id, TwitchChannelName: salon.name },
+    { upsert: true, new: true }
+  );
+  return interaction.update({ content: `🤘丨𝐋e salon \`𝐓witch\` a été mis à jour avec succès : **${salon.name}**.`, components: [] });
 }
 
 async function afficherListeStreamers(interaction) {
@@ -127,253 +67,119 @@ async function afficherListeStreamers(interaction) {
   await interaction.reply({ embeds: [embed], components: [row], flags: MessageFlags.Ephemeral });
 }
 
+// Étape 1 : une fenêtre demande le pseudo Twitch. Le membre Discord est choisi ensuite dans un menu.
 async function demanderAjoutStreamer(interaction) {
-  let secondsRemaining = 60;
-  const originalContent = "🙏🏻丨𝐌erci de répondre avec le **`pseudo 𝐓witch et l'ID Discord`** du streamer *(séparés par un espace TABITEADURCY 123456789)*.";
+  const modale = new ModalBuilder()
+    .setCustomId(PSEUDO_MODAL)
+    .setTitle("Ajouter un streamer")
+    .addComponents(
+      new ActionRowBuilder().addComponents(
+        new TextInputBuilder()
+          .setCustomId(PSEUDO_CHAMP)
+          .setLabel("Pseudo Twitch du streamer")
+          .setStyle(TextInputStyle.Short)
+          .setPlaceholder("ex. monpseudo")
+          .setMinLength(1)
+          .setMaxLength(25)
+          .setRequired(true)
+      )
+    );
+  return interaction.showModal(modale);
+}
 
-  const replyMessage = await interaction.reply({
-      content: `${originalContent} ***${secondsRemaining}s***`,
-      fetchReply: true
-  });
-
-  let followUpMessages = [];
-
-  const interval = setInterval(() => {
-      secondsRemaining--;
-      if (secondsRemaining > 0) {
-          replyMessage.edit(`${originalContent} ***${secondsRemaining}s***`).catch(error => {
-              clearInterval(interval);
-              console.error('Erreur lors de la mise à jour du message :', error);
-          });
-      } else {
-          clearInterval(interval);
-      }
-  }, 1000);
-
-  const collector = interaction.channel.createMessageCollector({
-      filter: (m) => m.author.id === interaction.user.id,
-      time: 60000,
-      max: 1
-  });
-
-  collector.on("collect", async (m) => {
-      clearInterval(interval);
-      followUpMessages.push(m);
-
-      const [twitchUsername, discordUserID] = m.content.split(" ");
-      if (!twitchUsername || !discordUserID) {
-          const errorMsg = await interaction.followUp({ content: "😵丨𝐌auvaise syntaxe. Veuillez entrer un nom Twitch et un ID Discord.", flags: MessageFlags.Ephemeral });
-          followUpMessages.push(errorMsg);
-          return;
-      }
-
-      // Enregistre le streamer dans la base de données pour ce serveur
-      await TwitchStreamers.create({
-          twitchUsername,
-          discordUserID,
-          serverID: interaction.guild.id,  // Ajout de l'ID du serveur
-          serverName: interaction.guild.name,  // Ajout du nom du serveur
-      });
-
-      const successMsg = await interaction.followUp({ content: `✅丨𝐋e streamer **${twitchUsername}** a été ajouté avec succès pour le serveur **${interaction.guild.name}** !`, flags: MessageFlags.Ephemeral });
-      followUpMessages.push(successMsg);
-  });
-
-  collector.on("end", async (collected, reason) => {
-      if (reason === "time") {
-          const timeoutMsg = await interaction.followUp({ content: "⏳丨𝐓emps écoulé pour la réponse.", flags: MessageFlags.Ephemeral });
-          followUpMessages.push(timeoutMsg);
-      }
-      replyMessage.delete().catch(error => {
-          if (error.code !== 10008) {
-              console.error('Erreur lors de la suppression du message initial :', error);
-          }
-      });
-      setTimeout(() => {
-          followUpMessages.forEach(msg => {
-              msg.delete().catch(error => {
-                  if (error.code !== 10008) {
-                      console.error('Erreur lors de la suppression du message de suivi :', error);
-                  }
-              });
-          });
-      }, 1000);
+// Étape 2 : le pseudo est validé, puis le membre Discord est choisi dans un menu.
+async function recevoirPseudoStreamer(interaction) {
+  const pseudo = pseudoTwitchValide(interaction.fields.getTextInputValue(PSEUDO_CHAMP));
+  if (!pseudo) {
+    return interaction.reply({ content: "😵丨𝐏seudo invalide. 𝐋es pseudos Twitch font de 1 à 25 caractères : lettres, chiffres et `_`.", flags: MessageFlags.Ephemeral });
+  }
+  if (await streamerDejaEnregistre(interaction.guild.id, pseudo)) {
+    return interaction.reply({ content: `😵丨Le streamer **${pseudo}** est déjà enregistré sur ce serveur.`, flags: MessageFlags.Ephemeral });
+  }
+  return interaction.reply({
+    content: `🙏🏻丨𝐂hoisis le membre Discord de **${pseudo}** dans le menu ci-dessous.`,
+    components: [menuMembre(PREFIXE_MEMBRE_STREAMER + pseudo, "Membre Discord du streamer")],
+    flags: MessageFlags.Ephemeral,
   });
 }
 
+// Étape 3 : le streamer est enregistré pour ce serveur.
+async function enregistrerStreamer(interaction) {
+  const pseudo = pseudoTwitchValide(interaction.customId.slice(PREFIXE_MEMBRE_STREAMER.length));
+  if (!pseudo) {
+    return interaction.update({ content: "😵丨𝐏seudo invalide. 𝐑ecommence avec le bouton **+1**.", components: [] });
+  }
+  if (await streamerDejaEnregistre(interaction.guild.id, pseudo)) {
+    return interaction.update({ content: `😵丨Le streamer **${pseudo}** est déjà enregistré sur ce serveur.`, components: [] });
+  }
+  await TwitchStreamers.create({
+    twitchUsername: pseudo,
+    discordUserID: interaction.values[0],
+    serverID: interaction.guild.id,
+    serverName: interaction.guild.name,
+  });
+  return interaction.update({ content: `✅丨𝐋e streamer **${pseudo}** a été ajouté avec succès pour le serveur **${interaction.guild.name}** !`, components: [] });
+}
+
+// Pseudo déjà présent sur ce serveur, sans tenir compte de la casse. Le pseudo a déjà été validé (lettres, chiffres, _).
+async function streamerDejaEnregistre(serverID, pseudo) {
+  return Boolean(await TwitchStreamers.exists({ serverID, twitchUsername: new RegExp(`^${pseudo}$`, "i") }));
+}
+
+// Le streamer se choisit dans la liste de ce serveur : plus besoin de taper son pseudo.
 async function demanderRetraitStreamer(interaction) {
   const streamersList = await TwitchStreamers.find({ serverID: interaction.guild.id });
-
   if (streamersList.length === 0) {
-      return interaction.reply({ content: "❌丨𝐀ucun streamer enregistré sur ce serveur à supprimer.", flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: "❌丨𝐀ucun streamer enregistré sur ce serveur à supprimer.", flags: MessageFlags.Ephemeral });
   }
-
-  let secondsRemaining = 60;
-  const originalContent = "🙏🏻丨𝐌erci de répondre avec le `nom 𝐓witch` du streamer que tu souhaites supprimer.";
-
-  const replyMessage = await interaction.reply({
-      content: `${originalContent} ***${secondsRemaining}s***`,
-      fetchReply: true
+  const choix = streamersList.map((streamer) => ({
+    label: streamer.twitchUsername,
+    value: streamer.twitchUsername,
+    description: `Discord : ${streamer.discordUserID}`,
+  }));
+  const limite = streamersList.length > MAX_OPTIONS_MENU ? ` (les ${MAX_OPTIONS_MENU} premiers seulement)` : "";
+  return interaction.reply({
+    content: `🙏🏻丨𝐂hoisis le streamer à supprimer${limite}.`,
+    components: [menuChoix("TWITCH_RETRAIT_SELECT", "Streamer à supprimer", choix)],
+    flags: MessageFlags.Ephemeral,
   });
+}
 
-  let followUpMessages = [];
-
-  const interval = setInterval(() => {
-      secondsRemaining--;
-      if (secondsRemaining > 0) {
-          replyMessage.edit(`${originalContent} ***${secondsRemaining}s***`).catch(error => {
-              clearInterval(interval);
-              console.error('Erreur lors de la mise à jour du message :', error);
-          });
-      } else {
-          clearInterval(interval);
-      }
-  }, 1000);
-
-  const collector = interaction.channel.createMessageCollector({
-      filter: (m) => m.author.id === interaction.user.id,
-      time: 60000,
-      max: 1
-  });
-
-  collector.on("collect", async (m) => {
-      clearInterval(interval);
-      followUpMessages.push(m);
-
-      const twitchUsername = m.content.trim();
-      // Recherche du streamer spécifiquement pour le serveur actuel
-      const streamer = await TwitchStreamers.findOne({ 
-          twitchUsername, 
-          serverID: interaction.guild.id  // On filtre par serverID
-      });
-
-      if (!streamer) {
-          const errorMsg = await interaction.followUp({ content: `😵丨𝐋e streamer **${twitchUsername}** n'existe pas dans la base de données pour ce serveur.`, flags: MessageFlags.Ephemeral });
-          followUpMessages.push(errorMsg);
-          return;
-      }
-
-      await TwitchStreamers.deleteOne({ 
-          twitchUsername,
-          serverID: interaction.guild.id  // Assure que l'on supprime uniquement pour le serveur actuel
-      });
-
-      const successMsg = await interaction.followUp({ content: `✅丨𝐋e streamer **${twitchUsername}** a été supprimé avec succès !`, flags: MessageFlags.Ephemeral });
-      followUpMessages.push(successMsg);
-  });
-
-  collector.on("end", async (collected, reason) => {
-      if (reason === "time") {
-          const timeoutMsg = await interaction.followUp({ content: "⏳丨𝐓emps écoulé pour la réponse.", flags: MessageFlags.Ephemeral });
-          followUpMessages.push(timeoutMsg);
-      }
-      replyMessage.delete().catch(error => {
-          if (error.code !== 10008) {
-              console.error('Erreur lors de la suppression du message initial :', error);
-          }
-      });
-      setTimeout(() => {
-          followUpMessages.forEach(msg => {
-              msg.delete().catch(error => {
-                  if (error.code !== 10008) {
-                      console.error('Erreur lors de la suppression du message de suivi :', error);
-                  }
-              });
-          });
-      }, 1000);
-  });
+async function retirerStreamer(interaction) {
+  const pseudo = interaction.values[0];
+  const resultat = await TwitchStreamers.deleteOne({ twitchUsername: pseudo, serverID: interaction.guild.id });
+  if (resultat.deletedCount === 0) {
+    return interaction.update({ content: `😵丨𝐋e streamer **${pseudo}** n'existe plus sur ce serveur.`, components: [] });
+  }
+  return interaction.update({ content: `✅丨𝐋e streamer **${pseudo}** a été supprimé avec succès !`, components: [] });
 }
 
 async function demanderRoleTwitch(interaction) {
   if (!interaction.guild) {
-      return interaction.reply({ content: "Cette commande ne peut être utilisée que dans une guilde.", flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: "Cette commande ne peut être utilisée que dans une guilde.", flags: MessageFlags.Ephemeral });
   }
+  return interaction.reply({
+    content: "🙏🏻丨𝐂hoisis le rôle `𝐓witch` de ton serveur dans le menu ci-dessous.",
+    components: [menuRole("TWITCH_ROLE_SELECT", "Rôle Twitch")],
+    flags: MessageFlags.Ephemeral,
+  });
+}
 
+async function enregistrerRoleTwitch(interaction) {
   const botMember = await interaction.guild.members.fetch(interaction.client.user.id).catch(console.error);
   if (!botMember) {
-      return interaction.reply({ content: "Erreur : Impossible de récupérer les informations du bot dans la guilde.", flags: MessageFlags.Ephemeral });
+    return interaction.update({ content: "Erreur : Impossible de récupérer les informations du bot dans la guilde.", components: [] });
   }
+  const role = interaction.roles?.get(interaction.values[0]) ?? interaction.guild.roles.cache.get(interaction.values[0]);
+  const erreur = erreurRoleAttribuable(role, { guildId: interaction.guild.id, positionBot: botMember.roles.highest.position });
+  if (erreur) return interaction.update({ content: erreur, components: [] });
 
-  let secondsRemaining = 60;
-  const originalContent = "🙏🏻丨𝐌erci de répondre en faisant un tag (@votre_rôle) pour le rôle `𝐓witch` de ton serveur.";
-
-  const replyMessage = await interaction.reply({
-      content: `${originalContent} ***${secondsRemaining}s***`,
-      fetchReply: true
-  });
-
-  let followUpMessages = [];
-
-  const interval = setInterval(() => {
-      secondsRemaining--;
-      if (secondsRemaining > 0) {
-          replyMessage.edit(`${originalContent} ***${secondsRemaining}s***`).catch(error => {
-              clearInterval(interval);
-              console.error('Erreur lors de la mise à jour du message :', error);
-          });
-      } else {
-          clearInterval(interval);
-      }
-  }, 1000);
-
-  const collector = interaction.channel.createMessageCollector({
-      filter: (m) => m.author.id === interaction.user.id,
-      time: 60000,
-      max: 1
-  });
-
-  collector.on("collect", async (m) => {
-      clearInterval(interval);
-      await deleteMessage(m);
-      followUpMessages.push(m);
-
-      const role = m.mentions.roles.first();
-      if (!role) {
-          const errorMsg = await interaction.followUp({ content: "😵丨𝐑ôle invalide/inexistant. 𝐎ublie pas l'arobase (*@*).", flags: MessageFlags.Ephemeral });
-          followUpMessages.push(errorMsg);
-          return;
-      }
-
-      if (role.position >= botMember.roles.highest.position) {
-          const errorMsg = await interaction.followUp({ content: "↘️丨𝐋e rôle doit être inférieur à mon rôle le plus élevé.", flags: MessageFlags.Ephemeral });
-          followUpMessages.push(errorMsg);
-          return;
-      }
-
-      await ServerConfig.findOneAndUpdate(
-          { serverID: interaction.guild.id },
-          { TwitchRoleID: role.id, TwitchRoleName: role.name },
-          { upsert: true, new: true }
-      );
-
-      const successMsg = await interaction.followUp({ content: `🤘丨𝐋e rôle pour \`𝐓witch\` a été mis à jour avec succès : **${role.name}**.`, flags: MessageFlags.Ephemeral });
-      followUpMessages.push(successMsg);
-  });
-
-  collector.on("end", async (collected, reason) => {
-      if (reason === "time") {
-          const timeoutMsg = await interaction.followUp({ content: "⏳丨𝐓emps écoulé pour la réponse, j'ai eu le temps de changer de carrière et d'avoir une promotion.", flags: MessageFlags.Ephemeral });
-          followUpMessages.push(timeoutMsg);
-      }
-      replyMessage.delete().catch(error => {
-          if (error.code === 10008) {
-              // Ignorer si le message a déjà été supprimé
-          } else {
-              console.error('Erreur lors de la suppression du message initial :', error);
-          }
-      });
-      setTimeout(() => {
-          followUpMessages.forEach(msg => {
-              msg.delete().catch(error => {
-                  if (error.code === 10008) {
-                      // Ignorer si le message a déjà été supprimé
-                  } else {
-                      console.error('Erreur lors de la suppression du message de suivi :', error);
-                  }
-              });
-          });
-      }, 1000);
-  });
+  await ServerConfig.findOneAndUpdate(
+    { serverID: interaction.guild.id },
+    { TwitchRoleID: role.id, TwitchRoleName: role.name },
+    { upsert: true, new: true }
+  );
+  return interaction.update({ content: `🤘丨𝐋e rôle pour \`𝐓witch\` a été mis à jour avec succès : **${role.name}**.`, components: [] });
 }
 
 async function reinitialiserTwitch(interaction) {
@@ -408,4 +214,4 @@ async function choisirDelaiInactivite(interaction) {
   return interaction.update(interactionSetConfig.construireVueTwitch(serverConfig));
 }
 
-module.exports = { demanderSalonTwitch, afficherListeStreamers, demanderAjoutStreamer, demanderRetraitStreamer, demanderRoleTwitch, reinitialiserTwitch, choisirDelaiInactivite };
+module.exports = { demanderSalonTwitch, afficherListeStreamers, demanderAjoutStreamer, demanderRetraitStreamer, demanderRoleTwitch, reinitialiserTwitch, choisirDelaiInactivite, enregistrerSalonTwitch, recevoirPseudoStreamer, enregistrerStreamer, retirerStreamer, enregistrerRoleTwitch };

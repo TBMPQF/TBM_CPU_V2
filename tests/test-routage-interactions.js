@@ -81,6 +81,15 @@ espionner(daily, "annulerRecuperationDaily");
 espionner(daily, "demanderSalonDaily");
 espionner(daily, "publierPanneauDaily");
 espionner(daily, "reinitialiserDaily");
+espionner(bingo, "enregistrerSalonBingo");
+espionner(tickets, "enregistrerSalonTickets");
+espionner(tickets, "enregistrerRoleTickets");
+espionner(twitch, "enregistrerSalonTwitch");
+espionner(twitch, "enregistrerRoleTwitch");
+espionner(twitch, "recevoirPseudoStreamer");
+espionner(twitch, "enregistrerStreamer");
+espionner(twitch, "retirerStreamer");
+espionner(daily, "enregistrerSalonDaily");
 erreurs.signalerErreur = async (interaction, erreur) => { signalements.push(erreur); };
 
 // Les espions doivent être en place avant le chargement : interactionCreate.js lit ces fonctions à ce moment-là.
@@ -88,7 +97,8 @@ const interactionCreate = require(INTERACTION_CREATE);
 const bot = { commands: new Map() };
 
 // Interaction factice sur un serveur : un bouton, ou un menu déroulant si selection est vrai.
-function fausseInteraction(customId, { selection = false } = {}) {
+// composant : "button" (défaut), "string", "channel", "role", "user" ou "modal". selection reste accepté, pour "string".
+function fausseInteraction(customId, { selection = false, composant = selection ? "string" : "button" } = {}) {
   const reponses = [];
   return {
     customId,
@@ -100,10 +110,12 @@ function fausseInteraction(customId, { selection = false } = {}) {
     client: { user: { id: "bot" }, channels: { cache: new Map(), fetch: async () => null } },
     deferred: false,
     replied: false,
-    isButton: () => !selection,
-    isStringSelectMenu: () => selection,
-    isRoleSelectMenu: () => false,
-    isModalSubmit: () => false,
+    isButton: () => composant === "button",
+    isStringSelectMenu: () => composant === "string",
+    isChannelSelectMenu: () => composant === "channel",
+    isRoleSelectMenu: () => composant === "role",
+    isUserSelectMenu: () => composant === "user",
+    isModalSubmit: () => composant === "modal",
     isCommand: () => false,
     reply: async (options) => { reponses.push(options); return {}; },
   };
@@ -150,6 +162,16 @@ const routes = [
   ["DAILY_BUTTON", "demanderSalonDaily"],
   ["DAILY_PUSH", "publierPanneauDaily", { bot: true }],
   ["DAILY_DESAC", "reinitialiserDaily"],
+  // Saisies par menus et formulaires : chaque menu ou fenêtre arrive à sa fonction d'enregistrement.
+  ["DAILY_SALON_SELECT", "enregistrerSalonDaily", { composant: "channel" }],
+  ["TICKET_SALON_SELECT", "enregistrerSalonTickets", { composant: "channel" }],
+  ["TICKET_ROLE_SELECT", "enregistrerRoleTickets", { composant: "role" }],
+  ["TWITCH_SALON_SELECT", "enregistrerSalonTwitch", { composant: "channel" }],
+  ["TWITCH_ROLE_SELECT", "enregistrerRoleTwitch", { composant: "role" }],
+  ["TWITCH_AJOUT_MODAL", "recevoirPseudoStreamer", { composant: "modal" }],
+  ["TWITCH_MEMBRE_SELECT_Ninja_42", "enregistrerStreamer", { composant: "user" }],
+  ["TWITCH_RETRAIT_SELECT", "retirerStreamer", { composant: "string" }],
+  ["BINGO_SALON_SELECT_1234567890123456789", "enregistrerSalonBingo", { composant: "channel" }],
 ];
 for (const [customId, attendu, options = {}] of routes) {
   test(`${customId} → ${attendu}`, async () => {
