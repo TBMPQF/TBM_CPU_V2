@@ -5,6 +5,11 @@ const ServerConfig = require("../models/serverConfig");
 
 const LIMITE_VALEUR = 1024;
 
+// Coupe un texte trop long et ajoute « … » : un champ d'embed a une taille maximale.
+function tronquer(texte, longueur) {
+  return texte.length > longueur ? `${texte.slice(0, longueur - 1)}…` : texte;
+}
+
 // Embed d'une entrée du journal, signé par la personne concernée (modératrice ou auteure du message).
 function embedModeration({ titre, auteur, champs = [], couleur = "Red" }) {
   return new EmbedBuilder()
@@ -38,4 +43,4 @@ async function envoyerJournal(guild, embed) {
   }
 }
 
-module.exports = { embedModeration, envoyerJournal };
+module.exports = { embedModeration, envoyerJournal, tronquer };
