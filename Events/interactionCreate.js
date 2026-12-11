@@ -39,6 +39,7 @@ const { ouvrirRaisonUnmute, unmuteAvecRaison, PREFIXE_UNMUTE } = require("../int
 const { choisirSanction, appliquerSanction, PREFIXE_TYPE_SANCTION, PREFIXE_RAISON_SANCTION } = require("../interactions/sanctions");
 const { creerConcours, participerConcours, relancerTirage } = require("../interactions/concours");
 const { creerSondage, voterSondage, PREFIXE_VOTE } = require("../interactions/sondage");
+const { enregistrerAnniversaire, supprimerAnniversaire } = require("../interactions/anniversaire");
 const { gererActionSuggestion, reinitialiserSalonSuggestions } = require("../interactions/suggestions");
 const { choisirSalonBingo, activerBingo, desactiverBingo, reinitialiserBingo, enregistrerSalonBingo } = require("../interactions/bingo");
 const { CANCEL_PREFIX, handleCancelSearch, rechercherApex, rechercherCod, ouvrirVocalApex, ouvrirVocalCod } = require("../interactions/recherche");
@@ -172,6 +173,10 @@ async function traiterInteraction(interaction, bot) {
     // Sondages : formulaire en modale, vote par bouton (une réponse par bouton)
     if (interaction.isModalSubmit() && interaction.customId === "SONDAGE_CREER_MODAL") return creerSondage(interaction);
     if (interaction.isButton() && interaction.customId.startsWith(PREFIXE_VOTE)) return voterSondage(interaction);
+
+    // Anniversaires : date saisie en fenêtre, suppression par bouton
+    if (interaction.isModalSubmit() && interaction.customId === "ANNIVERSAIRE_MODAL") return enregistrerAnniversaire(interaction);
+    if (interaction.isButton() && interaction.customId === "ANNIVERSAIRE_SUPPRIMER") return supprimerAnniversaire(interaction);
 
     // Gérer les rôles des utilisateurs
     async function handleRole(interaction, member, roleID, roleName) {

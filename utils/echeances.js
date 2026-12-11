@@ -1,10 +1,13 @@
 "use strict";
-// Échéances automatiques : la fin des concours et des sondages est vérifiée toutes les 30 secondes.
+// Échéances automatiques : la fin des concours et des sondages est vérifiée toutes les 30 secondes ;
+// les anniversaires du jour sont vérifiés toutes les 10 minutes (une seule annonce par jour et par personne).
 // Un redémarrage rattrape les échéances passées pendant l'arrêt, car elles restent enregistrées en base.
 const { terminerConcoursEchus } = require("./concours");
 const { terminerSondagesEchus } = require("./sondage");
+const { annoncerAnniversaires } = require("./anniversaire");
 
 const PERIODE_ECHEANCES_MS = 30 * 1000;
+const PERIODE_ANNIVERSAIRES_MS = 10 * 60 * 1000;
 let demarre = false;
 
 function demarrerEcheances(bot) {
@@ -24,8 +27,23 @@ function demarrerEcheances(bot) {
     }
   };
 
+  let anniversairesEnCours = false;
+  const passageAnniversaires = async () => {
+    if (anniversairesEnCours) return;
+    anniversairesEnCours = true;
+    try {
+      await annoncerAnniversaires(bot, Date.now());
+    } catch (erreur) {
+      console.error("[ECHEANCES] Anniversaires :", erreur);
+    } finally {
+      anniversairesEnCours = false;
+    }
+  };
+
   setTimeout(passage, 15 * 1000);
   setInterval(passage, PERIODE_ECHEANCES_MS);
+  setTimeout(passageAnniversaires, 60 * 1000);
+  setInterval(passageAnniversaires, PERIODE_ANNIVERSAIRES_MS);
 }
 
 module.exports = { demarrerEcheances };
