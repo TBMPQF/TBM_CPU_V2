@@ -36,6 +36,7 @@ const { gererApexStats } = require("../interactions/apexStats");
 const { gererSalonRoles } = require("../interactions/salonRoles");
 const { demanderSalonBienvenue, enregistrerSalonBienvenue, demanderSalonImplications, enregistrerSalonImplications, demanderSalonIdees, enregistrerSalonIdees, demanderSalonAnnonces, enregistrerSalonAnnonces, demanderRoleBienvenue, enregistrerRoleBienvenue, demanderRoleReglement, enregistrerRoleReglement } = require("../interactions/reglages");
 const { ouvrirRaisonUnmute, unmuteAvecRaison, PREFIXE_UNMUTE } = require("../interactions/unmute");
+const { choisirSanction, appliquerSanction, PREFIXE_TYPE_SANCTION, PREFIXE_RAISON_SANCTION } = require("../interactions/sanctions");
 const { gererActionSuggestion, reinitialiserSalonSuggestions } = require("../interactions/suggestions");
 const { choisirSalonBingo, activerBingo, desactiverBingo, reinitialiserBingo, enregistrerSalonBingo } = require("../interactions/bingo");
 const { CANCEL_PREFIX, handleCancelSearch, rechercherApex, rechercherCod, ouvrirVocalApex, ouvrirVocalCod } = require("../interactions/recherche");
@@ -156,6 +157,10 @@ async function traiterInteraction(interaction, bot) {
     // Unmute quelqu'un avec le bouton sur le message des logs
     if (interaction.customId === "UNMUTE") return ouvrirRaisonUnmute(interaction);
     if (interaction.isModalSubmit() && interaction.customId.startsWith(PREFIXE_UNMUTE)) return unmuteAvecRaison(interaction);
+
+    // Sanctions : le menu choisit la sanction, la fenêtre demande la raison
+    if (interaction.isStringSelectMenu() && interaction.customId.startsWith(PREFIXE_TYPE_SANCTION)) return choisirSanction(interaction);
+    if (interaction.isModalSubmit() && interaction.customId.startsWith(PREFIXE_RAISON_SANCTION)) return appliquerSanction(interaction);
 
     // Gérer les rôles des utilisateurs
     async function handleRole(interaction, member, roleID, roleName) {
