@@ -30,6 +30,10 @@ const bingo = require(path.join(RACINE, "interactions", "bingo.js"));
 const ServerConfig = require(path.join(RACINE, "models", "serverConfig.js"));
 const TwitchStreamers = require(path.join(RACINE, "models", "TwitchStreamers.js"));
 const Bingo = require(path.join(RACINE, "models", "bingo.js"));
+const Warning = require(path.join(RACINE, "models", "warns.js"));
+const { unmuteRequests } = require(path.join(RACINE, "models", "shared.js"));
+const reglages = require(path.join(RACINE, "interactions", "reglages.js"));
+const unmute = require(path.join(RACINE, "interactions", "unmute.js"));
 
 // Fausse interaction sur un serveur. Les réponses (reply, update, showModal) sont notées dans reponses.
 function interactionFactice({ customId = "SANS_OBJET", values = [], serveur = "S1", salons = [], roles = [], positionBot = 5, champs = {}, panneau = null } = {}) {
@@ -294,6 +298,186 @@ test("bingo : si le panneau a disparu, le salon est tout de même enregistré", 
   ], () => bingo.enregistrerSalonBingo(interaction));
   assert.strictEqual(modeleConfig.appels.length, 1);
   assert.match(textedeReponse(derniereReponse(interaction)), /mis à jour/);
+});
+
+// ---- Réglages de salon et de rôle (bienvenue, implications, suggestions, annonces, règlement) ----
+
+test("réglages : chaque bouton ouvre un menu éphémère du bon type", async () => {
+  const salon = interactionFactice({ customId: "WELCOME_BUTTON" });
+  await reglages.demanderSalonBienvenue(salon);
+  const menuSalon = derniereReponse(salon).options.components[0].toJSON().components[0];
+  assert.strictEqual(menuSalon.type, ComponentType.ChannelSelect);
+  assert.strictEqual(menuSalon.custom_id, "WELCOME_SALON_SELECT");
+  assert.strictEqual(derniereReponse(salon).options.flags, MessageFlags.Ephemeral);
+
+  const role = interactionFactice({ customId: "REGL_ROLE" });
+  await reglages.demanderRoleReglement(role);
+  const menuRole = derniereReponse(role).options.components[0].toJSON().components[0];
+  assert.strictEqual(menuRole.type, ComponentType.RoleSelect);
+  assert.strictEqual(menuRole.custom_id, "REGL_ROLE_SELECT");
+});
+
+test("réglages : le salon de bienvenue est enregistré dans welcomeChannelID", async () => {
+  const modele = fauxModele();
+  const interaction = interactionFactice({ values: ["111"], salons: [{ id: "111", name: "bienvenue" }] });
+  await avecFaux([[ServerConfig, "findOneAndUpdate", modele.enregistrer("findOneAndUpdate")]], () => reglages.enregistrerSalonBienvenue(interaction));
+  assert.deepStrictEqual(modele.appels[0].args[1], { welcomeChannelID: "111", welcomeChannelName: "bienvenue" });
+  assert.match(textedeReponse(derniereReponse(interaction)), /mis à jour avec succès : \*\*bienvenue\*\*/);
+});
+
+test("réglages : le salon des annonces garde le nom de champ existant (AnnoucementChannelID)", async () => {
+  const modele = fauxModele();
+  const interaction = interactionFactice({ values: ["222"], salons: [{ id: "222", name: "annonces" }] });
+  await avecFaux([[ServerConfig, "findOneAndUpdate", modele.enregistrer("findOneAndUpdate")]], () => reglages.enregistrerSalonAnnonces(interaction));
+  assert.deepStrictEqual(modele.appels[0].args[1], { AnnoucementChannelID: "222", AnnoucementChannelName: "annonces" });
+});
+
+test("réglages : suggestions et implications écrivent leurs propres champs", async () => {
+  const modele = fauxModele();
+  const idees = interactionFactice({ values: ["333"], salons: [{ id: "333", name: "idees" }] });
+  const implications = interactionFactice({ values: ["444"], salons: [{ id: "444", name: "implications" }] });
+  await avecFaux([[ServerConfig, "findOneAndUpdate", modele.enregistrer("findOneAndUpdate")]], async () => {
+    await reglages.enregistrerSalonIdees(idees);
+    await reglages.enregistrerSalonImplications(implications);
+  });
+  assert.deepStrictEqual(modele.appels[0].args[1], { suggestionsChannelID: "333", suggestionsChannelName: "idees" });
+  assert.deepStrictEqual(modele.appels[1].args[1], { implicationsChannelID: "444", implicationsChannelName: "implications" });
+});
+
+test("réglages : un salon absent du cache n'écrit rien", async () => {
+  const modele = fauxModele();
+  const interaction = interactionFactice({ values: ["999"], salons: [] });
+  await avecFaux([[ServerConfig, "findOneAndUpdate", modele.enregistrer("findOneAndUpdate")]], () => reglages.enregistrerSalonIdees(interaction));
+  assert.strictEqual(modele.appels.length, 0);
+  assert.match(textedeReponse(derniereReponse(interaction)), /invalide/);
+});
+
+test("réglages : le rôle de bienvenue valide est enregistré, @everyone est refusé", async () => {
+  const modele = fauxModele();
+  const valide = interactionFactice({ values: ["r5"], roles: [{ id: "r5", name: "Nouveau", position: 2 }], positionBot: 5 });
+  const everyone = interactionFactice({ values: ["S1"], roles: [{ id: "S1", name: "@everyone", position: 0 }], positionBot: 5 });
+  await avecFaux([[ServerConfig, "findOneAndUpdate", modele.enregistrer("findOneAndUpdate")]], async () => {
+    await reglages.enregistrerRoleBienvenue(valide);
+    await reglages.enregistrerRoleBienvenue(everyone);
+  });
+  assert.strictEqual(modele.appels.length, 1);
+  assert.deepStrictEqual(modele.appels[0].args[1], { roleWelcomeID: "r5", roleWelcomeName: "Nouveau" });
+  assert.match(textedeReponse(derniereReponse(everyone)), /everyone/);
+});
+
+test("réglages : le rôle du règlement est enregistré dans roleReglementID, un rôle trop haut est refusé", async () => {
+  const modele = fauxModele();
+  const valide = interactionFactice({ values: ["r6"], roles: [{ id: "r6", name: "Membre", position: 3 }], positionBot: 5 });
+  const trop_haut = interactionFactice({ values: ["r7"], roles: [{ id: "r7", name: "Chef", position: 8 }], positionBot: 5 });
+  await avecFaux([[ServerConfig, "findOneAndUpdate", modele.enregistrer("findOneAndUpdate")]], async () => {
+    await reglages.enregistrerRoleReglement(valide);
+    await reglages.enregistrerRoleReglement(trop_haut);
+  });
+  assert.strictEqual(modele.appels.length, 1);
+  assert.deepStrictEqual(modele.appels[0].args[1], { roleReglementID: "r6", roleReglementName: "Membre" });
+  assert.match(textedeReponse(derniereReponse(trop_haut)), /inférieur/);
+});
+
+// ---- Unmute : la raison se saisit dans une fenêtre, puis part dans le journal ----
+
+// Fausse interaction de message des logs : membres, salon de logs et message d'origine sont fournis par le test.
+function interactionUnmute({ customId = "UNMUTE", champs = {}, membre = null, salonLogs = null, messageOriginal = null } = {}) {
+  const reponses = [];
+  const roleMuted = { id: "900", name: "丨𝐌uted", delete: async () => {} };
+  const salons = new Map();
+  if (salonLogs) salons.set(salonLogs.id, salonLogs);
+  return {
+    customId,
+    reponses,
+    user: { id: "modo", username: "Modo", displayAvatarURL: () => "https://cdn.exemple/modo.png" },
+    message: { id: "222222222222222222" },
+    fields: { getTextInputValue: (nom) => champs[nom] ?? "" },
+    guild: {
+      id: "S1",
+      channels: { cache: salons, fetch: async () => null },
+      roles: { cache: { find: (fn) => (fn(roleMuted) ? roleMuted : undefined) } },
+      members: {
+        fetch: async (id) => {
+          if (!membre || membre.id !== id) throw new Error("membre introuvable");
+          return membre;
+        },
+        cache: { some: () => false },
+      },
+    },
+    channel: {
+      messages: {
+        fetch: async (id) => {
+          if (!messageOriginal || messageOriginal.id !== id) throw new Error("message introuvable");
+          return messageOriginal;
+        },
+      },
+    },
+    reply: async (options) => { reponses.push({ type: "reply", options }); return {}; },
+    showModal: async (modale) => { reponses.push({ type: "modal", modale }); return {}; },
+    roleMuted,
+  };
+}
+
+test("unmute : le bouton ouvre une fenêtre dont l'identifiant porte le membre et le message", async () => {
+  unmuteRequests.set("222222222222222222", "111111111111111111");
+  try {
+    const interaction = interactionUnmute({ membre: { id: "111111111111111111", user: { tag: "Cible#0001", username: "Cible" } } });
+    await unmute.ouvrirRaisonUnmute(interaction);
+    const reponse = derniereReponse(interaction);
+    assert.strictEqual(reponse.type, "modal");
+    assert.strictEqual(reponse.modale.toJSON().custom_id, "UNMUTE_RAISON_111111111111111111_222222222222222222");
+    assert.strictEqual(reponse.modale.toJSON().components[0].components[0].style, 2, "champ en paragraphe attendu");
+  } finally {
+    unmuteRequests.delete("222222222222222222");
+  }
+});
+
+test("unmute : sans membre connu pour ce message, aucune fenêtre ne s'ouvre", async () => {
+  const interaction = interactionUnmute({});
+  await unmute.ouvrirRaisonUnmute(interaction);
+  const reponse = derniereReponse(interaction);
+  assert.strictEqual(reponse.type, "reply");
+  assert.match(reponse.options.content, /non trouvé/);
+});
+
+test("unmute : la raison saisie retire le rôle Muted, journalise la raison et retire le bouton des logs", async () => {
+  const retires = [];
+  const journal = [];
+  const modifications = [];
+  const suppressions = [];
+  const membre = {
+    id: "111111111111111111",
+    user: { tag: "Cible#0001", username: "Cible" },
+    roles: { remove: async (role) => { retires.push(role.id); } },
+  };
+  const salonLogs = { id: "333333333333333333", send: async (options) => { journal.push(options); } };
+  const messageOriginal = { id: "222222222222222222", embeds: [{ title: "Mute" }], edit: async (options) => { modifications.push(options); } };
+  const interaction = interactionUnmute({
+    customId: "UNMUTE_RAISON_111111111111111111_222222222222222222",
+    champs: { UNMUTE_RAISON_CHAMP: "  Bon comportement  " },
+    membre, salonLogs, messageOriginal,
+  });
+
+  await avecFaux([
+    [ServerConfig, "findOne", async () => ({ logChannelID: "333333333333333333" })],
+    [Warning, "deleteOne", async (filtre) => { suppressions.push(filtre); return { deletedCount: 1 }; }],
+  ], () => unmute.unmuteAvecRaison(interaction));
+
+  assert.deepStrictEqual(retires, ["900"]);
+  assert.deepStrictEqual(suppressions, [{ userId: "111111111111111111", guildId: "S1" }]);
+  assert.strictEqual(journal.length, 1);
+  assert.match(journal[0].embeds[0].toJSON().description, /Bon comportement\./);
+  assert.deepStrictEqual(modifications[0].components, []);
+  assert.match(derniereReponse(interaction).options.content, /Cible/);
+});
+
+test("unmute : un identifiant de fenêtre invalide n'exécute rien", async () => {
+  const retires = [];
+  const membre = { id: "111111111111111111", user: { tag: "Cible#0001" }, roles: { remove: async () => { retires.push(true); } } };
+  const interaction = interactionUnmute({ customId: "UNMUTE_RAISON_pas-un-id_222222222222222222", champs: { UNMUTE_RAISON_CHAMP: "x" }, membre });
+  await avecFaux([[Warning, "deleteOne", async () => { throw new Error("ne doit pas être appelé"); }]], () => unmute.unmuteAvecRaison(interaction));
+  assert.strictEqual(retires.length, 0);
+  assert.match(derniereReponse(interaction).options.content, /non trouvé/);
 });
 
 async function executerTests() {
