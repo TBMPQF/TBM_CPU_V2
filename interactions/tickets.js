@@ -1,8 +1,8 @@
-// Tickets : ouverture depuis le panneau, verrouillage, suppression et réglages /setconfig (salon, rôle, publication).
+// Tickets : ouverture depuis le panneau, prise en charge, verrouillage, suppression et réglages /setconfig (salon, rôle, publication).
 // Le dispatch reste dans Events/interactionCreate.js : ce module ne contient que les actions.
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } = require("discord.js");
 const ServerConfig = require("../models/serverConfig");
-const { ouvrirTicket, basculerBlocage, envoyerPanneauTicket } = require("../utils/tickets");
+const { ouvrirTicket, basculerBlocage, envoyerPanneauTicket, prendreEnCharge, fermerTicket } = require("../utils/tickets");
 const { reinitialiserMenu } = require("../utils/menuReset");
 const { menuSalon, menuRole, erreurRoleAttribuable } = require("../utils/saisies");
 
@@ -38,11 +38,17 @@ async function demanderSuppressionTicket(interaction) {
 }
 
 async function supprimerSalonTicket(interaction) {
-  await interaction.guild.channels.delete(interaction.channel);
+  // Le transcript peut prendre quelques secondes : on acquitte tout de suite, pour que Discord n'affiche pas d'échec.
+  await interaction.deferUpdate().catch(() => {});
+  await fermerTicket(interaction.channel, { par: interaction.user, raison: "Ticket supprimé" });
 }
 
 async function basculerVerrouTicket(interaction) {
   await basculerBlocage(interaction);
+}
+
+async function prendreTicket(interaction) {
+  await prendreEnCharge(interaction);
 }
 
 async function demanderSalonTickets(interaction) {
@@ -120,4 +126,4 @@ async function reinitialiserTickets(interaction) {
   }
 }
 
-module.exports = { ouvrirTicketDepuisMenu, ouvrirTicketAncienPanneau, demanderSuppressionTicket, supprimerSalonTicket, basculerVerrouTicket, demanderSalonTickets, publierPanneauTicket, demanderRoleTickets, reinitialiserTickets, enregistrerSalonTickets, enregistrerRoleTickets };
+module.exports = { ouvrirTicketDepuisMenu, ouvrirTicketAncienPanneau, demanderSuppressionTicket, supprimerSalonTicket, basculerVerrouTicket, prendreTicket, demanderSalonTickets, publierPanneauTicket, demanderRoleTickets, reinitialiserTickets, enregistrerSalonTickets, enregistrerRoleTickets };

@@ -1,7 +1,9 @@
-// Tickets : panneau à menu déroulant publié depuis /setconfig, ouverture, blocage par le staff,
-// délai entre messages, fermeture des tickets vides (sans message de l'auteur) et des tickets inactifs.
+// Tickets : panneau à menu déroulant publié depuis /setconfig, ouverture (un ticket ouvert par membre),
+// prise en charge par le staff, blocage, transcript dans les logs à la fermeture, délai entre messages,
+// fermeture des tickets vides (sans message de l'auteur) et des tickets inactifs.
 const {
   ActionRowBuilder,
+  AttachmentBuilder,
   ButtonBuilder,
   ButtonStyle,
   ChannelType,
@@ -23,6 +25,19 @@ const DELAI_TICKET_VIDE_FERMETURE_MS = 5 * 60 * 1000; // puis fermeture 5 min ap
 // Les avertissements sont écrits en clair (sans gras) : le bot les reconnaît à ces mots.
 const MARQUEUR_AVERTISSEMENT_INACTIF = "Ce ticket est inactif";
 const MARQUEUR_AVERTISSEMENT_VIDE = "Ce ticket est vide";
+// Bouton « Je m'en occupe » une fois pris : son identifiant porte celui du staff, son libellé son nom.
+const PREFIXE_PRISE = "TICKET_CLAIMED_";
+const LIBELLE_DEBLOQUER = "Débloquer le ticket";
+// Transcript : au plus 1000 messages (les plus récents sont gardés), dates au fuseau de Paris.
+const MESSAGES_MAX_TRANSCRIPT = 1000;
+const FORMAT_TRANSCRIPT = new Intl.DateTimeFormat("fr-FR", {
+  timeZone: "Europe/Paris",
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
 
 const CATEGORIES = [
   { value: "question", label: "Question", emoji: "❓", description: "Une question sur le serveur ou sur le bot" },
@@ -47,7 +62,21 @@ function menuCategoriesTicket() {
   );
 }
 
-function ligneActionsTicket(bloque) {
+// Boutons du ticket. Le bouton « Je m'en occupe » devient « Pris en charge par … » (désactivé) une fois pris.
+function ligneActionsTicket(bloque, prise = null) {
+  const boutonPrise = prise
+    ? new ButtonBuilder()
+        .setCustomId(`${PREFIXE_PRISE}${prise.id}`)
+        .setEmoji("🙋")
+        .setLabel(`Pris en charge par ${prise.nom}`)
+        .setStyle(ButtonStyle.Success)
+        .setDisabled(true)
+    : new ButtonBuilder()
+        .setCustomId("TICKET_CLAIM")
+        .setEmoji("🙋")
+        .setLabel("Je m'en occupe")
+        .setStyle(ButtonStyle.Primary);
+
   return new ActionRowBuilder().addComponents(
     new ButtonBuilder()
       .setCustomId("DELETE_TICKET")
@@ -57,9 +86,19 @@ function ligneActionsTicket(bloque) {
     new ButtonBuilder()
       .setCustomId("TICKET_LOCK")
       .setEmoji(bloque ? "🔓" : "🔒")
-      .setLabel(bloque ? "Débloquer le ticket" : "Bloquer le ticket")
-      .setStyle(bloque ? ButtonStyle.Success : ButtonStyle.Secondary)
+      .setLabel(bloque ? LIBELLE_DEBLOQUER : "Bloquer le ticket")
+      .setStyle(bloque ? ButtonStyle.Success : ButtonStyle.Secondary),
+    boutonPrise
   );
+}
+
+// Boutons d'un message, qu'il vienne de discord.js (customId) ou de l'API (custom_id).
+function boutonsDuMessage(message) {
+  return (message?.components ?? []).flatMap((ligne) => ligne.components ?? []);
+}
+
+function identifiantBouton(bouton) {
+  return bouton.customId ?? bouton.custom_id ?? "";
 }
 
 // Message du panneau : règles et menu déroulant pour ouvrir un ticket.
@@ -116,11 +155,7 @@ async function ouvrirTicket(interaction, valeurCategorie) {
 
   const parentChannel = interaction.channel;
 
-  const existingChannel = interaction.guild.channels.cache.find(
-    (channel) =>
-      channel.name.includes(`${MARQUEUR_TICKET}${interaction.user.username}`) &&
-      channel.parentId === parentChannel.parentId
-  );
+  const existingChannel = trouverTicketOuvert(interaction.guild, parentChannel.parentId, interaction.user);
 
   if (existingChannel) {
     await interaction.editReply({
@@ -158,6 +193,7 @@ async function ouvrirTicket(interaction, valeurCategorie) {
     type: ChannelType.GuildText,
     permissionOverwrites,
     rateLimitPerUser: DELAI_MESSAGE_TICKET_SECONDES,
+    topic: ticketTopic(interaction.user.id),
   });
 
   const ligneCategorie = categorie ? `\n**Catégorie :** ${categorie.emoji} ${categorie.label}` : "";
@@ -183,14 +219,132 @@ async function ouvrirTicket(interaction, valeurCategorie) {
   });
 }
 
+// Un membre n'a qu'un ticket ouvert à la fois. Le ticket porte l'identifiant de son auteur dans son sujet :
+// un ticket ouvert avant cette règle (sans sujet) est reconnu à son nom exact, jamais à une partie du nom.
+function ticketTopic(idMembre) {
+  return `Ticket ouvert par <@${idMembre}>`;
+}
+
+function idTicketDuSalon(salon) {
+  return salon.topic?.match(/<@!?(\d+)>/)?.[1] ?? null;
+}
+
+function trouverTicketOuvert(guild, idCategorie, membre) {
+  return (
+    guild.channels.cache.find((salon) => {
+      if (!salon.name?.includes(MARQUEUR_TICKET) || salon.parentId !== idCategorie) return false;
+      const proprietaire = idTicketDuSalon(salon);
+      if (proprietaire) return proprietaire === membre.id;
+      return salon.name.endsWith(`${MARQUEUR_TICKET}${membre.username}`);
+    }) ?? null
+  );
+}
+
+// Le staff : permission de gérer les salons, ou rôle administrateur des tickets.
+function estStaffTicket(interaction, serverConfig) {
+  return Boolean(
+    interaction.memberPermissions?.has(PermissionsBitField.Flags.ManageChannels) ||
+      (serverConfig?.ticketAdminRoleID && interaction.member?.roles?.cache?.has(serverConfig.ticketAdminRoleID))
+  );
+}
+
+// Qui a pris le ticket en charge : { id, nom } lu sur le bouton, ou null.
+function priseDuMessage(message) {
+  const bouton = boutonsDuMessage(message).find((b) => identifiantBouton(b).startsWith(PREFIXE_PRISE));
+  if (!bouton) return null;
+  return {
+    id: identifiantBouton(bouton).slice(PREFIXE_PRISE.length),
+    nom: (bouton.label ?? "").replace(/^Pris en charge par /, ""),
+  };
+}
+
+// Le ticket est-il bloqué ? Lu sur le bouton de blocage du message.
+function estBloque(message) {
+  return boutonsDuMessage(message).some((b) => identifiantBouton(b) === "TICKET_LOCK" && b.label === LIBELLE_DEBLOQUER);
+}
+
+// Texte du transcript : une ligne par message, du plus ancien au plus récent.
+function formaterTranscript({ titre, messages }) {
+  const lignes = [titre, ""];
+  for (const message of messages) {
+    const date = FORMAT_TRANSCRIPT.format(new Date(message.createdTimestamp));
+    const auteur = message.author?.username ?? "inconnu";
+    const pieces = Array.from(message.attachments?.values?.() ?? []).map((piece) => `[pièce jointe : ${piece.url}]`);
+    const embeds = (message.embeds ?? []).map((embed) => `[embed : ${embed.title ?? embed.description ?? ""}]`);
+    const corps = [message.content ?? "", ...pieces, ...embeds].filter(Boolean).join(" ");
+    lignes.push(`[${date}] ${auteur} : ${corps || "(message vide)"}`);
+  }
+  return lignes.join("\n");
+}
+
+// Messages du salon, du plus ancien au plus récent, lus par lots de 100.
+async function recupererMessages(salon) {
+  const recents = [];
+  let avant = null;
+  while (recents.length < MESSAGES_MAX_TRANSCRIPT) {
+    const options = avant ? { limit: 100, before: avant } : { limit: 100 };
+    const lot = Array.from((await salon.messages.fetch(options)).values());
+    if (lot.length === 0) break;
+    recents.push(...lot); // chaque lot va du plus récent au plus ancien
+    avant = lot[lot.length - 1].id;
+    if (lot.length < 100) break;
+  }
+  return recents.slice(0, MESSAGES_MAX_TRANSCRIPT).reverse();
+}
+
+// Envoie le transcript dans le salon des logs. Sans salon des logs réglé, rien n'est envoyé.
+async function archiverTicket(salon, { par, raison }) {
+  const config = await ServerConfig.findOne({ serverID: salon.guild.id });
+  const journal = config?.logChannelID ? salon.guild.channels.cache.get(config.logChannelID) : null;
+  if (!journal) return false;
+
+  const messages = await recupererMessages(salon);
+  const limite = messages.length >= MESSAGES_MAX_TRANSCRIPT ? ` (limité aux ${MESSAGES_MAX_TRANSCRIPT} derniers)` : "";
+  const titre = [
+    `Transcript du ticket « ${salon.name} »`,
+    `Auteur : ${idTicketDuSalon(salon) ?? "inconnu"}`,
+    `Fermé ${par ? `par ${par.username}` : "automatiquement"} : ${raison}`,
+    `${messages.length} message(s)${limite}`,
+  ].join("\n");
+  const radical = salon.name.replace(/[^a-z0-9]+/gi, "-").replace(/^-+|-+$/g, "") || "ticket";
+  const nomFichier = `transcript-${radical}-${new Date().toISOString().slice(0, 10)}.txt`;
+  await journal.send({
+    content: `🧾丨Transcript d'un ticket fermé : ${raison}`,
+    files: [new AttachmentBuilder(Buffer.from(formaterTranscript({ titre, messages }), "utf8"), { name: nomFichier })],
+  });
+  return true;
+}
+
+// Ferme un ticket : le transcript part d'abord dans les logs. Un échec d'envoi ne bloque pas la suppression du salon.
+async function fermerTicket(salon, { par = null, raison }) {
+  await archiverTicket(salon, { par, raison }).catch((erreur) =>
+    console.error(`[TICKETS] Transcript impossible sur le salon ${salon.id} :`, erreur)
+  );
+  await salon.delete(raison);
+}
+
+// Bouton « Je m'en occupe » : le staff prend le ticket en charge. Le bouton affiche son nom et se désactive.
+async function prendreEnCharge(interaction) {
+  const serverConfig = await ServerConfig.findOne({ serverID: interaction.guild.id });
+  if (!estStaffTicket(interaction, serverConfig)) {
+    return interaction.reply({ content: "Seul le staff peut prendre un ticket en charge.", flags: MessageFlags.Ephemeral });
+  }
+  if (priseDuMessage(interaction.message)) {
+    return interaction.reply({ content: "Ce ticket est déjà pris en charge.", flags: MessageFlags.Ephemeral });
+  }
+
+  const nom = interaction.member?.displayName ?? interaction.user.username;
+  await interaction.update({
+    components: [ligneActionsTicket(estBloque(interaction.message), { id: interaction.user.id, nom })],
+  });
+  await interaction.channel.send(`🙋丨<@${interaction.user.id}> s'occupe de ce ticket.`);
+}
+
 // Bouton « Bloquer le ticket » : l'auteur du ticket ne peut plus écrire. Le staff, lui, répond toujours.
 async function basculerBlocage(interaction) {
   const serverConfig = await ServerConfig.findOne({ serverID: interaction.guild.id });
-  const estStaff =
-    interaction.memberPermissions?.has(PermissionsBitField.Flags.ManageChannels) ||
-    Boolean(serverConfig?.ticketAdminRoleID && interaction.member?.roles?.cache?.has(serverConfig.ticketAdminRoleID));
 
-  if (!estStaff) {
+  if (!estStaffTicket(interaction, serverConfig)) {
     return interaction.reply({
       content: "Seul le staff peut bloquer ou débloquer un ticket.",
       flags: MessageFlags.Ephemeral,
@@ -210,7 +364,7 @@ async function basculerBlocage(interaction) {
     interaction.channel.permissionOverwrites.cache.get(idAuteur)?.deny.has(PermissionsBitField.Flags.SendMessages) ?? false;
 
   await interaction.channel.permissionOverwrites.edit(idAuteur, { SendMessages: dejaBloque });
-  await interaction.update({ components: [ligneActionsTicket(!dejaBloque)] });
+  await interaction.update({ components: [ligneActionsTicket(!dejaBloque, priseDuMessage(interaction.message))] });
   await interaction.channel.send(
     dejaBloque
       ? "🔓丨Le ticket est débloqué, son auteur peut de nouveau écrire."
@@ -240,7 +394,7 @@ async function controlerTicketInactif(salon, botId, maintenant = Date.now()) {
       `⏳丨${MARQUEUR_AVERTISSEMENT_INACTIF} depuis 48 heures. Il sera fermé dans 24 heures s'il n'y a pas de nouveau message.`
     );
   } else if (action === "fermer") {
-    await salon.delete("Ticket inactif : fermé automatiquement");
+    await fermerTicket(salon, { raison: "Ticket inactif : fermé automatiquement" });
   }
   return action;
 }
@@ -287,7 +441,7 @@ async function controlerTicketVide(salon, botId, maintenant = Date.now()) {
       `⏳丨${MARQUEUR_AVERTISSEMENT_VIDE} : <@${idAuteur}>, écris ton problème ici dans les 5 minutes, sinon le ticket sera fermé automatiquement.`
     );
   } else if (action === "fermer") {
-    await salon.delete("Ticket vide : aucun message de l'auteur, fermé automatiquement");
+    await fermerTicket(salon, { raison: "Ticket vide : aucun message de l'auteur, fermé automatiquement" });
   }
   return action;
 }
@@ -340,6 +494,13 @@ module.exports = {
   envoyerPanneauTicket,
   ouvrirTicket,
   basculerBlocage,
+  prendreEnCharge,
+  fermerTicket,
+  trouverTicketOuvert,
+  ticketTopic,
+  priseDuMessage,
+  estBloque,
+  formaterTranscript,
   decisionInactivite,
   decisionTicketVide,
   controlerTicketVide,

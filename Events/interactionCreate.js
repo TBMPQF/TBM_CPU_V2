@@ -43,7 +43,7 @@ const { enregistrerAnniversaire, supprimerAnniversaire } = require("../interacti
 const { gererActionSuggestion, reinitialiserSalonSuggestions } = require("../interactions/suggestions");
 const { choisirSalonBingo, activerBingo, desactiverBingo, reinitialiserBingo, enregistrerSalonBingo } = require("../interactions/bingo");
 const { CANCEL_PREFIX, handleCancelSearch, rechercherApex, rechercherCod, ouvrirVocalApex, ouvrirVocalCod } = require("../interactions/recherche");
-const { ouvrirTicketDepuisMenu, ouvrirTicketAncienPanneau, demanderSuppressionTicket, supprimerSalonTicket, basculerVerrouTicket, demanderSalonTickets, publierPanneauTicket, demanderRoleTickets, reinitialiserTickets, enregistrerSalonTickets, enregistrerRoleTickets } = require("../interactions/tickets");
+const { ouvrirTicketDepuisMenu, ouvrirTicketAncienPanneau, demanderSuppressionTicket, supprimerSalonTicket, basculerVerrouTicket, prendreTicket, demanderSalonTickets, publierPanneauTicket, demanderRoleTickets, reinitialiserTickets, enregistrerSalonTickets, enregistrerRoleTickets } = require("../interactions/tickets");
 const { demanderSalonTwitch, afficherListeStreamers, demanderAjoutStreamer, demanderRetraitStreamer, demanderRoleTwitch, reinitialiserTwitch, choisirDelaiInactivite, enregistrerSalonTwitch, recevoirPseudoStreamer, enregistrerStreamer, retirerStreamer, enregistrerRoleTwitch } = require("../interactions/twitch");
 const { reclamerDailyXP, ouvrirRecuperationDaily, payerRecuperationCarriere, payerRecuperationFalconix, annulerRecuperationDaily, demanderSalonDaily, publierPanneauDaily, reinitialiserDaily, enregistrerSalonDaily } = require("../interactions/daily");
 
@@ -201,6 +201,7 @@ async function traiterInteraction(interaction, bot) {
     if (interaction.customId === "DELETE_TICKET") return demanderSuppressionTicket(interaction);
     if (interaction.customId === "VALID_DELETE") return supprimerSalonTicket(interaction);
     if (interaction.customId === "TICKET_LOCK") return basculerVerrouTicket(interaction);
+    if (interaction.customId === "TICKET_CLAIM") return prendreTicket(interaction);
 
     function disableComponents(components) {
       return components.map(row => {
