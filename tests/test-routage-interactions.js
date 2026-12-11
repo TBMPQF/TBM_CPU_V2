@@ -75,6 +75,7 @@ espionner(tickets, "ouvrirTicketAncienPanneau");
 espionner(tickets, "demanderSuppressionTicket");
 espionner(tickets, "supprimerSalonTicket");
 espionner(tickets, "basculerVerrouTicket");
+espionner(tickets, "prendreTicket");
 espionner(tickets, "demanderSalonTickets");
 espionner(tickets, "publierPanneauTicket");
 espionner(tickets, "demanderRoleTickets");
@@ -172,6 +173,7 @@ const routes = [
   ["DELETE_TICKET", "demanderSuppressionTicket"],
   ["VALID_DELETE", "supprimerSalonTicket"],
   ["TICKET_LOCK", "basculerVerrouTicket"],
+  ["TICKET_CLAIM", "prendreTicket"],
   ["TICKET_BUTTON", "demanderSalonTickets"],
   ["TICKET_PUSH", "publierPanneauTicket", { bot: true }],
   ["TICKET_ROLE", "demanderRoleTickets"],
