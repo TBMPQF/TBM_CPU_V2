@@ -48,6 +48,10 @@ const daily = require(path.join(RACINE, "interactions", "daily.js"));
 const reglages = require(path.join(RACINE, "interactions", "reglages.js"));
 const unmute = require(path.join(RACINE, "interactions", "unmute.js"));
 const sanctions = require(path.join(RACINE, "interactions", "sanctions.js"));
+const concours = require(path.join(RACINE, "interactions", "concours.js"));
+espionner(concours, "creerConcours");
+espionner(concours, "participerConcours");
+espionner(concours, "relancerTirage");
 const erreurs = require(path.join(RACINE, "utils", "erreursInteraction.js"));
 
 espionner(suggestions, "reinitialiserSalonSuggestions");
@@ -208,6 +212,9 @@ const routes = [
   ["UNMUTE_RAISON_111111111111111111_222222222222222222", "unmuteAvecRaison", { composant: "modal" }],
   ["SANCTION_TYPE_111111111111111111", "choisirSanction", { composant: "string" }],
   ["SANCTION_RAISON_timeout60_111111111111111111", "appliquerSanction", { composant: "modal" }],
+  ["CONCOURS_CREER_MODAL", "creerConcours", { composant: "modal" }],
+  ["CONCOURS_PARTICIPER", "participerConcours", { composant: "button" }],
+  ["CONCOURS_RELANCER", "relancerTirage", { composant: "button" }],
 ];
 for (const [customId, attendu, options = {}] of routes) {
   test(`${customId} → ${attendu}`, async () => {

@@ -87,7 +87,7 @@ test("rôle : absent, @everyone et rôle trop haut sont refusés ; un rôle sous
 });
 
 // Les réglages qui passaient par un message tapé dans le salon ne doivent plus avoir de collecteur.
-for (const module of ["interactions/daily.js", "interactions/tickets.js", "interactions/twitch.js", "interactions/bingo.js", "interactions/reglages.js", "interactions/unmute.js", "interactions/sanctions.js", "Events/interactionCreate.js"]) {
+for (const module of ["interactions/daily.js", "interactions/tickets.js", "interactions/twitch.js", "interactions/bingo.js", "interactions/reglages.js", "interactions/unmute.js", "interactions/sanctions.js", "interactions/concours.js", "Events/interactionCreate.js"]) {
   test(`${module} : aucun collecteur de messages (réponse tapée dans le salon)`, () => {
     const source = fs.readFileSync(path.join(__dirname, "..", module), "utf8");
     assert.strictEqual(source.includes("createMessageCollector"), false);

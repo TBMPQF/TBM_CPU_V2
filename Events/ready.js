@@ -19,6 +19,7 @@ const { networkInterfaces, hostname } = require("os");
 const { startComplianceTicker } = require("../utils/complianceTicker");
 const ApexStats = require("../models/apexStats");
 const { demarrerTaches } = require("../utils/taches");
+const { demarrerEcheances } = require("../utils/echeances");
 const { demarrerActivite } = require("../utils/activite");
 const { renommerSiChange } = require("../utils/renommage");
 const { mettreAJourSalonEnLigne } = require("../utils/salonEnLigne");
@@ -417,6 +418,8 @@ module.exports = {
 
     // Tâches automatiques : rappel Daily, le saviez-vous, rapport d'erreurs, tickets vides et tickets inactifs.
     demarrerTaches(bot);
+    // Fin des concours : vérifiée toutes les 30 secondes.
+    demarrerEcheances(bot);
 
     // Activité du bot : rotation normale, remplacée par le score du PSG pendant ses matchs.
     demarrerActivite(bot);

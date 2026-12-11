@@ -1,0 +1,30 @@
+"use strict";
+// Échéances automatiques : la fin des concours est vérifiée toutes les 30 secondes.
+// Un redémarrage rattrape les échéances passées pendant l'arrêt, car elles restent enregistrées en base.
+const { terminerConcoursEchus } = require("./concours");
+
+const PERIODE_ECHEANCES_MS = 30 * 1000;
+let demarre = false;
+
+function demarrerEcheances(bot) {
+  if (demarre) return;
+  demarre = true;
+
+  let enCours = false;
+  const passage = async () => {
+    if (enCours) return;
+    enCours = true;
+    try {
+      await terminerConcoursEchus(bot, Date.now());
+    } catch (erreur) {
+      console.error("[ECHEANCES] Concours :", erreur);
+    } finally {
+      enCours = false;
+    }
+  };
+
+  setTimeout(passage, 15 * 1000);
+  setInterval(passage, PERIODE_ECHEANCES_MS);
+}
+
+module.exports = { demarrerEcheances };

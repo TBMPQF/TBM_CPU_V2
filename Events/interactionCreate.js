@@ -37,6 +37,7 @@ const { gererSalonRoles } = require("../interactions/salonRoles");
 const { demanderSalonBienvenue, enregistrerSalonBienvenue, demanderSalonImplications, enregistrerSalonImplications, demanderSalonIdees, enregistrerSalonIdees, demanderSalonAnnonces, enregistrerSalonAnnonces, demanderRoleBienvenue, enregistrerRoleBienvenue, demanderRoleReglement, enregistrerRoleReglement } = require("../interactions/reglages");
 const { ouvrirRaisonUnmute, unmuteAvecRaison, PREFIXE_UNMUTE } = require("../interactions/unmute");
 const { choisirSanction, appliquerSanction, PREFIXE_TYPE_SANCTION, PREFIXE_RAISON_SANCTION } = require("../interactions/sanctions");
+const { creerConcours, participerConcours, relancerTirage } = require("../interactions/concours");
 const { gererActionSuggestion, reinitialiserSalonSuggestions } = require("../interactions/suggestions");
 const { choisirSalonBingo, activerBingo, desactiverBingo, reinitialiserBingo, enregistrerSalonBingo } = require("../interactions/bingo");
 const { CANCEL_PREFIX, handleCancelSearch, rechercherApex, rechercherCod, ouvrirVocalApex, ouvrirVocalCod } = require("../interactions/recherche");
@@ -161,6 +162,11 @@ async function traiterInteraction(interaction, bot) {
     // Sanctions : le menu choisit la sanction, la fenêtre demande la raison
     if (interaction.isStringSelectMenu() && interaction.customId.startsWith(PREFIXE_TYPE_SANCTION)) return choisirSanction(interaction);
     if (interaction.isModalSubmit() && interaction.customId.startsWith(PREFIXE_RAISON_SANCTION)) return appliquerSanction(interaction);
+
+    // Concours : formulaire en modale, participation par bouton, relance du tirage par un modérateur
+    if (interaction.isModalSubmit() && interaction.customId === "CONCOURS_CREER_MODAL") return creerConcours(interaction);
+    if (interaction.isButton() && interaction.customId === "CONCOURS_PARTICIPER") return participerConcours(interaction);
+    if (interaction.isButton() && interaction.customId === "CONCOURS_RELANCER") return relancerTirage(interaction);
 
     // Gérer les rôles des utilisateurs
     async function handleRole(interaction, member, roleID, roleName) {
