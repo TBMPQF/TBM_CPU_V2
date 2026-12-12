@@ -4,6 +4,7 @@ const ServerConfig = require("./models/serverConfig");
 const User = require("./models/experience");
 const { unmuteRequests } = require("./models/shared");
 const { enregistrerEntree } = require("./utils/casier");
+const { marquerSuppressionAutomod, annulerMarqueSuppressionAutomod } = require("./utils/audit");
 
 const VIP_ROLE_IDS = ["717122082663694506"]
 const LONG_FORBIDDEN = [
@@ -136,10 +137,10 @@ async function createMutedRole(guild) {
   return muteRole;
 }
 // Un message interdit ajoute un avertissement au casier, en une seule écriture atomique, avec sa trace.
-async function handleWarning(user, guild) {
+async function handleWarning(user, guild, contenu = "") {
   return enregistrerEntree(
     { userId: user.id, guildId: guild.id, userName: user.username, guildName: guild.name },
-    { type: "automod", detail: "", raison: "Message contenant des propos interdits, supprimé", auteurId: "", auteurNom: "Automod" },
+    { type: "automod", detail: contenu.slice(0, 300), raison: "Message contenant des propos interdits, supprimé", auteurId: "", auteurNom: "Automod" },
     { compte: 1 }
   );
 }
@@ -243,11 +244,13 @@ async function filterMessage(message) {
     // Pas de contenu interdit → ignore
     if (!containsForbiddenContent(message.content)) return false;
 
-    // On supprime le message (si possible)
-    await message.delete().catch(() => {});
+    // On supprime le message (si possible). Son texte part au casier : le journal d'audit ne le republie pas.
+    marquerSuppressionAutomod(message.id);
+    const supprime = await message.delete().then(() => true).catch(() => false);
+    if (!supprime) annulerMarqueSuppressionAutomod(message.id);
 
     // Warn + feedback
-    const warning = await handleWarning(message.author, message.guild);
+    const warning = await handleWarning(message.author, message.guild, message.content);
     await sendWarningMessage(message.channel, member, warning);
 
     // 3e avertissement → mute + log + message public

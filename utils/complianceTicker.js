@@ -3,7 +3,7 @@ const ComplianceQueue  = require("../models/complianceQueue");
 const ServerConfig     = require("../models/serverConfig");
 const ServerRoleMenu   = require("../models/serverRoleMenu");
 const { enGras } = require("./typographie");
-const TBM_SERVER_ID = "716810235985133568";
+const { SERVEUR_TBM_ID } = require("./serveurs");
 
 const gameRoleCache = new Map();
 const GAME_ROLE_CACHE_TTL_MS = 15 * 60 * 1000;
@@ -118,7 +118,7 @@ async function sendKickLog(guild, member, sc, doc, state) {
 }
 async function processOne(bot, doc) {
   const guild = bot.guilds.cache.get(doc.serverID);
-  if (!guild || guild.id !== TBM_SERVER_ID) {
+  if (!guild || guild.id !== SERVEUR_TBM_ID) {
     await ComplianceQueue.deleteOne({ _id: doc._id });
     return;
   }
@@ -174,7 +174,7 @@ function startComplianceTicker(bot) {
   const run = async () => {
     const now = Date.now();
     const batch = await ComplianceQueue.find({
-      serverID: TBM_SERVER_ID,
+      serverID: SERVEUR_TBM_ID,
       $or: [
         { reminded: false, remindAt: { $lte: new Date(now) } },
         { deadlineAt: { $lte: new Date(now) } }

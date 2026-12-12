@@ -225,6 +225,12 @@ function ticketTopic(idMembre) {
   return `Ticket ouvert par <@${idMembre}>`;
 }
 
+// Les salons de ticket ouverts par ce membre, quelle que soit leur catégorie : le sujet du salon désigne son auteur.
+function ticketsOuvertsDe(guild, idMembre) {
+  const sujet = ticketTopic(idMembre);
+  return [...guild.channels.cache.values()].filter((salon) => salon.topic === sujet);
+}
+
 function idTicketDuSalon(salon) {
   return salon.topic?.match(/<@!?(\d+)>/)?.[1] ?? null;
 }
@@ -498,6 +504,7 @@ module.exports = {
   fermerTicket,
   trouverTicketOuvert,
   ticketTopic,
+  ticketsOuvertsDe,
   priseDuMessage,
   estBloque,
   formaterTranscript,

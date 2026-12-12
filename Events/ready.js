@@ -11,6 +11,7 @@ const Music = require("../models/music")
 const SearchMateMessage = require('../models/searchMate');
 const userChannels = require('../models/userChannels');
 const VocalChannel = require('../models/vocalGames');
+const { SERVEUR_TBM_ID } = require('../utils/serveurs');
 const { restaurerSuiviVocal, initializeXpDistributionInterval } = require('../models/shared');
 const { verifierEtLancerJeuxBingo } = require('../bingoFunctions');
 const fs = require('fs');
@@ -75,7 +76,7 @@ module.exports = {
 
     // Lancer le Bingo + la vérif Twitch
     verifierEtLancerJeuxBingo(bot);
-    const serverId = '716810235985133568';
+    const serverId = SERVEUR_TBM_ID;
     
     //Reprise du suivi vocal (temps et XP) des membres déjà en vocal, là où le bot s'était arrêté : voir models/shared.js
     for (const [, guild] of bot.guilds.cache) {
@@ -234,7 +235,7 @@ module.exports = {
     );
 
     //Interval pour mettre a jour le salon vocal Minecraft
-    const TBMPQF_SERVER_ID = '716810235985133568';
+    const TBMPQF_SERVER_ID = SERVEUR_TBM_ID;
     setInterval(async () => {
       const server = bot.guilds.cache.get(TBMPQF_SERVER_ID);
       updateCategoryMinecraft(server);
@@ -327,7 +328,7 @@ module.exports = {
             }
           }
         // Envoi sur mon discord pour m'informer d'un nouveau serveur
-        const TBMPQFGuild = bot.guilds.cache.get('716810235985133568')
+        const TBMPQFGuild = bot.guilds.cache.get(SERVEUR_TBM_ID)
         const TBMPQFChannelLog = TBMPQFGuild.channels.cache.get('838440585341566996');
         const NewServerInfo = new EmbedBuilder()
           .setAuthor({
@@ -368,7 +369,7 @@ module.exports = {
       const host = hostname();
       return isLocal ? `Local (${host})` : `Serveur (${host})`;
     }
-    const myServerID = '716810235985133568';
+    const myServerID = SERVEUR_TBM_ID;
     bot.guilds.cache.forEach((server) => {
       if (server.id === myServerID) {
         ServerConfig.findOne({ serverID: server.id })

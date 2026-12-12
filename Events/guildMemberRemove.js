@@ -2,26 +2,21 @@ const { EmbedBuilder, ChannelType } = require("discord.js");
 const ServerConfig = require("../models/serverConfig");
 const User = require("../models/experience");
 const messagesRandom = require("../models/messageRandom");
+// Modèles chargés directement : un chemin faux fait échouer le démarrage, au lieu de désactiver le nettoyage en silence.
+const SearchMateMessage = require("../models/searchMate");
+const Suggestion = require("../models/suggestion");
+const VocalChannel = require("../models/vocalGames");
+const Warning = require("../models/warns");
+const ApexStats = require("../models/apexStats");
+const TwitchStreamers = require("../models/TwitchStreamers");
+const { ticketsOuvertsDe, fermerTicket } = require("../utils/tickets");
 
-function safeRequire(path) {
-  try { return require(path); }
-  catch { return null; }
-}
 async function silent(promise) {
   try { return await promise; } catch { return null; }
 }
 function now() { return new Date(); }
 
-const SearchMateMessage  = safeRequire("../models/SearchMateMessage");
-const Suggestion         = safeRequire("../models/suggestion");
-const Ticket             = safeRequire("../models/ticket");
-const OpenVocal          = safeRequire("../models/openVocal");
-const Warning            = safeRequire("../models/warns");
-const ApexStats          = safeRequire("../models/ApexStats");
-const TwitchStreamers    = safeRequire("../models/TwitchStreamers");
-
 async function cleanupSearchMate(member, bot) {
-  if (!SearchMateMessage) return;
   const docs = await silent(SearchMateMessage.find({ userId: member.id, guildId: member.guild.id })) || [];
   for (const doc of docs) {
     const ch = bot.channels.cache.get(doc.channelId);
@@ -33,65 +28,32 @@ async function cleanupSearchMate(member, bot) {
   await silent(SearchMateMessage.deleteMany({ userId: member.id, guildId: member.guild.id }));
 }
 async function cleanupSuggestions(member) {
-  if (!Suggestion) return;
-  const filters = [
-    { userId: member.id, guildId: member.guild.id },
-    { authorId: member.id, guildId: member.guild.id },
-    { userId: member.id, serverID: member.guild.id },
-    { authorId: member.id, serverID: member.guild.id },
-  ];
-  for (const f of filters) await silent(Suggestion.deleteMany(f));
+  await silent(Suggestion.deleteMany({ userID: member.id, serverID: member.guild.id }));
 }
-async function cleanupTickets(member, bot) {
-  if (!Ticket) return;
-  
-  const candidates =
-    (await silent(Ticket.find({ openerId: member.id, guildId: member.guild.id }))) ||
-    (await silent(Ticket.find({ userId: member.id, guildId: member.guild.id }))) ||
-    (await silent(Ticket.find({ openerId: member.id, serverID: member.guild.id }))) ||
-    (await silent(Ticket.find({ userId: member.id, serverID: member.guild.id }))) ||
-    [];
-
-  for (const t of candidates) {
-    const ids = [t.channelId, t.voiceChannelId].filter(Boolean);
-    for (const cid of ids) {
-      const ch = bot.channels.cache.get(cid);
-      if (ch) await silent(ch.delete("Suppression automatique: membre quitté le serveur."));
+// Les tickets ouverts par le membre sont fermés comme les autres : le transcript part dans les logs avant la suppression du salon.
+async function cleanupTickets(member) {
+  for (const salon of ticketsOuvertsDe(member.guild, member.id)) {
+    await silent(fermerTicket(salon, { par: null, raison: "Suppression automatique : membre parti du serveur." }));
+  }
+}
+// Les salons vocaux créés par le membre (recherche de partenaires) disparaissent avec lui.
+async function cleanupVocals(member, bot) {
+  const docs = await silent(VocalChannel.find({ userId: member.id, guildId: member.guild.id })) || [];
+  for (const doc of docs) {
+    const ch = bot.channels.cache.get(doc.channelId);
+    if (ch && ch.type === ChannelType.GuildVoice) {
+      await silent(ch.delete("Suppression auto (créateur parti du serveur)."));
     }
   }
-  await silent(Ticket.deleteMany({ openerId: member.id, guildId: member.guild.id }));
-  await silent(Ticket.deleteMany({ userId: member.id,   guildId: member.guild.id }));
-  await silent(Ticket.deleteMany({ openerId: member.id, serverID: member.guild.id }));
-  await silent(Ticket.deleteMany({ userId: member.id,   serverID: member.guild.id }));
-}
-async function cleanupOpenVocals(member, bot) {
-  if (!OpenVocal) return;
-  const docs =
-    (await silent(OpenVocal.find({ ownerId: member.id, serverId: member.guild.id }))) ||
-    (await silent(OpenVocal.find({ ownerId: member.id, guildId:  member.guild.id }))) ||
-    [];
-
-  for (const d of docs) {
-    if (d.channelId) {
-      const ch = bot.channels.cache.get(d.channelId);
-      if (ch && ch.type === ChannelType.GuildVoice) {
-        await silent(ch.delete("Suppression auto (owner quitté)."));
-      }
-    }
-  }
-  await silent(OpenVocal.deleteMany({ ownerId: member.id, serverId: member.guild.id }));
-  await silent(OpenVocal.deleteMany({ ownerId: member.id, guildId:  member.guild.id }));
+  await silent(VocalChannel.deleteMany({ userId: member.id, guildId: member.guild.id }));
 }
 async function cleanupWarns(member) {
-  if (!Warning) return;
   await silent(Warning.deleteMany({ userId: member.id, guildId: member.guild.id }));
 }
 async function cleanupApexStats(member) {
-  if (!ApexStats) return;
   await silent(ApexStats.deleteMany({ discordId: member.id }));
 }
 async function cleanupTwitchLink(member) {
-  if (!TwitchStreamers) return;
   await silent(TwitchStreamers.deleteMany({ discordUserID: member.id, serverID: member.guild.id }));
 }
 
@@ -112,8 +74,8 @@ module.exports = {
     await Promise.allSettled([
       cleanupSearchMate(member, bot),
       cleanupSuggestions(member),
-      cleanupTickets(member, bot),
-      cleanupOpenVocals(member, bot),
+      cleanupTickets(member),
+      cleanupVocals(member, bot),
       cleanupWarns(member),
       cleanupApexStats(member),
       cleanupTwitchLink(member),

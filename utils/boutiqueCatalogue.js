@@ -1,6 +1,6 @@
 "use strict";
 // Catalogue de la boutique : types d'articles, catalogue par défaut et règles de saisie.
-// Module sans dépendance à Discord ni à la base de données : il se teste seul (voir tests/test-boutique.js).
+// Module sans dépendance à Discord ni à la base de données : il se charge seul, sans bot ni MongoDB.
 
 const HEURE_MS = 60 * 60 * 1000;
 
