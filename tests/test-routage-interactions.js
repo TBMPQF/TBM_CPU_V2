@@ -126,6 +126,29 @@ espionner(unmute, "ouvrirRaisonUnmute");
 espionner(unmute, "unmuteAvecRaison");
 erreurs.signalerErreur = async (interaction, erreur) => { signalements.push(erreur); };
 
+// Fin anticipée et suite de la chaîne : la réclamation d'Apex (gererApexStats) est le dernier gestionnaire consulté
+// avant la fin ; un bloc qui s'arrête n'y arrive jamais, un bloc qui ne s'arrête pas y arrive.
+const { Collection } = require("discord.js");
+const updateconfigEmbed = require(path.join(RACINE, "utils", "updateconfigEmbed.js"));
+espionner(updateconfigEmbed, "updateConfigEmbed");
+const menuReset = require(path.join(RACINE, "utils", "menuReset.js"));
+espionner(menuReset, "reinitialiserMenu");
+const apexStats = require(path.join(RACINE, "interactions", "apexStats.js"));
+let observerApex = false;
+apexStats.gererApexStats = async () => {
+  if (observerApex) appels.push("gererApexStats");
+  return false;
+};
+const interactionSetConfigModule = require(path.join(RACINE, "Events", "interactionsetconfig.js"));
+interactionSetConfigModule.execute = async () => {
+  appels.push("setconfig");
+};
+// Base factice : les lectures renvoient docServeur (null par défaut), les écritures ne font rien.
+const ServerConfig = require(path.join(RACINE, "models", "serverConfig.js"));
+let docServeur = null;
+ServerConfig.findOne = async () => docServeur;
+ServerConfig.findOneAndUpdate = async () => null;
+
 // Les espions doivent être en place avant le chargement : interactionCreate.js lit ces fonctions à ce moment-là.
 const interactionCreate = require(INTERACTION_CREATE);
 const bot = { commands: new Map() };
@@ -267,6 +290,63 @@ test("identifiant sans route : rien n'est appelé, rien n'est signalé", async (
   assert.deepStrictEqual(appels, []);
   assert.deepStrictEqual(signalements.map((erreur) => erreur.message), []);
   assert.deepStrictEqual(interaction.reponses, []);
+});
+
+// Cas de fin anticipée et de suite (voir les espions ci-dessus).
+function testAvecApex(nom, fonction) {
+  test(nom, async () => {
+    observerApex = true;
+    try {
+      await fonction();
+    } finally {
+      observerApex = false;
+    }
+  });
+}
+
+testAvecApex("LOG_DESAC : le salon est réinitialisé, puis la chaîne continue jusqu'à la réclamation d'Apex", async () => {
+  const interaction = fausseInteraction("LOG_DESAC", { composant: "button" });
+  await interactionCreate.execute(interaction, bot);
+  assert.deepStrictEqual(appels, ["updateConfigEmbed", "gererApexStats"]);
+  assert.deepStrictEqual(signalements.map((erreur) => erreur.message), []);
+});
+
+testAvecApex("LOG_BUTTON sans salon texte : la chaîne s'arrête, Apex n'est pas consulté", async () => {
+  const interaction = { ...fausseInteraction("LOG_BUTTON", { composant: "button" }), guild: { id: "serveur", channels: { cache: new Collection() } } };
+  await interactionCreate.execute(interaction, bot);
+  assert.deepStrictEqual(appels, []);
+  assert.deepStrictEqual(interaction.reponses, []);
+  assert.deepStrictEqual(signalements.map((erreur) => erreur.message), []);
+});
+
+testAvecApex("panneau de rôles obsolète : réponse de dépannage, la chaîne s'arrête", async () => {
+  const interaction = fausseInteraction("RoleCustomID", { composant: "string" });
+  await interactionCreate.execute(interaction, bot);
+  assert.deepStrictEqual(appels, ["reinitialiserMenu"]);
+  assert.strictEqual(interaction.reponses.length, 1);
+  assert.match(interaction.reponses[0].content, /n'est plus géré/);
+});
+
+testAvecApex("menu /setconfig : la commande est lancée, puis la chaîne continue jusqu'à Apex", async () => {
+  const interaction = fausseInteraction(interactionSetConfigModule.name, { composant: "string" });
+  await interactionCreate.execute(interaction, bot);
+  assert.deepStrictEqual(appels, ["setconfig", "gererApexStats"]);
+});
+
+testAvecApex("validation du règlement : rôle donné, réponse de succès, la chaîne continue jusqu'à Apex", async () => {
+  docServeur = { roleReglementID: "r1" };
+  try {
+    const interaction = {
+      ...fausseInteraction("VALID_REGL", { composant: "button" }),
+      guild: { id: "serveur", roles: { cache: new Collection([["r1", { id: "r1" }]]) } },
+      member: { roles: { cache: new Collection(), add: async () => appels.push("roles.add") } },
+    };
+    await interactionCreate.execute(interaction, bot);
+    assert.deepStrictEqual(appels, ["roles.add", "gererApexStats"]);
+    assert.deepStrictEqual(interaction.reponses.map((reponse) => reponse.content), ["✅ Règlement validé. Bienvenue !"]);
+  } finally {
+    docServeur = null;
+  }
 });
 
 async function executerTests() {
