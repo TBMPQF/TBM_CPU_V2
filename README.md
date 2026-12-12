@@ -8,9 +8,9 @@ Bot Discord by TBMPQF, n'hésitez pas a venir sur Discord pour de plus amples in
 - Ajouter le champ correspondant dans le filtre JSON (`'{ ... }'`), en utilisant `$nom`
 - jq échappe les valeurs : pas besoin de se soucier des guillemets dans les secrets
 
-## Ajouté la variable dans portainer
-- Dans la stack TBM_CPU_V2, ajouter la variable d'environnement correspondante à la valeur de la nouvelle entrée du config.json
-- Redémarrer la stack avec '*Re-pull image and redeploy*' cochée
+## Ajouter la variable dans Dockhand
+- Dans la stack '*tbm-cpu-v2*', ajouter la variable d'environnement correspondante à la valeur de la nouvelle entrée du config.json
+- Redémarrer la stack avec '*Enregistrer et deployer*'
 
 ## Recherche YouTube refusée (« pas un robot »)
 Si les logs affichent `[MUSIC] … pas un robot`, YouTube refuse les requêtes du serveur. Le remède le plus efficace : les cookies d'un compte YouTube dédié (à ne pas utiliser avec un compte personnel).
