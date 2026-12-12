@@ -1,12 +1,10 @@
 const { EmbedBuilder, ChannelType, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require("discord.js");
 const Discord = require("discord.js");
 const loadSlashCommands = require("../handlers/loaders/loadSlashCommands");
-const fetch = require("node-fetch");
 const config = require("../config.json");
 const ServerConfig = require("../models/serverConfig");
 const ServerRole = require("../models/serverRole");
 const User = require("../models/experience");
-const MINECRAFT_SERVER_DOMAIN = config.serveurMinecraftDOMAIN;
 const Music = require("../models/music")
 const SearchMateMessage = require('../models/searchMate');
 const userChannels = require('../models/userChannels');
@@ -22,7 +20,7 @@ const ApexStats = require("../models/apexStats");
 const { demarrerTaches } = require("../utils/taches");
 const { demarrerEcheances } = require("../utils/echeances");
 const { demarrerActivite } = require("../utils/activite");
-const { renommerSiChange } = require("../utils/renommage");
+const { demarrerSuiviMinecraft } = require("../utils/minecraft");
 const { mettreAJourSalonEnLigne } = require("../utils/salonEnLigne");
 const { demarrerFootball } = require("../utils/football");
 const { COMMIT } = require("../utils/version");
@@ -234,12 +232,12 @@ module.exports = {
         `${dateHeureFrancaise}\n`
     );
 
-    //Interval pour mettre a jour le salon vocal Minecraft
+    // Salon Minecraft : un seul minuteur, géré par utils/minecraft.js (au plus une interrogation toutes les 5 min).
     const TBMPQF_SERVER_ID = SERVEUR_TBM_ID;
-    setInterval(async () => {
-      const server = bot.guilds.cache.get(TBMPQF_SERVER_ID);
-      updateCategoryMinecraft(server);
-    }, 60000);
+    demarrerSuiviMinecraft({
+      domaine: config.serveurMinecraftDOMAIN,
+      obtenirServeur: () => bot.guilds.cache.get(TBMPQF_SERVER_ID),
+    });
     //Interval pour mettre a jour le salon vocal membre connecté
     setInterval(async () => {
       const server = bot.guilds.cache.get(TBMPQF_SERVER_ID);
@@ -444,92 +442,6 @@ module.exports = {
     startTwitchCheck(bot);
   },
 };
-
-// Mise a jour du nombre de joueurs sur le serveur Minecraft
-let consecutiveFailures = 0;
-const MAX_RETRIES = 5;
-const BASE_DELAY = 180000; // 3 minutes
-const LOG_EVERY_N_FAILURES = 3;
-let lastErrorType = null;
-
-async function updateCategoryMinecraft(server, retryCount = 0) {
-  try {
-    const category = server.channels.cache.find(channel =>
-      channel.type === ChannelType.GuildCategory &&
-      channel.name.startsWith("丨MINECRAFT丨")
-    );
-
-    if (!category) return;
-
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 10000);
-
-    const response = await fetch(
-      `https://api.mcsrvstat.us/3/${MINECRAFT_SERVER_DOMAIN}`,
-      { signal: controller.signal }
-    );
-
-    clearTimeout(timeout);
-
-    if (!response.ok) {
-      throw new Error(`HTTP_${response.status}`);
-    }
-
-    const data = await response.json();
-
-    if (data.online) {
-      const playerCount = data.players?.online ?? 0;
-      const maxPlayers = data.players?.max ?? "?";
-
-      await renommerSiChange(category, `丨MINECRAFT丨 ${playerCount} / ${maxPlayers}`);
-
-      if (consecutiveFailures > 0) {
-        console.log("[MINECRAFT] Serveur de nouveau accessible, état rétabli.");
-      }
-
-      consecutiveFailures = 0;
-      lastErrorType = null;
-      return;
-    }
-
-    await renommerSiChange(category, `丨MINECRAFT丨 OFFLINE`);
-    consecutiveFailures = 0;
-    lastErrorType = null;
-
-  } catch (error) {
-    await handleFailure(server, retryCount, error);
-  }
-}
-async function handleFailure(server, retryCount, error) {
-  let errorType = "UNKNOWN";
-
-  if (error.name === "AbortError") errorType = "TIMEOUT";
-  else if (error.code === "ETIMEDOUT") errorType = "ETIMEDOUT";
-  else if (error.message?.startsWith("HTTP_")) errorType = error.message;
-  else if (error.code === "ENOTFOUND") errorType = "DNS";
-
-  consecutiveFailures++;
-
-  if (
-    consecutiveFailures === 1 ||
-    errorType !== lastErrorType ||
-    consecutiveFailures % LOG_EVERY_N_FAILURES === 0
-  ) {
-    console.warn(
-      `[MINECRAFT] Problème (${errorType}) — tentative ${consecutiveFailures}/${MAX_RETRIES}`
-    );
-  }
-
-  lastErrorType = errorType;
-
-  if (retryCount < MAX_RETRIES) {
-    const delay = BASE_DELAY * (retryCount + 1);
-    setTimeout(() => updateCategoryMinecraft(server, retryCount + 1), delay);
-  } else {
-    console.warn("[MINECRAFT] Trop d’échecs, pause prolongée (3h).");
-    setTimeout(() => updateCategoryMinecraft(server, 0), 3 * 60 * 60 * 1000);
-  }
-}
 
 // Check sécurité pour les resets Apex Legends
 async function safetyCheckApexResets() {
