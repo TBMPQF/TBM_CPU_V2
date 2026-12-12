@@ -4,6 +4,7 @@ const { ActionRowBuilder, EmbedBuilder, MessageFlags, StringSelectMenuBuilder } 
 const Boutique = require("../models/boutique");
 const User = require("../models/experience");
 const bingo = require("../bingoFunctions");
+const { journaliserAchat } = require("./journalBoutique");
 const { enGras } = require("./typographie");
 const {
   HEURE_MS,
@@ -266,6 +267,15 @@ async function acheter(interaction, bot) {
 
   try {
     const bilan = await appliquerEffet({ article, guild: interaction.guild, membreID, bot, expireLe });
+    // Journal du fil « boutique » : il part sans attendre la réponse au membre, et ne peut ni la retarder ni annuler l'achat.
+    journaliserAchat({
+      guild: interaction.guild,
+      membre: interaction.user,
+      article,
+      profil: debite,
+      soldeAvant: (Number(debite.falconix) || 0) + article.prix,
+      bilan,
+    });
     return repondre(bilan);
   } catch (erreur) {
     await annulerAchat({ article, membreID, serverID, achatLe: maintenant });
