@@ -6,7 +6,7 @@ const {
 } = require("discord.js");
 const ServerConfig = require("../models/serverConfig");
 const Bingo = require("../models/bingo");
-const { buildBaseSelectMenuRow } = require("../utils/menuSetconfig");
+const { buildBaseSelectMenuRow, construireComposantsLog } = require("../utils/menuSetconfig");
 const { delaiInactiviteJours, decrireDelai, construireSelectDelai } = require("../utils/twitchInactivite");
 const { construireConfigSaviezVous } = require("../utils/saviezVous");
 const { chargerBoutique } = require("../utils/boutique");
@@ -114,30 +114,16 @@ module.exports = {
             - **𝐒uggestions ?** Tableau de post-it 💡
             - **𝐒ilences forcés ?** Tout est noté 🤫
             - **𝐄rreurs ?** 𝐔n fil ERROR, mis à jour toutes les 5 h 🛠️
+            - **𝐉ournaux ?** 𝐂oche ceux que tu veux garder, décoche les autres 🎛️
 
             📌 **𝐒alon actuel** : \`${serverConfig.logChannelName || "𝐍on défini"}\``
           )
           .setThumbnail("https://i.postimg.cc/ZKGSMjhv/Capture.png")
           .setColor("#b3c7ff");
 
-        const rowLog = new ActionRowBuilder().addComponents(
-          new ButtonBuilder()
-            .setCustomId("LOG_BUTTON")
-            .setEmoji(hasLogChannel ? "📝" : "➕")
-            .setLabel(hasLogChannel ? "𝐌odifier 𝐒alon" : "𝐀jouter 𝐒alon")
-            .setStyle(hasLogChannel ? ButtonStyle.Primary : ButtonStyle.Success),
-
-          new ButtonBuilder()
-            .setCustomId("LOG_DESAC")
-            .setEmoji("❌")
-            .setLabel("𝐑éinitialiser")
-            .setStyle(ButtonStyle.Danger)
-            .setDisabled(!hasLogChannel)
-        );
-
         return interaction.update({
           embeds: [embedLog],
-          components: [rowLog, buildBaseSelectMenuRow("after")]
+          components: construireComposantsLog(hasLogChannel, serverConfig.journauxDesactives),
         });
       }
 

@@ -8,6 +8,7 @@ const ServerConfig = require("../models/serverConfig");
 const User = require("../models/experience");
 const { enGras } = require("./typographie");
 const { formaterFalconix } = require("./boutiqueCatalogue");
+const { journalActif } = require("./journal");
 
 const NOM_FIL = "boutique";
 const AUTO_ARCHIVAGE_MINUTES = 10080; // une semaine d'inactivité avant archivage du fil
@@ -102,7 +103,7 @@ function construireEmbedAchat({ membre, article, profil, soldeAvant, bilan, clas
 async function journaliserAchat({ guild, membre, article, profil, soldeAvant, bilan }) {
   try {
     const configuration = await ServerConfig.findOne({ serverID: guild.id });
-    if (!configuration?.logChannelID) return false;
+    if (!configuration?.logChannelID || !journalActif(configuration, "boutique")) return false;
     const salon = guild.channels.cache.get(configuration.logChannelID);
     if (!salon) return false;
 

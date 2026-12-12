@@ -43,6 +43,8 @@ const serverConfigSchema = new mongoose.Schema({
   saviezVousMessageChannelID: { type: String, default: null },
   dailyMessageID: { type: String, default: null },
   dailyDernierEnvoi: { type: Date, default: null },
+  journauxDesactives: { type: [String], default: [] }, // clés des journaux coupés dans /setconfig ; absent de la liste = journal actif
+  connexionMessageID: { type: String, default: null }, // message « Je viens tout juste de me connecter », édité à chaque démarrage
 }, { versionKey: false, strict: true });
 
 module.exports = mongoose.model('ServerConfig', serverConfigSchema, 'Serveur Channels');

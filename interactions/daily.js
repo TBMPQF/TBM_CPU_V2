@@ -10,10 +10,11 @@ const messagesRandom = require("../models/messageRandom");
 const { createCanvas } = require("@napi-rs/canvas");
 const { chargerImageDistante, DUREE_AVATAR_MS } = require("../utils/imagesDistantes");
 const { menuSalon } = require("../utils/saisies");
+const { journalActif } = require("../utils/journal");
 
-async function getLogChannel(interaction) {
+async function getLogChannel(interaction, cle) {
   const conf = await ServerConfig.findOne({ serverID: interaction.guild.id });
-  if (!conf?.logChannelID) return null;
+  if (!conf?.logChannelID || !journalActif(conf, cle)) return null;
   return interaction.client.channels.cache.get(conf.logChannelID)
       || await interaction.client.channels.fetch(conf.logChannelID).catch(() => null);
 }
@@ -565,7 +566,7 @@ async function reclamerDailyXP(interaction, bot) {
 
   // 📋 LOG DAILY
   const serverInfo = await ServerConfig.findOne({ serverID: interaction.guild.id });
-  if (serverInfo && serverInfo.logChannelID) {
+  if (serverInfo && serverInfo.logChannelID && journalActif(serverInfo, "daily")) {
     const XPLOG = new EmbedBuilder()
       .setColor("Orange")
       .setAuthor({
@@ -696,7 +697,7 @@ async function payerRecuperationCarriere(interaction) {
   await syncRolesAfterStateChange(interaction.guild, interaction.member, prevPrestige, state.prestige, state.level);
 
   try {
-    const logChannel = await getLogChannel(interaction);
+    const logChannel = await getLogChannel(interaction, "rattrapageXp");
     if (logChannel) {
       const embed = new EmbedBuilder()
         .setColor("Orange")
@@ -785,7 +786,7 @@ async function payerRecuperationFalconix(interaction) {
   user.jetonsRattrapage = recuperee.jetonsRattrapage;
 
   try {
-    const logChannel = await getLogChannel(interaction);
+    const logChannel = await getLogChannel(interaction, "rattrapageFalconix");
     if (logChannel) {
       const falcAfter = Number(user.falconix) || 0;
 

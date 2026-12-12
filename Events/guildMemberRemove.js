@@ -10,6 +10,7 @@ const Warning = require("../models/warns");
 const ApexStats = require("../models/apexStats");
 const TwitchStreamers = require("../models/TwitchStreamers");
 const { ticketsOuvertsDe, fermerTicket } = require("../utils/tickets");
+const { journalActif } = require("../utils/journal");
 
 async function silent(promise) {
   try { return await promise; } catch { return null; }
@@ -81,7 +82,7 @@ module.exports = {
       cleanupTwitchLink(member),
     ]);
 
-    if (!serverConfig.logChannelID) return;
+    if (!serverConfig.logChannelID || !journalActif(serverConfig, "departs")) return;
 
     let timeOnServer = "`PAS DÉFINI`";
     if (userDoc?.joinedAt) {

@@ -56,7 +56,7 @@ module.exports = {
           { name: "Modérateur", value: `<@${auteur.id}>`, inline: true },
           { name: "Détail", value: `${resultat.avant} → ${resultat.apres} avertissement(s)`, inline: true },
         ],
-      }));
+      }), "avertissementsRetires");
 
       return await interaction.reply({
         content: enGras(`✅丨Retrait de ${resultat.retires} avertissement(s) pour ${utilisateur.tag}. Il en reste ${resultat.apres}. Un mute en cours n'est pas levé : il se lève avec le bouton d'unmute du journal.`),

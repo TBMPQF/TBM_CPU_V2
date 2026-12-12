@@ -5,6 +5,7 @@ const ServerConfig     = require("../models/serverConfig");
 const ServerRoleMenu   = require("../models/serverRoleMenu");
 const { enGras } = require("./typographie");
 const { SERVEUR_TBM_ID } = require("./serveurs");
+const { journalActif } = require("./journal");
 
 const gameRoleCache = new Map();
 const GAME_ROLE_CACHE_TTL_MS = 15 * 60 * 1000;
@@ -63,7 +64,7 @@ async function sendKickLog(guild, member, sc, doc, state) {
   const logChannel = sc?.logChannelID
     ? guild.channels.cache.get(sc.logChannelID)
     : null;
-  if (!logChannel) return;
+  if (!logChannel || !journalActif(sc, "conformite")) return;
 
   const missing = [];
   if (!state.reglementOk) missing.push("📜 Règlement");
