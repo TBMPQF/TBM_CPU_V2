@@ -1,6 +1,8 @@
 // Données du match du PSG : football-data.org (API v4). L'offre gratuite couvre la Ligue 1 et la Ligue des champions.
 // Le jeton part dans l'en-tête X-Auth-Token. L'offre gratuite accepte 10 requêtes par minute, sans plafond journalier.
 // Les réponses sont ramenées au format que lit le suivi (utils/football.js).
+const { requeteJson } = require("./http");
+
 const URL_BASE = "https://api.football-data.org/v4";
 const PSG_ID = 524;
 
@@ -42,15 +44,11 @@ function normaliser(match) {
 
 // Une requête. Les refus sont annotés pour que le suivi réagisse : accès refusé par l'offre, ou quota dépassé.
 async function requete(jeton, chemin, params) {
-  // Chargé à l'appel : le calcul du suivi reste utilisable sans cette dépendance réseau (tests).
-  const axios = require("axios");
   try {
-    const res = await axios.get(`${URL_BASE}${chemin}`, {
+    return await requeteJson(`${URL_BASE}${chemin}`, {
       headers: { "X-Auth-Token": jeton },
       params,
-      timeout: 10_000,
     });
-    return res.data;
   } catch (erreur) {
     const statut = erreur.response?.status;
     const detail = erreur.response?.data?.message ?? erreur.message;

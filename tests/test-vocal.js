@@ -8,9 +8,8 @@ const path = require("path");
 const RACINE = path.join(__dirname, "..");
 const MIN = 60 * 1000;
 
-// Bibliothèques réelles chargées avant de figer le temps et les minuteurs.
+// Bibliothèque réelle chargée avant de figer le temps et les minuteurs.
 const { ChannelType } = require("discord.js");
-require("moment-timezone");
 
 // Horloge et minuteurs virtuels. Tirage d'XP fixe : base 5, soit 5 XP par tirage.
 let t = 0;
