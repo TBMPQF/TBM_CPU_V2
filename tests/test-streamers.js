@@ -11,10 +11,8 @@ const JOUR = 24 * 60 * 60 * 1000;
 const T0 = Date.parse("2026-01-01T12:00:00Z");
 
 // Twitch : aucun appel réseau. twitch.js reçoit une erreur et répond « inconnu » (null), sans inventer de statut.
-const axios = require("axios");
 const horsLigne = async () => { throw new Error("réseau désactivé (test)"); };
-axios.get = horsLigne;
-axios.post = horsLigne;
+globalThis.fetch = horsLigne;
 
 // config.json est généré au démarrage du conteneur : on le remplace avant le chargement de twitch.js.
 const CONFIG = path.join(RACINE, "config.json");
