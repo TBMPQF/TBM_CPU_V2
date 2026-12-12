@@ -5,7 +5,7 @@ services:
     container_name: tbm-cpu-v2
     hostname: tbm-cpu-v2
     env_file:
-      - .env
+      - .env.dockhand
     volumes:
       - tbm-cpu-v2:/data/logs
     networks:
