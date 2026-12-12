@@ -1,5 +1,6 @@
 // Bingo : choix du salon, activation, désactivation et réinitialisation de l'annonce.
 // Le dispatch reste dans Events/interactionCreate.js : ce module ne contient que les actions.
+const { journaliserErreur } = require("../utils/erreurs");
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } = require("discord.js");
 const Bingo = require("../models/bingo");
 const ServerConfig = require("../models/serverConfig");
@@ -158,7 +159,7 @@ async function enregistrerSalonBingo(interaction) {
         .setStyle(ButtonStyle.Secondary)
     );
 
-    await panneau.edit({ embeds: [newEmbed], components: [row] }).catch(() => {});
+    await panneau.edit({ embeds: [newEmbed], components: [row] }).catch(journaliserErreur("bingo : mise à jour du panneau"));
   }
   return interaction.update({ content: `🤘丨𝐒alon mis à jour : **${salon.name}**.`, components: [] });
 }

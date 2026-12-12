@@ -1,3 +1,4 @@
+const { journaliserErreur } = require("../utils/erreurs");
 const { AttachmentBuilder, EmbedBuilder } = require("discord.js");
 const User = require("../models/experience");
 const ServerConfig = require("../models/serverConfig");
@@ -27,14 +28,14 @@ module.exports = {
       const byId = member.guild.roles.cache.get(serverConfig.roleWelcomeID)
                 || await member.guild.roles.fetch(serverConfig.roleWelcomeID).catch(() => null);
       if (byId) {
-        await member.roles.add(byId).catch(() => {});
+        await member.roles.add(byId).catch(journaliserErreur("arrivée : attribution du rôle"));
         welcomeRoleApplied = true;
       }
     }
     if (!welcomeRoleApplied && serverConfig.roleWelcomeName) {
       const welcomeRole = member.guild.roles.cache.find((role) => role.name === serverConfig.roleWelcomeName);
       if (welcomeRole) {
-        await member.roles.add(welcomeRole).catch(() => {});
+        await member.roles.add(welcomeRole).catch(journaliserErreur("arrivée : attribution du rôle d'accueil"));
         welcomeRoleApplied = true;
       }
     }
@@ -115,7 +116,7 @@ module.exports = {
         WelcomeEmbed.setImage("attachment://bienvenue.png");
         envoi.files = [new AttachmentBuilder(carte, { name: "bienvenue.png" })];
       }
-      welcomeChannel.send(envoi).catch(() => {});
+      welcomeChannel.send(envoi).catch(journaliserErreur("arrivée : message de bienvenue"));
     }
 
     if (member.guild.id === SERVEUR_TBM_ID) {

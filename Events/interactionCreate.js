@@ -7,6 +7,7 @@ const {
   StringSelectMenuBuilder,
   MessageFlags
 } = require("discord.js");
+const { journaliserErreur } = require("../utils/erreurs");
 const mongoose = require("mongoose");
 const config = require("../config");
 const interactionSetConfig = require("./interactionsetconfig");
@@ -128,7 +129,7 @@ async function traiterInteraction(interaction, bot) {
       if (interaction.customId === "RoleCustomID") {
         // Ancien panneau de rôles : ses rôles étaient écrits en dur dans ce fichier. Il n'est plus géré, le membre en est prévenu.
         reinitialiserMenu(interaction); // le menu du panneau revient à sa version de base
-        return interaction.reply({ content: "Ce panneau de rôles n'est plus géré. Un administrateur doit republier le panneau des rôles.", flags: MessageFlags.Ephemeral }).catch(() => {});
+        return interaction.reply({ content: "Ce panneau de rôles n'est plus géré. Un administrateur doit republier le panneau des rôles.", flags: MessageFlags.Ephemeral }).catch(journaliserErreur("panneau de rôles obsolète : réponse au membre"));
       } else if (interaction.customId === interactionSetConfig.name) {
         interactionSetConfig.execute(interaction).catch((erreur) => signalerErreur(interaction, erreur, { contexte: "/setconfig" }));
       }

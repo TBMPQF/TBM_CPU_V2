@@ -1,5 +1,6 @@
 "use strict";
 // Boutique des membres : vitrine (menu déroulant), achat avec débit atomique, effets et expiration des rôles temporaires.
+const { journaliserErreur } = require("./erreurs");
 const { ActionRowBuilder, EmbedBuilder, MessageFlags, StringSelectMenuBuilder } = require("discord.js");
 const Boutique = require("../models/boutique");
 const User = require("../models/experience");
@@ -307,7 +308,7 @@ async function expirerEffetsBoutique(bot, maintenant = Date.now()) {
 
         const guild = bot.guilds.cache.get(profil.serverID);
         const membre = await guild?.members.fetch(profil.userID).catch(() => null);
-        await membre?.roles.remove(achat.roleID).catch(() => {});
+        await membre?.roles.remove(achat.roleID).catch(journaliserErreur("boutique : retrait du rôle d'un achat expiré"));
       } catch (erreur) {
         console.error(`[BOUTIQUE] Expiration impossible pour ${profil.userID} (serveur ${profil.serverID}) :`, erreur);
       }

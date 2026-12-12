@@ -12,6 +12,7 @@ const {
   PermissionsBitField,
   StringSelectMenuBuilder,
 } = require("discord.js");
+const { journaliserErreur } = require("./erreurs");
 const ServerConfig = require("../models/serverConfig");
 const { pause, DELAI_ENTRE_APPELS_MS } = require("./cadence");
 
@@ -134,7 +135,7 @@ async function envoyerPanneauTicket(interaction, bot) {
 
   if (serverConfig.ticketPanelMessageID) {
     const precedent = await salon.messages.fetch(serverConfig.ticketPanelMessageID).catch(() => null);
-    if (precedent) await precedent.delete().catch(() => {});
+    if (precedent) await precedent.delete().catch(journaliserErreur("tickets : suppression de l'ancien panneau"));
   }
 
   const panneau = await salon.send({

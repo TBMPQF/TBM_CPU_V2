@@ -4,7 +4,7 @@
 const { EmbedBuilder } = require("discord.js");
 const { pause, DELAI_ENTRE_APPELS_MS } = require("./cadence");
 const { enGras } = require("./typographie");
-const { formaterRapport } = require("./erreurs");
+const { formaterRapport, journaliserErreur } = require("./erreurs");
 
 const NOM_FIL = "ERROR";
 const SUPPRESSION_GROUPEE_MAX_MS = 14 * 24 * 60 * 60 * 1000; // Discord ne supprime en groupe que les messages de moins de 14 jours
@@ -60,7 +60,7 @@ async function supprimerMessages(fil, messages, maintenant = Date.now()) {
   const anciens = messages.filter((m) => maintenant - m.createdTimestamp >= SUPPRESSION_GROUPEE_MAX_MS);
 
   if (recents.length === 1) {
-    await recents[0].delete().catch(() => {});
+    await recents[0].delete().catch(journaliserErreur("rapport d'erreurs : suppression de l'ancien message"));
   } else {
     for (let i = 0; i < recents.length; i += TAILLE_PAGE) {
       await fil.bulkDelete(recents.slice(i, i + TAILLE_PAGE), true);
@@ -68,7 +68,7 @@ async function supprimerMessages(fil, messages, maintenant = Date.now()) {
   }
 
   for (const message of anciens) {
-    await message.delete().catch(() => {});
+    await message.delete().catch(journaliserErreur("rapport d'erreurs : suppression des anciens messages"));
     await pause(DELAI_ENTRE_APPELS_MS);
   }
 }
@@ -76,7 +76,7 @@ async function supprimerMessages(fil, messages, maintenant = Date.now()) {
 // Publie le rapport dans le fil ERROR : le rapport précédent est modifié, les autres messages du bot sont supprimés.
 async function publierRapportErreurs(salonLog, entrees, botId, maintenant = Date.now()) {
   const fil = await assurerFilErreurs(salonLog);
-  if (fil.archived) await fil.setArchived(false).catch(() => {}); // un message ne se modifie pas dans un fil archivé
+  if (fil.archived) await fil.setArchived(false).catch(journaliserErreur("rapport d'erreurs : désarchivage du fil")); // un message ne se modifie pas dans un fil archivé
 
   const messages = await messagesDuBot(fil, botId);
   const embeds = [construireRapport(entrees)];

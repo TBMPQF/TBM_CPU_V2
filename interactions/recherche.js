@@ -1,5 +1,6 @@
 // Recherche de coéquipiers (Apex Legends, Call of Duty) et salons vocaux de jeu : lancement, annulation, ouverture.
 // Le dispatch reste dans Events/interactionCreate.js : ce module ne contient que les actions.
+const { journaliserErreur } = require("../utils/erreurs");
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, MessageFlags, PermissionsBitField } = require("discord.js");
 const SearchMateMessage = require("../models/searchMate");
 const VocalChannel = require("../models/vocalGames");
@@ -13,7 +14,7 @@ async function getOrCleanExisting(interaction) {
 
   const expired = existing.createdAt && (Date.now() - new Date(existing.createdAt).getTime() > SEARCH_DURATION_MS);
   if (expired) {
-    await SearchMateMessage.deleteOne({ _id: existing._id }).catch(() => {});
+    await SearchMateMessage.deleteOne({ _id: existing._id }).catch(journaliserErreur("recherche : suppression d'une annonce expirée"));
     return null;
   }
 
@@ -21,11 +22,11 @@ async function getOrCleanExisting(interaction) {
     const ch = await interaction.client.channels.fetch(existing.channelId).catch(() => null);
     const msg = ch ? await ch.messages.fetch(existing.messageId).catch(() => null) : null;
     if (!msg) {
-      await SearchMateMessage.deleteOne({ _id: existing._id }).catch(() => {});
+      await SearchMateMessage.deleteOne({ _id: existing._id }).catch(journaliserErreur("recherche : suppression d'une annonce sans message"));
       return null;
     }
   } catch {
-    await SearchMateMessage.deleteOne({ _id: existing._id }).catch(() => {});
+    await SearchMateMessage.deleteOne({ _id: existing._id }).catch(journaliserErreur("recherche : suppression d'une annonce en erreur"));
     return null;
   }
   return existing;
@@ -72,15 +73,15 @@ async function launchSearch(interaction, { roleName, gameLabel }) {
     channelId: interaction.channel.id,
     messageId: sent.id,
     createdAt: new Date()
-  }).save().catch(() => {});
+  }).save().catch(journaliserErreur("recherche : enregistrement de l'annonce"));
 
   setTimeout(async () => {
     try {
       const ch = await interaction.client.channels.fetch(sent.channelId).catch(() => null);
       const msg = ch ? await ch.messages.fetch(sent.id).catch(() => null) : null;
-      if (msg) await msg.delete().catch(() => {});
+      if (msg) await msg.delete().catch(journaliserErreur("recherche : suppression du message d'annonce"));
     } finally {
-      await SearchMateMessage.deleteOne({ userId: interaction.user.id, guildId: interaction.guild.id }).catch(() => {});
+      await SearchMateMessage.deleteOne({ userId: interaction.user.id, guildId: interaction.guild.id }).catch(journaliserErreur("recherche : suppression de l'annonce"));
     }
   }, SEARCH_DURATION_MS).unref();
 }
@@ -92,16 +93,16 @@ async function handleCancelSearch(interaction) {
   const isStaff  = interaction.member.permissions.has(PermissionsBitField.Flags.ManageMessages);
 
   if (!isAuthor && !isStaff) {
-    await interaction.deferUpdate().catch(() => {});
+    await interaction.deferUpdate().catch(journaliserErreur("recherche : accusé de réception"));
     return true;
   }
 
-  await interaction.deferUpdate().catch(() => {});
+  await interaction.deferUpdate().catch(journaliserErreur("recherche : accusé de réception"));
 
-  try { await interaction.message.delete().catch(() => {}); } catch {}
+  try { await interaction.message.delete().catch(journaliserErreur("recherche : suppression du message")); } catch {}
 
-  await SearchMateMessage.deleteOne({ messageId: interaction.message.id }).catch(() => {});
-  await SearchMateMessage.deleteOne({ userId: authorId, guildId: interaction.guild.id }).catch(() => {});
+  await SearchMateMessage.deleteOne({ messageId: interaction.message.id }).catch(journaliserErreur("recherche : suppression de l'annonce (message)"));
+  await SearchMateMessage.deleteOne({ userId: authorId, guildId: interaction.guild.id }).catch(journaliserErreur("recherche : suppression de l'annonce (membre)"));
 
   return true;
 }

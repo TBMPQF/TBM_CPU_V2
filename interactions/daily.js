@@ -1,5 +1,6 @@
 // Daily : bonus quotidien, récupération des jours manqués (carrière ou Falconix), panneau et réglages /setconfig.
 // Le dispatch reste dans Events/interactionCreate.js : ce module ne contient que les actions.
+const { journaliserErreur } = require("../utils/erreurs");
 const { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, EmbedBuilder, ButtonStyle, MessageFlags } = require("discord.js");
 const User = require("../models/experience");
 const levelUp = require("../models/levelUp");
@@ -326,10 +327,10 @@ async function applyPrestigeRole(member, rewards, chosen) {
   const allRoleIds = rewards.map(r => r.roleId).filter(Boolean);
   const cache = member.roles.cache;
   const toRemove = allRoleIds.filter(id => (!chosen || id !== chosen.roleId) && cache.has(id));
-  if (toRemove.length) await member.roles.remove(toRemove).catch(() => {});
+  if (toRemove.length) await member.roles.remove(toRemove).catch(journaliserErreur("daily : retrait des rôles de récompense"));
   if (chosen && !cache.has(chosen.roleId)) {
     const roleObj = member.guild.roles.cache.get(chosen.roleId) || await member.guild.roles.fetch(chosen.roleId).catch(() => null);
-    if (roleObj) await member.roles.add(roleObj).catch(() => {});
+    if (roleObj) await member.roles.add(roleObj).catch(journaliserErreur("daily : attribution du rôle de récompense"));
   }
 }
 async function syncRolesAfterStateChange(guild, member, prevPrestige, newPrestige, newLevel) {
@@ -337,7 +338,7 @@ async function syncRolesAfterStateChange(guild, member, prevPrestige, newPrestig
     const rewardsByPrestige = await fetchRoleRewardsByPrestige(guild.id);
     if (newPrestige !== prevPrestige) {
       const prevIds = (rewardsByPrestige[prevPrestige] || []).map(r => r.roleId).filter(Boolean);
-      if (prevIds.length) await member.roles.remove(prevIds).catch(() => {});
+      if (prevIds.length) await member.roles.remove(prevIds).catch(journaliserErreur("daily : retrait du rôle du prestige précédent"));
     }
     const newRewards = rewardsByPrestige[newPrestige] || [];
     const chosen = pickRewardForLevel(newRewards, newLevel || 1);
@@ -445,7 +446,7 @@ async function reclamerDailyXP(interaction, bot) {
           `**${interaction.user.username}** vient de perdre une série de \`${lostBefore}\` jours de 𝐃aily... 😱\n𝐔ne minute de silence pour cette flamme. 🕯️`
         )
         .setTimestamp();
-      lossChannel.send({ embeds: [lossEmbed] }).catch(() => {});
+      lossChannel.send({ embeds: [lossEmbed] }).catch(journaliserErreur("daily : message de série perdue"));
     }
   }
 
@@ -503,7 +504,7 @@ async function reclamerDailyXP(interaction, bot) {
     });
   }
 
-  levelUp(interaction, reclame, reclame.xp, { gainAtomique: true }).catch(() => {});
+  levelUp(interaction, reclame, reclame.xp, { gainAtomique: true }).catch(journaliserErreur("daily : montée de niveau après réclamation"));
 
   // ====== Embed + texte ======
   let messageText = "";
@@ -587,7 +588,7 @@ async function reclamerDailyXP(interaction, bot) {
     XPLOG.setFooter({ text: footerLine });
 
     const logChannel = bot.channels.cache.get(serverInfo.logChannelID);
-    if (logChannel) logChannel.send({ embeds: [XPLOG] }).catch(() => {});
+    if (logChannel) logChannel.send({ embeds: [XPLOG] }).catch(journaliserErreur("daily : journal XP"));
   }
 }
 

@@ -1,6 +1,7 @@
 "use strict";
 // Sanctions manuelles par menu : /sanction propose les sanctions, une fenêtre demande la raison, puis la sanction part dans le journal.
 // Les droits et la hiérarchie sont revérifiés à chaque étape : un menu ouvert plus tôt ne suffit pas.
+const { journaliserErreur } = require("../utils/erreurs");
 const { ActionRowBuilder, MessageFlags, ModalBuilder, TextInputBuilder, TextInputStyle } = require("discord.js");
 const automod = require("../automod");
 const { enregistrerEntree } = require("../utils/casier");
@@ -105,7 +106,7 @@ async function appliquerSanction(interaction) {
     const trace = { type: sanction.type, detail, raison, auteurId: auteur.id, auteurNom: auteur.username };
 
     // Le message privé part avant l'expulsion ou le bannissement : ensuite, il ne pourrait plus être envoyé.
-    await cible.user.send(contenuMembre(guild.name, sanction, detail, raison)).catch(() => {});
+    await cible.user.send(contenuMembre(guild.name, sanction, detail, raison)).catch(journaliserErreur("sanction : message privé au membre"));
 
     let detailJournal = detail;
     if (sanction.type === "avertissement") {

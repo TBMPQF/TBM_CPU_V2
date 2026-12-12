@@ -1,6 +1,7 @@
 // ✨ Commande Chifoumi – IA Adaptative + Anti-spam
 // 🎨 RÉPONSE IMAGE via @napi-rs/canvas (SANS EMBED)
 
+const { journaliserErreur } = require("../../utils/erreurs");
 const { createCanvas, loadImage } = require("@napi-rs/canvas");
 const { AttachmentBuilder, MessageFlags } = require("discord.js");
 const User = require("../../models/experience");
@@ -112,6 +113,6 @@ module.exports = {
     const attachment = new AttachmentBuilder(await canvas.encode("png"), { name: "chifoumi.png" });
 
     const msg = await interaction.editReply({ files: [attachment] });
-    setTimeout(() => msg.delete().catch(() => {}), 30_000);
+    setTimeout(() => msg.delete().catch(journaliserErreur("chifoumi : suppression de l'image après 30 s")), 30_000);
   }
 };
