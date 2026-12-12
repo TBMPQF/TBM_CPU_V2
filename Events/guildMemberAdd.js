@@ -1,10 +1,9 @@
 const { journaliserErreur } = require("../utils/erreurs");
-const { AttachmentBuilder, EmbedBuilder } = require("discord.js");
+const { EmbedBuilder } = require("discord.js");
 const User = require("../models/experience");
 const ServerConfig = require("../models/serverConfig");
 const ComplianceQueue = require("../models/complianceQueue");
 const { traiterArriveeAntiRaid } = require("../utils/moderation");
-const carteBienvenue = require("../utils/carteBienvenue");
 
 const { SERVEUR_TBM_ID } = require("../utils/serveurs");
 
@@ -99,24 +98,7 @@ module.exports = {
 
     const welcomeChannel = bot.channels.cache.get(serverConfig.welcomeChannelID);
     if (welcomeChannel) {
-      const envoi = { embeds: [WelcomeEmbed] };
-      // La carte est une image en plus : si elle ne se dessine pas, le message part quand même, sans image.
-      const carte = await carteBienvenue
-        .dessinerCarteBienvenue({
-          pseudo: member.displayName,
-          nomServeur: member.guild.name,
-          numeroMembre: member.guild.memberCount,
-          avatar: member.user.displayAvatarURL({ extension: "png", size: 256 }),
-        })
-        .catch((erreur) => {
-          console.error("[BIENVENUE] Carte non générée :", erreur);
-          return null;
-        });
-      if (carte) {
-        WelcomeEmbed.setImage("attachment://bienvenue.png");
-        envoi.files = [new AttachmentBuilder(carte, { name: "bienvenue.png" })];
-      }
-      welcomeChannel.send(envoi).catch(journaliserErreur("arrivée : message de bienvenue"));
+      welcomeChannel.send({ embeds: [WelcomeEmbed] }).catch(journaliserErreur("arrivée : message de bienvenue"));
     }
 
     if (member.guild.id === SERVEUR_TBM_ID) {

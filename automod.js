@@ -4,7 +4,6 @@ const ServerConfig = require("./models/serverConfig");
 const User = require("./models/experience");
 const { unmuteRequests } = require("./models/shared");
 const { enregistrerEntree } = require("./utils/casier");
-const { marquerSuppressionAutomod, annulerMarqueSuppressionAutomod } = require("./utils/audit");
 const { NOM_ROLE_MUTED } = require("./utils/mutes");
 
 const VIP_ROLE_IDS = ["717122082663694506"]
@@ -231,10 +230,8 @@ async function filterMessage(message) {
     // Pas de contenu interdit → ignore
     if (!containsForbiddenContent(message.content)) return false;
 
-    // On supprime le message (si possible). Son texte part au casier : le journal d'audit ne le republie pas.
-    marquerSuppressionAutomod(message.id);
-    const supprime = await message.delete().then(() => true).catch(() => false);
-    if (!supprime) annulerMarqueSuppressionAutomod(message.id);
+    // On supprime le message (si possible). Son texte reste au casier.
+    await message.delete().catch(() => {});
 
     // Warn + feedback
     const warning = await handleWarning(message.author, message.guild, message.content);
