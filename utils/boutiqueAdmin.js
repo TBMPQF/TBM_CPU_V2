@@ -207,8 +207,8 @@ function modaleEdition(article, roleID) {
   });
 }
 
-// Stock (vide = illimité) et promotion (vide = aucune). Une promotion en cours pré-remplit son pourcentage et le
-// temps restant ; la réenregistrer sans changer ces valeurs ne modifie donc pas sa date de fin.
+// Stock (vide = illimité) et promotion (vide = aucune). Une promotion en cours pré-remplit son pourcentage et son temps
+// restant, arrondi à l'heure supérieure : la réenregistrer sans rien changer repousse donc sa fin, dès la validation.
 function modaleStock(article) {
   const enCours = promoActive(article);
   const heuresRestantes = enCours ? Math.max(1, Math.ceil((new Date(article.promoFinLe) - Date.now()) / HEURE_MS)) : "";
@@ -274,9 +274,10 @@ async function traiterChoix(interaction, action, articleID) {
     return interaction.update(vuePanneauBoutique(doc, { note }));
   }
 
-  doc.articles = doc.articles.filter((a) => a.articleID !== articleID);
-  await doc.save();
-  return interaction.update(vuePanneauBoutique(doc, { note: `🗑️ **${cible.nom}** a été supprimé.` }));
+  // Retrait ciblé : la liste n'est pas réécrite, donc un achat simultané garde le stock qu'il vient de débiter.
+  await Boutique.updateOne({ serverID }, { $pull: { articles: { articleID } } });
+  const frais = await chargerBoutique(serverID);
+  return interaction.update(vuePanneauBoutique(frais, { note: `🗑️ **${cible.nom}** a été supprimé.` }));
 }
 
 async function surBouton(interaction, cle) {
