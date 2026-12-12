@@ -1,11 +1,10 @@
 "use strict";
-// Journal d'audit : suppressions et modifications de messages, bannissements et débannissements partent dans le salon des logs.
+// Journal d'audit : modifications de messages, bannissements et débannissements partent dans le salon des logs.
 // Les fichiers de Events/ ne font que transmettre l'événement ici.
 const { AuditLogEvent } = require("discord.js");
 const { enGras } = require("./typographie");
 const { embedModeration, envoyerJournal, tronquer } = require("./journal");
 
-const LIMITE_CONTENU = 1000;
 const LIMITE_AVANT_APRES = 500;
 // Le journal d'audit de Discord doit être récent pour être attribué à cette action.
 const DELAI_AUDIT_MS = 10000;
@@ -20,45 +19,6 @@ async function executeurRecent(serveur, type, cibleId) {
   } catch {
     return null;
   }
-}
-
-// Une suppression faite par l'automod est déjà au casier, avec le texte fautif : le journal d'audit ne la republie pas.
-// La marque est consommée par cette suppression. Elle expire d'elle-même si Discord n'envoie pas l'événement.
-const DELAI_MARQUE_AUTOMOD_MS = 60000;
-const suppressionsAutomod = new Set();
-function marquerSuppressionAutomod(idMessage) {
-  suppressionsAutomod.add(idMessage);
-  setTimeout(() => suppressionsAutomod.delete(idMessage), DELAI_MARQUE_AUTOMOD_MS).unref();
-}
-function annulerMarqueSuppressionAutomod(idMessage) {
-  suppressionsAutomod.delete(idMessage);
-}
-function consommerMarqueAutomod(idMessage) {
-  return suppressionsAutomod.delete(idMessage);
-}
-
-// Un message supprimé : son auteur, son salon, son texte et ses pièces jointes. Les messages des bots ne sont pas journalisés.
-async function journaliserSuppression(message) {
-  if (consommerMarqueAutomod(message.id)) return false;
-  if (!message.guild || !message.author || message.author.bot) return false;
-  const pieces = [...(message.attachments?.values() ?? [])];
-  const texte = message.content?.trim() ?? "";
-  if (!texte && pieces.length === 0) return false;
-
-  const champs = [
-    { name: "Salon", value: `<#${message.channelId}>`, inline: true },
-    { name: "Auteur", value: `<@${message.author.id}>`, inline: true },
-    { name: "Contenu", value: texte ? tronquer(texte, LIMITE_CONTENU) : "Pas de texte." },
-  ];
-  if (pieces.length) {
-    champs.push({ name: "Pièces jointes", value: pieces.map((piece) => piece.name).join(", ") });
-  }
-  return envoyerJournal(message.guild, embedModeration({
-    titre: `🗑️丨${enGras("Message supprimé")}`,
-    auteur: message.author,
-    couleur: "Grey",
-    champs,
-  }));
 }
 
 // Un message modifié : l'ancien et le nouveau texte. Un contenu inconnu (message non mis en cache) ou inchangé (aperçu de lien) n'est pas journalisé.
@@ -114,10 +74,7 @@ async function journaliserDebannissement(ban, bot) {
 }
 
 module.exports = {
-  journaliserSuppression,
   journaliserModification,
   journaliserBannissement,
   journaliserDebannissement,
-  marquerSuppressionAutomod,
-  annulerMarqueSuppressionAutomod,
 };

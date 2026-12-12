@@ -1,12 +1,11 @@
 "use strict";
-// Tests de la carte de bienvenue : PNG aux bonnes dimensions, avatar dessiné, avatar absent ou cassé,
-// pseudo trop long, et message d'arrivée avec la carte en image jointe, ou sans elle si le rendu échoue.
+// Tests du message d'arrivée : il part sans image ni fichier joint, et une arrivée sans salon de bienvenue se termine
+// sans erreur. La carte d'accueil a été retirée.
 // Lancement : node tests/test-bienvenue.js (depuis la racine du dépôt).
 // Aucun réseau ni base : config.json est remplacé, et les méthodes des modèles sont remplacées par des faux pendant chaque test.
 const assert = require("assert");
 const path = require("path");
 const Module = require("module");
-const { createCanvas, loadImage } = require("@napi-rs/canvas");
 
 const RACINE = path.join(__dirname, "..");
 
@@ -24,7 +23,6 @@ require.cache[CONFIG] = {
 };
 require("mongoose").connect = async () => {};
 
-const carte = require(path.join(RACINE, "utils", "carteBienvenue.js"));
 const moderation = require(path.join(RACINE, "utils", "moderation.js"));
 const ServerConfig = require(path.join(RACINE, "models", "serverConfig.js"));
 const User = require(path.join(RACINE, "models", "experience.js"));
@@ -35,7 +33,6 @@ const bienvenue = require(path.join(RACINE, "Events", "guildMemberAdd.js"));
 const ID_SERVEUR = "100000000000000001";
 const ID_SALON_BIENVENUE = "100000000000000002";
 const ID_MEMBRE = "100000000000000010";
-const SIGNATURE_PNG = "89504e470d0a1a0a";
 
 async function avecFaux(remplacements, fonction) {
   const originaux = remplacements.map(([objet, methode]) => [objet, methode, objet[methode]]);
@@ -45,11 +42,6 @@ async function avecFaux(remplacements, fonction) {
   } finally {
     for (const [objet, methode, original] of originaux) objet[methode] = original;
   }
-}
-
-// Signature PNG et dimensions, lues dans l'en-tête IHDR.
-function dimensionsPng(tampon) {
-  return { signature: tampon.subarray(0, 8).toString("hex"), largeur: tampon.readUInt32BE(16), hauteur: tampon.readUInt32BE(20) };
 }
 
 function membreFactice() {
@@ -98,94 +90,23 @@ function test(nom, fonction) {
   tests.push({ nom, fonction });
 }
 
-test("rang : « 1er », « 42e », espace pour les milliers", () => {
-  assert.strictEqual(carte.rang(1), "1er");
-  assert.strictEqual(carte.rang(42), "42e");
-  assert.strictEqual(carte.rang(1234), "1 234e");
-  assert.strictEqual(carte.rang(1000000), "1 000 000e");
-});
-
-test("carte : PNG de 1000 × 400, sans avatar (disque uni)", async () => {
-  const png = await carte.dessinerCarteBienvenue({ pseudo: "ben", nomServeur: "TBM", numeroMembre: 42, avatar: null });
-  assert.deepStrictEqual(dimensionsPng(png), { signature: SIGNATURE_PNG, largeur: 1000, hauteur: 400 });
-});
-
-test("carte : pseudo et nom de serveur très longs : tronqués, carte tout de même produite", async () => {
-  const png = await carte.dessinerCarteBienvenue({ pseudo: "x".repeat(300), nomServeur: "Serveur ".repeat(40), numeroMembre: 1, avatar: null });
-  assert.deepStrictEqual(dimensionsPng(png), { signature: SIGNATURE_PNG, largeur: 1000, hauteur: 400 });
-});
-
-test("carte : l'avatar fourni est dessiné dans le disque (pixel central à sa couleur)", async () => {
-  const avatarRouge = createCanvas(64, 64);
-  const contexte = avatarRouge.getContext("2d");
-  contexte.fillStyle = "#ff0000";
-  contexte.fillRect(0, 0, 64, 64);
-  const png = await carte.dessinerCarteBienvenue({
-    pseudo: "ben", nomServeur: "TBM", numeroMembre: 42, avatar: avatarRouge.toBuffer("image/png"),
-  });
-  const relecture = createCanvas(1000, 400).getContext("2d");
-  relecture.drawImage(await loadImage(png), 0, 0);
-  const [r, g, b] = relecture.getImageData(230, 200, 1, 1).data;
-  assert.ok(r > 200 && g < 60 && b < 60, `pixel central attendu rouge, reçu ${r},${g},${b}`);
-});
-
-test("carte : sans avatar, le centre du disque garde la couleur de remplacement", async () => {
-  const png = await carte.dessinerCarteBienvenue({ pseudo: "ben", nomServeur: "TBM", numeroMembre: 42, avatar: null });
-  const relecture = createCanvas(1000, 400).getContext("2d");
-  relecture.drawImage(await loadImage(png), 0, 0);
-  const [r, g, b] = relecture.getImageData(230, 200, 1, 1).data;
-  assert.ok(r < 60 && g < 80 && b > 80, `pixel central attendu bleu nuit, reçu ${r},${g},${b}`);
-});
-
-test("carte : avatar qui ne se charge pas : la carte est tout de même dessinée", async () => {
-  const png = await carte.dessinerCarteBienvenue({ pseudo: "ben", nomServeur: "TBM", numeroMembre: 42, avatar: "/chemin/qui/n-existe/pas.png" });
-  assert.deepStrictEqual(dimensionsPng(png), { signature: SIGNATURE_PNG, largeur: 1000, hauteur: 400 });
-});
-
-test("arrivée : la carte part en image jointe et l'embed l'affiche", async () => {
+test("arrivée : le message part sans image ni fichier joint", async () => {
   const salon = salonFactice();
-  const dessins = [];
   await avecFaux([
     [ServerConfig, "findOne", async () => configFactice],
     [User, "findOne", async () => ({})],
-    [carte, "dessinerCarteBienvenue", async (options) => {
-      dessins.push(options);
-      return Buffer.from(SIGNATURE_PNG, "hex");
-    }],
   ], () => bienvenue.execute(membreFactice(), botAvecSalon(salon)));
-
-  assert.strictEqual(salon.envois.length, 1);
-  const envoi = salon.envois[0];
-  assert.strictEqual(envoi.files.length, 1);
-  assert.strictEqual(envoi.files[0].name, "bienvenue.png");
-  assert.strictEqual(envoi.embeds[0].data.image.url, "attachment://bienvenue.png");
-  assert.deepStrictEqual(dessins[0], {
-    pseudo: "Ben",
-    nomServeur: "TBM",
-    numeroMembre: 42,
-    avatar: "https://cdn.exemple.test/avatar.png",
-  });
-});
-
-test("arrivée : si la carte ne se dessine pas, le message part quand même, sans image", async () => {
-  const salon = salonFactice();
-  const erreurs = console.error;
-  console.error = () => {};
-  try {
-    await avecFaux([
-      [ServerConfig, "findOne", async () => configFactice],
-      [User, "findOne", async () => ({})],
-      [carte, "dessinerCarteBienvenue", async () => {
-        throw new Error("rendu impossible");
-      }],
-    ], () => bienvenue.execute(membreFactice(), botAvecSalon(salon)));
-  } finally {
-    console.error = erreurs;
-  }
 
   assert.strictEqual(salon.envois.length, 1);
   assert.strictEqual(salon.envois[0].files, undefined);
   assert.strictEqual(salon.envois[0].embeds[0].data.image, undefined);
+});
+
+test("arrivée : sans salon de bienvenue configuré, l'arrivée se termine sans erreur", async () => {
+  await avecFaux([
+    [ServerConfig, "findOne", async () => configFactice],
+    [User, "findOne", async () => ({})],
+  ], () => bienvenue.execute(membreFactice(), { channels: { cache: new Map() } }));
 });
 
 async function executerTests() {

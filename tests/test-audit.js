@@ -1,5 +1,5 @@
 "use strict";
-// Tests du journal d'audit : suppressions, modifications, bannissements et débannissements publiés dans le salon des logs.
+// Tests du journal d'audit : modifications, bannissements et débannissements publiés dans le salon des logs.
 // Lancement : node tests/test-audit.js (depuis la racine du dépôt).
 // Aucun réseau ni base : config.json est remplacé, et ServerConfig.findOne est remplacé par un faux pendant chaque test.
 const assert = require("assert");
@@ -24,7 +24,6 @@ require("mongoose").connect = async () => {};
 
 const ServerConfig = require(path.join(RACINE, "models", "serverConfig.js"));
 const audit = require(path.join(RACINE, "utils", "audit.js"));
-const evenementSuppression = require(path.join(RACINE, "Events", "messageDelete.js"));
 const evenementModification = require(path.join(RACINE, "Events", "messageUpdate.js"));
 const evenementBannissement = require(path.join(RACINE, "Events", "guildBanAdd.js"));
 const evenementDebannissement = require(path.join(RACINE, "Events", "guildBanRemove.js"));
@@ -94,44 +93,6 @@ const tests = [];
 function test(nom, fonction) {
   tests.push({ nom, fonction });
 }
-
-test("suppression : le texte, l'auteur et le salon partent dans le journal", async () => {
-  const { serveur, salon } = serveurFactice();
-  await avecLogs(() => audit.journaliserSuppression(message({ serveur, content: "Un message effacé" })));
-  assert.strictEqual(salon.envois.length, 1);
-  const valeurs = champs(salon.envois[0]);
-  assert.strictEqual(valeurs["Contenu"], "Un message effacé");
-  assert.strictEqual(valeurs["Auteur"], `<@${ID_MEMBRE}>`);
-  assert.strictEqual(valeurs["Salon"], "<#100000000000000050>");
-  assert.match(salon.envois[0].embeds[0].data.title, /supprimé/);
-});
-
-test("suppression : les messages des bots, vides et sans pièce ne sont pas journalisés", async () => {
-  const { serveur, salon } = serveurFactice();
-  const resultats = await avecLogs(async () => [
-    await audit.journaliserSuppression(message({ serveur, auteur: botUtilisateur, content: "Message du bot" })),
-    await audit.journaliserSuppression(message({ serveur, content: "" })),
-    await audit.journaliserSuppression(message({ serveur, content: "   " })),
-  ]);
-  assert.deepStrictEqual(resultats, [false, false, false]);
-  assert.strictEqual(salon.envois.length, 0);
-});
-
-test("suppression : une pièce jointe seule est nommée dans le journal", async () => {
-  const { serveur, salon } = serveurFactice();
-  await avecLogs(() => audit.journaliserSuppression(message({ serveur, content: "", pieces: [{ name: "photo.png" }] })));
-  const valeurs = champs(salon.envois[0]);
-  assert.strictEqual(valeurs["Contenu"], "Pas de texte.");
-  assert.strictEqual(valeurs["Pièces jointes"], "photo.png");
-});
-
-test("suppression : un long texte est tronqué à la taille d'un champ d'embed", async () => {
-  const { serveur, salon } = serveurFactice();
-  await avecLogs(() => audit.journaliserSuppression(message({ serveur, content: "x".repeat(3000) })));
-  const contenu = champs(salon.envois[0])["Contenu"];
-  assert.ok(contenu.length <= 1024);
-  assert.ok(contenu.endsWith("…"));
-});
 
 test("modification : l'ancien et le nouveau texte, avec un lien vers le message", async () => {
   const { serveur, salon } = serveurFactice();
@@ -208,13 +169,9 @@ test("débannissement : attribué à son modérateur", async () => {
 });
 
 test("les fichiers de Events/ sont branchés sur les bons événements Discord", async () => {
-  assert.strictEqual(evenementSuppression.name, "messageDelete");
   assert.strictEqual(evenementModification.name, "messageUpdate");
   assert.strictEqual(evenementBannissement.name, "guildBanAdd");
   assert.strictEqual(evenementDebannissement.name, "guildBanRemove");
-  // Un message de bot passé par l'événement ne produit rien, et l'événement ne lève pas d'erreur.
-  const { serveur } = serveurFactice();
-  assert.strictEqual(await avecLogs(() => evenementSuppression.execute(message({ serveur, auteur: botUtilisateur }))), false);
 });
 
 async function executerTests() {
