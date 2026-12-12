@@ -3,6 +3,7 @@ const { ActionRowBuilder, EmbedBuilder, MessageFlags, ModalBuilder, TextInputBui
 const Warning = require("../models/warns");
 const ServerConfig = require("../models/serverConfig");
 const { unmuteRequests } = require("../models/shared");
+const { NOM_ROLE_MUTED } = require("../utils/mutes");
 
 // L'identifiant de la fenêtre porte le membre et le message des logs : la soumission sait donc quoi traiter.
 const PREFIXE_UNMUTE = "UNMUTE_RAISON_";
@@ -47,7 +48,7 @@ async function unmuteAvecRaison(interaction) {
     return interaction.reply({ content: "Membre non trouvé", flags: MessageFlags.Ephemeral });
   }
 
-  const muteRole = interaction.guild.roles.cache.find((role) => role.name === "丨𝐌uted");
+  const muteRole = interaction.guild.roles.cache.find((role) => role.name === NOM_ROLE_MUTED);
   if (muteRole) {
     await member.roles.remove(muteRole).catch(console.error);
     const roleStillInUse = interaction.guild.members.cache.some((m) => m.roles.cache.has(muteRole.id));

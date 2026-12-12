@@ -1,10 +1,10 @@
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require("discord.js");
-const Warning = require("./models/warns");
 const ServerConfig = require("./models/serverConfig");
 const User = require("./models/experience");
 const { unmuteRequests } = require("./models/shared");
 const { enregistrerEntree } = require("./utils/casier");
 const { marquerSuppressionAutomod, annulerMarqueSuppressionAutomod } = require("./utils/audit");
+const { NOM_ROLE_MUTED } = require("./utils/mutes");
 
 const VIP_ROLE_IDS = ["717122082663694506"]
 const LONG_FORBIDDEN = [
@@ -96,11 +96,11 @@ const WARNING_MESSAGES = {
   log:    "丨𝐕ient d'être muté après `3` avertissements pour langage inapproprié."
 };
 async function createMutedRole(guild) {
-  let muteRole = guild.roles.cache.find(r => r.name === "丨𝐌uted");
+  let muteRole = guild.roles.cache.find(r => r.name === NOM_ROLE_MUTED);
   if (!muteRole) {
     try {
       muteRole = await guild.roles.create({
-        name: "丨𝐌uted",
+        name: NOM_ROLE_MUTED,
         color: "#69e2ff",
         permissions: [],
         hoist: true
@@ -162,21 +162,7 @@ async function muteMember(member, warning) {
   warning.muteEnd = muteEnd;
   await warning.save();
 
-  setTimeout(async () => {
-    try {
-      const updated = await Warning.findOne({ userId: member.id, guildId: member.guild.id });
-      if (updated && updated.muteEnd <= new Date()) {
-        if (muteRole) {
-          await member.roles.remove(muteRole).catch(() => {});
-          const stillUsed = member.guild.members.cache.some(m => m.roles.cache.has(muteRole.id));
-          if (!stillUsed) await muteRole.delete().catch(() => {});
-        }
-        await Warning.deleteOne({ userId: member.id, guildId: member.guild.id });
-      }
-    } catch (err) {
-      console.error("[MUTE] Erreur fin de mute:", err);
-    }
-  }, 3 * 24 * 60 * 60 * 1000);
+  // La fin du mute reste au casier (muteEnd) : utils/mutes.js la lève au passage des échéances, même après un redémarrage.
 }
 async function sendWarningMessage(channel, member, warning) {
   let description = WARNING_MESSAGES.first.replace("{warnings}", warning.warnings);
