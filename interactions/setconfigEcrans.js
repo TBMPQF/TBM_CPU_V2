@@ -1,8 +1,9 @@
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, MessageFlags, StringSelectMenuBuilder } = require("discord.js");
 const ServerConfig = require("../models/serverConfig");
 const { updateConfigEmbed } = require("../utils/updateconfigEmbed");
-const { buildBaseSelectMenuRow } = require("../utils/menuSetconfig");
+const { buildBaseSelectMenuRow, construireComposantsLog } = require("../utils/menuSetconfig");
 const { assurerFilErreurs } = require("../utils/filErreurs");
+const { CLES_JOURNAUX } = require("../utils/journal");
 
 // Écrans /setconfig des salons des logs et du règlement, et réinitialisations des annonces, de la bienvenue et des
 // implications. Un gestionnaire marqué « poursuivre » dans Events/interactionCreate.js renvoie true quand l'ancien bloc
@@ -79,32 +80,8 @@ function ouvrirChoixSalonReglement(interaction) {
   return ouvrirChoixSalonTexte(interaction, "REGL_SELECT_CHANNEL", "丨𝐒électionne le salon du règlement");
 }
 
-// Bouton « Réinitialiser » du salon des logs : efface le salon enregistré.
+// Bouton « Réinitialiser » du salon des logs : efface le salon enregistré. Les journaux gardent leur réglage.
 async function reinitialiserSalonLogs(interaction) {
-  function buildConfigComponents(hasLogChannel = false) {
-    const logButton = new ButtonBuilder()
-      .setCustomId("LOG_BUTTON")
-      .setEmoji(hasLogChannel ? "📝" : "➕")
-      .setLabel(hasLogChannel ? "𝐌odifier 𝐒alon" : "𝐀jouter 𝐒alon")
-      .setStyle(hasLogChannel ? ButtonStyle.Primary : ButtonStyle.Primary);
-
-    const resetButton = new ButtonBuilder()
-      .setCustomId("LOG_DESAC")
-      .setEmoji("❌")
-      .setLabel("𝐑éinitialiser")
-      .setStyle(ButtonStyle.Danger)
-      .setDisabled(!hasLogChannel);
-
-    const buttonsRow = new ActionRowBuilder().addComponents(
-      logButton,
-      resetButton
-    );
-
-    const mainSelectMenuRow = buildBaseSelectMenuRow("after");
-
-    return [buttonsRow, mainSelectMenuRow];
-  }
-
   await ServerConfig.findOneAndUpdate(
     { serverID: interaction.guild.id },
     {
@@ -113,39 +90,17 @@ async function reinitialiserSalonLogs(interaction) {
     }
   );
 
-  await updateConfigEmbed(interaction, "𝐒alon actuel", "𝐍on défini", buildConfigComponents(false));
+  const configuration = await ServerConfig.findOne({ serverID: interaction.guild.id });
+  await updateConfigEmbed(interaction, "𝐒alon actuel", "𝐍on défini", construireComposantsLog(false, configuration?.journauxDesactives));
 }
 
 // Menu du salon des logs : enregistre le salon choisi, prépare son fil d'erreurs et redessine l'écran.
 async function enregistrerSalonLogs(interaction) {
-  function buildConfigComponents(hasLogChannel = false) {
-    const logButton = new ButtonBuilder()
-      .setCustomId("LOG_BUTTON")
-      .setEmoji(hasLogChannel ? "📝" : "➕")
-      .setLabel(hasLogChannel ? "丨𝐌odifier 𝐒alon" : "丨𝐀jouter 𝐒alon")
-      .setStyle(hasLogChannel ? ButtonStyle.Primary : ButtonStyle.Primary);
-
-    const resetButton = new ButtonBuilder()
-      .setCustomId("LOG_DESAC")
-      .setEmoji("❌")
-      .setLabel("丨𝐑éinitialiser")
-      .setStyle(ButtonStyle.Danger)
-      .setDisabled(!hasLogChannel);
-
-    const buttonsRow = new ActionRowBuilder().addComponents(
-      logButton,
-      resetButton
-    );
-
-    const mainSelectMenuRow = buildBaseSelectMenuRow("after");
-
-    return [buttonsRow, mainSelectMenuRow];
-  }
-
   const channelId = interaction.values[0];
   const channel = interaction.guild.channels.cache.get(channelId);
   if (!channel) {
-    await updateConfigEmbed(interaction, "𝐒alon actuel", "𝐍on défini", buildConfigComponents(false));
+    const configuration = await ServerConfig.findOne({ serverID: interaction.guild.id });
+    await updateConfigEmbed(interaction, "𝐒alon actuel", "𝐍on défini", construireComposantsLog(false, configuration?.journauxDesactives));
     return true;
   }
 
@@ -165,7 +120,19 @@ async function enregistrerSalonLogs(interaction) {
     serverID: interaction.guild.id
   });
 
-  await updateConfigEmbed(interaction, "𝐒alon actuel", channel.name, buildConfigComponents(!!serverConfig?.logChannelID));
+  await updateConfigEmbed(interaction, "𝐒alon actuel", channel.name, construireComposantsLog(!!serverConfig?.logChannelID, serverConfig?.journauxDesactives));
+}
+
+// Menu des journaux (catégorie Log de /setconfig) : une case cochée garde son journal actif, une case décochée le coupe.
+// Seuls les composants changent : l'embed de l'écran reste tel quel.
+async function enregistrerJournaux(interaction) {
+  const actifs = new Set(interaction.values ?? []);
+  const journauxDesactives = CLES_JOURNAUX.filter((cle) => !actifs.has(cle));
+
+  await ServerConfig.findOneAndUpdate({ serverID: interaction.guild.id }, { journauxDesactives });
+  const configuration = await ServerConfig.findOne({ serverID: interaction.guild.id });
+
+  await interaction.update({ components: construireComposantsLog(!!configuration?.logChannelID, journauxDesactives) });
 }
 
 // Menu du salon du règlement : enregistre le salon choisi et redessine l'écran.
@@ -278,6 +245,7 @@ module.exports = {
   ouvrirChoixSalonLogs,
   reinitialiserSalonLogs,
   enregistrerSalonLogs,
+  enregistrerJournaux,
   ouvrirChoixSalonReglement,
   enregistrerSalonReglement,
   reinitialiserSalonReglement,

@@ -129,7 +129,7 @@ async function appliquerSanction(interaction) {
         { name: "Détail", value: detailJournal, inline: true },
         { name: "Raison", value: raison },
       ],
-    }));
+    }), "sanctions");
 
     return await interaction.editReply({
       content: `✅丨${enGras(`Sanction appliquée sur ${cible.user.tag} : ${sanction.libelle}.`)}`,

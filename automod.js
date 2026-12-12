@@ -5,6 +5,7 @@ const User = require("./models/experience");
 const { unmuteRequests } = require("./models/shared");
 const { enregistrerEntree } = require("./utils/casier");
 const { NOM_ROLE_MUTED } = require("./utils/mutes");
+const { journalActif } = require("./utils/journal");
 
 const VIP_ROLE_IDS = ["717122082663694506"]
 const LONG_FORBIDDEN = [
@@ -182,7 +183,7 @@ async function sendWarningMessage(channel, member, warning) {
 async function sendLogMessage(guild, member, description) {
   try {
     const serverConfig = await ServerConfig.findOne({ serverID: guild.id });
-    if (!serverConfig?.logChannelID) return;
+    if (!serverConfig?.logChannelID || !journalActif(serverConfig, "automod")) return;
 
     const logChannel = guild.channels.cache.get(serverConfig.logChannelID);
     if (!logChannel) return;

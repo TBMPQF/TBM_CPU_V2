@@ -37,7 +37,7 @@ async function journaliserModification(ancien, nouveau) {
       { name: "Après", value: nouveau.content?.trim() ? tronquer(nouveau.content, LIMITE_AVANT_APRES) : "Pas de texte." },
       { name: "Message", value: `[Ouvrir le message](${nouveau.url})` },
     ],
-  }));
+  }), "modifications");
 }
 
 // Un bannissement fait hors du bot. Ceux du bot (/sanction) sont déjà journalisés avec leur raison : pas de doublon.
@@ -55,7 +55,7 @@ async function journaliserBannissement(ban, bot) {
       { name: "Modérateur", value: executeur ? `<@${executeur.id}>` : "Inconnu", inline: true },
       { name: "Raison", value: raison ?? "Aucune raison donnée." },
     ],
-  }));
+  }), "bannissements");
 }
 
 async function journaliserDebannissement(ban, bot) {
@@ -70,7 +70,7 @@ async function journaliserDebannissement(ban, bot) {
       { name: "Membre", value: `${ban.user.tag} · <@${ban.user.id}>`, inline: true },
       { name: "Modérateur", value: executeur ? `<@${executeur.id}>` : "Inconnu", inline: true },
     ],
-  }));
+  }), "debannissements");
 }
 
 module.exports = {

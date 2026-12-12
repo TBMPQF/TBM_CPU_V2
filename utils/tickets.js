@@ -15,6 +15,7 @@ const {
 const { journaliserErreur } = require("./erreurs");
 const ServerConfig = require("../models/serverConfig");
 const { pause, DELAI_ENTRE_APPELS_MS } = require("./cadence");
+const { journalActif } = require("./journal");
 
 const MARQUEUR_TICKET = "𝐓icket丨";
 const ID_DISBOARD = "302050872383242240";
@@ -303,7 +304,7 @@ async function recupererMessages(salon) {
 async function archiverTicket(salon, { par, raison }) {
   const config = await ServerConfig.findOne({ serverID: salon.guild.id });
   const journal = config?.logChannelID ? salon.guild.channels.cache.get(config.logChannelID) : null;
-  if (!journal) return false;
+  if (!journal || !journalActif(config, "tickets")) return false;
 
   const messages = await recupererMessages(salon);
   const limite = messages.length >= MESSAGES_MAX_TRANSCRIPT ? ` (limité aux ${MESSAGES_MAX_TRANSCRIPT} derniers)` : "";

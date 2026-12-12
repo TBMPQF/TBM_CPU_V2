@@ -3,12 +3,13 @@
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } = require("discord.js");
 const ServerConfig = require("../models/serverConfig");
 const Suggestion = require("../models/suggestion");
+const { journalActif } = require("../utils/journal");
 
 // Gestion des suggestions
 async function sendLogMessage(interaction, message) {
   const serverConfig = await ServerConfig.findOne({ serverID: interaction.guild.id });
 
-  if (serverConfig && serverConfig.logChannelID) {
+  if (serverConfig && serverConfig.logChannelID && journalActif(serverConfig, "suggestions")) {
     const logChannel = interaction.guild.channels.cache.get(serverConfig.logChannelID);
     if (logChannel) {
       const logEmbed = new EmbedBuilder()

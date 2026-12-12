@@ -10,6 +10,7 @@ const { nettoyerRapportsErreurs, publierRapportErreurs } = require("./filErreurs
 const { envoyerSaviezVous, enregistrerDernierSaviezVous } = require("./saviezVous");
 const { controlerTicketsInactifs, controlerTicketsVides } = require("./tickets");
 const { expirerEffetsBoutique } = require("./boutique");
+const { journalActif } = require("./journal");
 
 const HEURE_MS = 60 * 60 * 1000;
 const PERIODE_PASSAGE_MS = 10 * 60 * 1000; // le planificateur se réveille toutes les 10 minutes
@@ -106,6 +107,7 @@ async function rapportErreurs(bot, maintenant = Date.now()) {
   const configs = await ServerConfig.find({ logChannelID: { $nin: [null, ""] } });
 
   for (const conf of configs) {
+    if (!journalActif(conf, "erreurs")) continue; // rapport coupé dans /setconfig
     try {
       const salonLog = await trouverSalon(bot, conf.logChannelID);
       if (!salonLog) throw new Error(`salon Log introuvable (${conf.logChannelID})`);

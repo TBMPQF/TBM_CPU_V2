@@ -1,5 +1,6 @@
 // Menu principal de /setconfig : une seule liste, utilisée par la commande et par tous les écrans de configuration.
-const { ActionRowBuilder, StringSelectMenuBuilder } = require("discord.js");
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder } = require("discord.js");
+const { construireLigneJournaux } = require("./journal");
 
 const OPTIONS = [
   { label: "丨𝐋og", emoji: "📝", value: "LOG" },
@@ -27,4 +28,27 @@ function buildBaseSelectMenuRow(mode = "base") {
   );
 }
 
-module.exports = { buildBaseSelectMenuRow, OPTIONS };
+// Écran du salon des logs : boutons du salon, menu des journaux (une case par signal) et menu de base.
+// Une case cochée garde son journal actif ; une case décochée le coupe (journauxDesactives dans la configuration).
+function construireComposantsLog(hasLogChannel = false, journauxDesactives = []) {
+  const boutonLog = new ButtonBuilder()
+    .setCustomId("LOG_BUTTON")
+    .setEmoji(hasLogChannel ? "📝" : "➕")
+    .setLabel(hasLogChannel ? "𝐌odifier 𝐒alon" : "𝐀jouter 𝐒alon")
+    .setStyle(hasLogChannel ? ButtonStyle.Primary : ButtonStyle.Success);
+
+  const boutonReinitialiser = new ButtonBuilder()
+    .setCustomId("LOG_DESAC")
+    .setEmoji("❌")
+    .setLabel("𝐑éinitialiser")
+    .setStyle(ButtonStyle.Danger)
+    .setDisabled(!hasLogChannel);
+
+  return [
+    new ActionRowBuilder().addComponents(boutonLog, boutonReinitialiser),
+    construireLigneJournaux(journauxDesactives),
+    buildBaseSelectMenuRow("after"),
+  ];
+}
+
+module.exports = { buildBaseSelectMenuRow, construireComposantsLog, OPTIONS };

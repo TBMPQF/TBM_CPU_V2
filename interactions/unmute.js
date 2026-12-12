@@ -4,6 +4,7 @@ const Warning = require("../models/warns");
 const ServerConfig = require("../models/serverConfig");
 const { unmuteRequests } = require("../models/shared");
 const { NOM_ROLE_MUTED } = require("../utils/mutes");
+const { journalActif } = require("../utils/journal");
 
 // L'identifiant de la fenêtre porte le membre et le message des logs : la soumission sait donc quoi traiter.
 const PREFIXE_UNMUTE = "UNMUTE_RAISON_";
@@ -70,7 +71,7 @@ async function unmuteAvecRaison(interaction) {
     .setTimestamp();
 
   const serverConfig = await ServerConfig.findOne({ serverID: interaction.guild.id });
-  if (serverConfig && serverConfig.logChannelID) {
+  if (serverConfig && serverConfig.logChannelID && journalActif(serverConfig, "demutes")) {
     const logChannel = interaction.guild.channels.cache.get(serverConfig.logChannelID);
     if (logChannel) {
       await logChannel.send({ embeds: [logEmbed] }).catch(console.error);

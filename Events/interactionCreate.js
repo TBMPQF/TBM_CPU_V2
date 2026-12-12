@@ -35,7 +35,7 @@ const { CANCEL_PREFIX, handleCancelSearch, rechercherApex, rechercherCod, ouvrir
 const { ouvrirTicketDepuisMenu, ouvrirTicketAncienPanneau, demanderSuppressionTicket, supprimerSalonTicket, basculerVerrouTicket, prendreTicket, demanderSalonTickets, publierPanneauTicket, demanderRoleTickets, reinitialiserTickets, enregistrerSalonTickets, enregistrerRoleTickets } = require("../interactions/tickets");
 const { demanderSalonTwitch, afficherListeStreamers, demanderAjoutStreamer, demanderRetraitStreamer, demanderRoleTwitch, reinitialiserTwitch, choisirDelaiInactivite, enregistrerSalonTwitch, recevoirPseudoStreamer, enregistrerStreamer, retirerStreamer, enregistrerRoleTwitch } = require("../interactions/twitch");
 const { reclamerDailyXP, ouvrirRecuperationDaily, payerRecuperationCarriere, payerRecuperationFalconix, annulerRecuperationDaily, demanderSalonDaily, publierPanneauDaily, reinitialiserDaily, enregistrerSalonDaily } = require("../interactions/daily");
-const { ouvrirChoixSalonLogs, reinitialiserSalonLogs, enregistrerSalonLogs, ouvrirChoixSalonReglement, enregistrerSalonReglement, reinitialiserSalonReglement, reinitialiserSalonAnnonces, reinitialiserSalonBienvenue, reinitialiserSalonImplications } = require("../interactions/setconfigEcrans");
+const { ouvrirChoixSalonLogs, reinitialiserSalonLogs, enregistrerSalonLogs, ouvrirChoixSalonReglement, enregistrerSalonReglement, reinitialiserSalonReglement, reinitialiserSalonAnnonces, reinitialiserSalonBienvenue, reinitialiserSalonImplications, enregistrerJournaux } = require("../interactions/setconfigEcrans");
 const { publierPanneauReglement, validerReglement } = require("../interactions/reglement");
 
 mongoose.connect(config.mongourl, {
@@ -140,6 +140,7 @@ const ROUTES = [
   poursuivre(parId("LOG_BUTTON", (i) => ouvrirChoixSalonLogs(i))),
   poursuivre(parId("LOG_DESAC", (i) => reinitialiserSalonLogs(i))),
   poursuivre(parId("LOG_SELECT_CHANNEL", (i) => enregistrerSalonLogs(i))),
+  poursuivre(parIdType("isStringSelectMenu", "LOG_JOURNAUX", (i) => enregistrerJournaux(i))),
   // Saviez-vous
   parId("SAVIEZVOUS_BUTTON", (i) => ouvrirChoixSalonSaviezVous(i)),
   parId("SAVIEZVOUS_SELECT_CHANNEL", (i) => enregistrerSalonSaviezVous(i)),

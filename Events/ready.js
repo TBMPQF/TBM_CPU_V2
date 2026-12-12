@@ -26,6 +26,7 @@ const { demarrerRecapHebdo } = require("../utils/recapHebdo");
 const { mettreAJourSalonEnLigne } = require("../utils/salonEnLigne");
 const { demarrerFootball } = require("../utils/football");
 const { COMMIT } = require("../utils/version");
+const { publierMessageConnexion } = require("../utils/messageConnexion");
 
 module.exports = {
   name: "clientReady",
@@ -381,32 +382,15 @@ module.exports = {
               const logChannel = bot.channels.cache.get(logChannelID);
 
               if (logChannel && logChannel instanceof Discord.TextChannel) {
-                logChannel.messages.fetch({ limit: 100 }).then((messages) => {
-                  const connectMessages = messages.filter(
-                    (msg) =>
-                      msg.author.id === bot.user.id &&
-                      msg.embeds.length > 0 &&
-                      msg.embeds[0].description ===
-                        "**Je viens tout juste de me connecter. :warning:**"
-                  );
-
-                  const origin = getBotOrigin();
-                  const connectEmbed = new EmbedBuilder()
-                    .setDescription(
-                      "**Je viens tout juste de me connecter. :warning:**"
-                    )
-                    .setColor("White")
-                    .setFooter({ text: `丨${origin} · Commit ${COMMIT}` })
-                    .setTimestamp();
-
-                  if (connectMessages.size > 0) {
-                    logChannel.bulkDelete(connectMessages).then(() => {
-                      logChannel.send({ embeds: [connectEmbed] });
-                    });
-                  } else {
-                    logChannel.send({ embeds: [connectEmbed] });
-                  }
-                });
+                // Le message de connexion est édité à chaque démarrage, jamais reposté (le salon ne se remplit pas).
+                publierMessageConnexion({
+                  salon: logChannel,
+                  serverID: server.id,
+                  botId: bot.user.id,
+                  configuration: serverConfig,
+                  origine: getBotOrigin(),
+                  commit: COMMIT,
+                }).catch(journaliserErreur("démarrage : message de connexion"));
               }
             }
           })
