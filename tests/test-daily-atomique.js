@@ -26,7 +26,12 @@ require("mongoose").connect = async () => {};
 
 // Remplacés avant de charger le quotidien, qui reprend ces fonctions au chargement.
 const canvas = require("@napi-rs/canvas");
-canvas.loadImage = async () => canvas.createCanvas(2, 2);
+// Chaque URL chargée est notée : le cache d'images est propre au processus, donc une URL ne doit l'être qu'une fois.
+const chargements = [];
+canvas.loadImage = async (source) => {
+  chargements.push(source);
+  return canvas.createCanvas(2, 2);
+};
 const configServeur = require(path.join(RACINE, "utils", "configServeur.js"));
 configServeur.configServeur = async () => null;
 
@@ -156,6 +161,16 @@ test("une récupération de Daily payée en Falconix n'est débitée qu'une fois
   assert.strictEqual(fiche.lostConsecutiveDaily, 0, "la série manquée est rendue une seule fois");
   const refus = [...reponses1, ...reponses2].filter((reponse) => reponse.type === "editReply" && typeof reponse.content === "string");
   assert.strictEqual(refus.length, 1, "la seconde demande doit être refusée");
+});
+
+test("la carte de récupération ne retélécharge pas ses images à chaque ouverture", async () => {
+  fiche = nouvelleFiche({ lostConsecutiveDaily: 2, consecutiveDaily: 0, lastDaily: new Date(Date.now() - 60 * HEURE) });
+  const reponses = [];
+  await daily.ouvrirRecuperationDaily(fauxInteraction(reponses));
+  await daily.ouvrirRecuperationDaily(fauxInteraction(reponses));
+  const cartes = reponses.filter((reponse) => reponse.type === "editReply" && reponse.files);
+  assert.strictEqual(cartes.length, 2, "la carte doit être affichée à chaque ouverture");
+  assert.strictEqual(new Set(chargements).size, chargements.length, `une image ne doit être chargée qu'une fois : ${chargements.join(", ")}`);
 });
 
 async function executerTests() {
