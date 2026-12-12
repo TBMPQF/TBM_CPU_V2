@@ -14,6 +14,7 @@ const ServerConfig = require("../models/serverConfig");
 const { updateConfigEmbed } = require("../utils/updateconfigEmbed");
 const { buildBaseSelectMenuRow } = require("../utils/menuSetconfig");
 const { assurerFilErreurs } = require("../utils/filErreurs");
+const { SERVEUR_TBM_ID } = require("../utils/serveurs");
 const {
   ouvrirChoixSalonSaviezVous,
   enregistrerSalonSaviezVous,
@@ -124,35 +125,10 @@ async function traiterInteraction(interaction, bot) {
 
     // SelectMenu pour le channel rôle, sélecteur de jeux.
     if (interaction.isStringSelectMenu()) {
-      const member = interaction.member;
-
       if (interaction.customId === "RoleCustomID") {
-        let choice = interaction.values[0];
+        // Ancien panneau de rôles : ses rôles étaient écrits en dur dans ce fichier. Il n'est plus géré, le membre en est prévenu.
         reinitialiserMenu(interaction); // le menu du panneau revient à sa version de base
-        interaction.deferReply({ flags: MessageFlags.Ephemeral }).then(() => {
-          if (choice == "APEX") {
-            const roleID = "811662603713511425";
-            handleRole(interaction, member, roleID, "Apex Legends");
-          } else if (choice == "NEWORLD") {
-            const roleID = "907320710559576105";
-            handleRole(interaction, member, roleID, "New World");
-          } else if (choice == "PALWORLD") {
-            const roleID = "1078754580113920020";
-            handleRole(interaction, member, roleID, "Palworld");
-          } else if (choice == "CALLOF") {
-            const roleID = "813800188317663254";
-            handleRole(interaction, member, roleID, "Call of Duty");
-          } else if (choice == "ROCKET") {
-            const roleID = "811663563558092841";
-            handleRole(interaction, member, roleID, "Rocket League");
-          } else if (choice == "MINECRAFT") {
-            const roleID = "811663653140168741";
-            handleRole(interaction, member, roleID, "Minecraft");
-          } else if (choice == "DISCORDJS") {
-            const roleID = "1185978943745040384";
-            handleRole(interaction, member, roleID, "Discord JS");
-          } 
-        });
+        return interaction.reply({ content: "Ce panneau de rôles n'est plus géré. Un administrateur doit republier le panneau des rôles.", flags: MessageFlags.Ephemeral }).catch(() => {});
       } else if (interaction.customId === interactionSetConfig.name) {
         interactionSetConfig.execute(interaction).catch((erreur) => signalerErreur(interaction, erreur, { contexte: "/setconfig" }));
       }
@@ -183,21 +159,6 @@ async function traiterInteraction(interaction, bot) {
     if (interaction.isModalSubmit() && interaction.customId === "SESSION_CREER_MODAL") return creerSession(interaction);
     if (interaction.isButton() && interaction.customId.startsWith(PREFIXE_REPONSE)) return repondreSession(interaction);
     if (interaction.isButton() && interaction.customId === ID_ANNULER) return annulerSession(interaction);
-
-    // Gérer les rôles des utilisateurs
-    async function handleRole(interaction, member, roleID, roleName) {
-      if (member.roles.cache.some((role) => role.id == roleID)) {
-        await member.roles.remove(roleID);
-        interaction.editReply({
-          content: `丨𝐓on rôle \`${roleName}\` a été supprimé.`,
-        });
-      } else {
-        await member.roles.add(roleID);
-        interaction.editReply({
-          content: `丨𝐓u as récupéré le rôle \`${roleName}\`.`,
-        });
-      }
-    }
 
     // Validation règlement avec rôle
     
@@ -425,7 +386,7 @@ async function traiterInteraction(interaction, bot) {
       }
 
       // Le délai de 3 jours avant retrait automatique n'existe que sur le serveur TBM : seul ce serveur l'annonce.
-      const delaiConformite = interaction.guild.id === "716810235985133568"
+      const delaiConformite = interaction.guild.id === SERVEUR_TBM_ID
         ? "\n\n:hourglass_flowing_sand:`丨𝐃élai :`\nTu as **3 jours** pour valider le règlement et choisir au moins un rôle de jeu. Passé ce délai, tu seras retiré du serveur (tu pourras revenir avec une invitation)."
         : "";
 

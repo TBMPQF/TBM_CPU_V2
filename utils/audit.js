@@ -22,8 +22,24 @@ async function executeurRecent(serveur, type, cibleId) {
   }
 }
 
+// Une suppression faite par l'automod est déjà au casier, avec le texte fautif : le journal d'audit ne la republie pas.
+// La marque est consommée par cette suppression. Elle expire d'elle-même si Discord n'envoie pas l'événement.
+const DELAI_MARQUE_AUTOMOD_MS = 60000;
+const suppressionsAutomod = new Set();
+function marquerSuppressionAutomod(idMessage) {
+  suppressionsAutomod.add(idMessage);
+  setTimeout(() => suppressionsAutomod.delete(idMessage), DELAI_MARQUE_AUTOMOD_MS).unref();
+}
+function annulerMarqueSuppressionAutomod(idMessage) {
+  suppressionsAutomod.delete(idMessage);
+}
+function consommerMarqueAutomod(idMessage) {
+  return suppressionsAutomod.delete(idMessage);
+}
+
 // Un message supprimé : son auteur, son salon, son texte et ses pièces jointes. Les messages des bots ne sont pas journalisés.
 async function journaliserSuppression(message) {
+  if (consommerMarqueAutomod(message.id)) return false;
   if (!message.guild || !message.author || message.author.bot) return false;
   const pieces = [...(message.attachments?.values() ?? [])];
   const texte = message.content?.trim() ?? "";
@@ -97,4 +113,11 @@ async function journaliserDebannissement(ban, bot) {
   }));
 }
 
-module.exports = { journaliserSuppression, journaliserModification, journaliserBannissement, journaliserDebannissement };
+module.exports = {
+  journaliserSuppression,
+  journaliserModification,
+  journaliserBannissement,
+  journaliserDebannissement,
+  marquerSuppressionAutomod,
+  annulerMarqueSuppressionAutomod,
+};

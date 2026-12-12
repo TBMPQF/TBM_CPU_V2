@@ -5,7 +5,7 @@ const ComplianceQueue = require("../models/complianceQueue");
 const { traiterArriveeAntiRaid } = require("../utils/moderation");
 const carteBienvenue = require("../utils/carteBienvenue");
 
-const TBMServerId = "716810235985133568";
+const { SERVEUR_TBM_ID } = require("../utils/serveurs");
 
 module.exports = {
   name: "guildMemberAdd",
@@ -118,7 +118,7 @@ module.exports = {
       welcomeChannel.send(envoi).catch(() => {});
     }
 
-    if (member.guild.id === TBMServerId) {
+    if (member.guild.id === SERVEUR_TBM_ID) {
       const now = Date.now();
       const remindAt   = new Date(now + 1 * 60 * 60 * 1000);
       const deadlineAt = new Date(now + 3 * 24 * 60 * 60 * 1000);
