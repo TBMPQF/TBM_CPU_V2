@@ -1,0 +1,150 @@
+// Récapitulatif hebdomadaire : le dimanche à partir de 19 h (heure de Paris), le salon des annonces de chaque serveur
+// reçoit le bilan de la semaine (messages, vocal, XP), puis les compteurs repartent de zéro.
+// Une seule publication par serveur et par semaine : la semaine est réservée dans ServerConfig.dernierRecap avant l'envoi,
+// par une écriture conditionnelle. Si l'envoi échoue, la réservation est annulée et la prochaine vérification réessaie.
+const { EmbedBuilder } = require("discord.js");
+const ServerConfig = require("../models/serverConfig");
+const User = require("../models/experience");
+const { journaliserErreur } = require("./erreurs");
+const { formaterVocal } = require("./journalBoutique");
+
+const FUSEAU = "Europe/Paris";
+const HEURE_RECAP = 19;
+const INTERVALLE_VERIFICATION_MS = 10 * 60 * 1000;
+const TOP = 3;
+const MEDAILLES = ["🥇", "🥈", "🥉"];
+
+const formateurParis = new Intl.DateTimeFormat("en-US", {
+  timeZone: FUSEAU,
+  weekday: "short",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  hour12: false,
+});
+
+// Jour de la semaine, date (AAAA-MM-JJ) et heure, à Paris.
+function partiesParis(date) {
+  const p = Object.fromEntries(formateurParis.formatToParts(date).map((x) => [x.type, x.value]));
+  return { jourSemaine: p.weekday, cle: `${p.year}-${p.month}-${p.day}`, heure: Number(p.hour) % 24 };
+}
+
+// Date (AAAA-MM-JJ) du dimanche de la publication, si la date donnée est dans le créneau (dimanche, à partir de 19 h).
+function cleRecapPour(date) {
+  const { jourSemaine, cle, heure } = partiesParis(date);
+  return jourSemaine === "Sun" && heure >= HEURE_RECAP ? cle : null;
+}
+
+// Bilan à partir des compteurs de chaque membre : totaux et trois meilleurs par catégorie (les zéros sont exclus).
+function calculerBilan(membres) {
+  const total = (champ) => membres.reduce((somme, m) => somme + (Number(m[champ]) || 0), 0);
+  const classement = (champ) => membres
+    .filter((m) => (Number(m[champ]) || 0) > 0)
+    .sort((a, b) => b[champ] - a[champ])
+    .slice(0, TOP)
+    .map((m) => ({ userID: m.userID, valeur: m[champ] }));
+  return {
+    participants: membres.length,
+    messages: total("semaineMessages"),
+    xp: total("semaineXP"),
+    vocal: total("semaineVocal"),
+    topMessages: classement("semaineMessages"),
+    topXP: classement("semaineXP"),
+    topVocal: classement("semaineVocal"),
+  };
+}
+
+function texteTop(classement, formater) {
+  if (!classement.length) return "Aucune activité cette semaine.";
+  return classement.map((t, i) => `${MEDAILLES[i]} <@${t.userID}> · ${formater(t.valeur)}`).join("\n");
+}
+
+function construireEmbedRecap(bilan, cle) {
+  const nombre = (valeur) => valeur.toLocaleString("fr-FR");
+  const date = new Date(`${cle}T12:00:00Z`).toLocaleDateString("fr-FR", { day: "numeric", month: "long", timeZone: FUSEAU });
+  return new EmbedBuilder()
+    .setColor("Gold")
+    .setTitle("📊 Récap de la semaine")
+    .setDescription(`Bilan du dimanche ${date} · ${bilan.participants} membre(s) actif(s)`)
+    .addFields(
+      { name: `💬 Messages · ${nombre(bilan.messages)}`, value: texteTop(bilan.topMessages, nombre) },
+      { name: `🎙️ Vocal · ${formaterVocal(bilan.vocal)}`, value: texteTop(bilan.topVocal, formaterVocal) },
+      { name: `✨ XP gagnée · ${nombre(bilan.xp)}`, value: texteTop(bilan.topXP, nombre) },
+    )
+    .setFooter({ text: "Les compteurs repartent de zéro pour la semaine qui commence." })
+    .setTimestamp();
+}
+
+async function bilanDuServeur(serverID) {
+  const membres = await User.find({
+    serverID,
+    $or: [{ semaineMessages: { $gt: 0 } }, { semaineXP: { $gt: 0 } }, { semaineVocal: { $gt: 0 } }],
+  }).select("userID semaineMessages semaineXP semaineVocal").lean();
+  return calculerBilan(membres);
+}
+
+// Réserve la semaine, publie le bilan, puis remet les compteurs à zéro. Renvoie false si la semaine est déjà prise.
+async function publierRecapServeur(bot, config, cle) {
+  const avant = await ServerConfig.findOneAndUpdate(
+    { serverID: config.serverID, dernierRecap: { $ne: cle } },
+    { $set: { dernierRecap: cle } },
+    { new: false }
+  );
+  if (!avant) return false;
+
+  try {
+    const salon = bot.guilds.cache.get(config.serverID)?.channels.cache.get(config.AnnoucementChannelID);
+    if (!salon) throw new Error("salon des annonces introuvable");
+    const bilan = await bilanDuServeur(config.serverID);
+    await salon.send({ embeds: [construireEmbedRecap(bilan, cle)] });
+  } catch (erreur) {
+    // Rien n'est parti : la semaine est rendue, et la prochaine vérification réessaie.
+    await ServerConfig.updateOne(
+      { serverID: config.serverID, dernierRecap: cle },
+      { $set: { dernierRecap: avant.dernierRecap ?? null } }
+    );
+    throw erreur;
+  }
+
+  // Le bilan est publié : une erreur ici ne doit pas le faire publier une seconde fois, elle est seulement journalisée.
+  await User.updateMany(
+    { serverID: config.serverID },
+    { $set: { semaineMessages: 0, semaineXP: 0, semaineVocal: 0 } }
+  ).catch(journaliserErreur(`recap hebdo : remise à zéro (serveur ${config.serverID})`));
+  return true;
+}
+
+// Une vérification : hors du créneau, ne fait rien. Dans le créneau, publie pour chaque serveur configuré.
+async function verifierRecaps(bot, date = new Date()) {
+  const cle = cleRecapPour(date);
+  if (!cle) return [];
+  const configs = await ServerConfig.find({ AnnoucementChannelID: { $ne: null } }).lean();
+  const resultats = [];
+  for (const config of configs) {
+    resultats.push(await publierRecapServeur(bot, config, cle).catch(journaliserErreur(`recap hebdo : serveur ${config.serverID}`)));
+  }
+  return resultats;
+}
+
+let minuterie = null;
+
+// Lancé une fois par ready.js : un second appel ne crée pas un second minuteur.
+function demarrerRecapHebdo({ bot }) {
+  if (minuterie) return minuterie;
+  minuterie = setInterval(() => {
+    verifierRecaps(bot).catch(journaliserErreur("recap hebdo : vérification"));
+  }, INTERVALLE_VERIFICATION_MS);
+  return minuterie;
+}
+
+module.exports = {
+  partiesParis,
+  cleRecapPour,
+  calculerBilan,
+  construireEmbedRecap,
+  publierRecapServeur,
+  verifierRecaps,
+  demarrerRecapHebdo,
+  INTERVALLE_VERIFICATION_MS,
+};

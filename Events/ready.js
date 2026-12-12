@@ -22,6 +22,7 @@ const { demarrerTaches } = require("../utils/taches");
 const { demarrerEcheances } = require("../utils/echeances");
 const { demarrerActivite } = require("../utils/activite");
 const { demarrerSuiviMinecraft } = require("../utils/minecraft");
+const { demarrerRecapHebdo } = require("../utils/recapHebdo");
 const { mettreAJourSalonEnLigne } = require("../utils/salonEnLigne");
 const { demarrerFootball } = require("../utils/football");
 const { COMMIT } = require("../utils/version");
@@ -239,6 +240,8 @@ module.exports = {
       domaine: config.serveurMinecraftDOMAIN,
       obtenirServeur: () => bot.guilds.cache.get(TBMPQF_SERVER_ID),
     });
+    // Récapitulatif du dimanche soir : un seul minuteur, et la semaine est réservée en base (utils/recapHebdo.js).
+    demarrerRecapHebdo({ bot });
     //Interval pour mettre a jour le salon vocal membre connecté
     setInterval(async () => {
       const server = bot.guilds.cache.get(TBMPQF_SERVER_ID);
