@@ -1,6 +1,6 @@
 "use strict";
 // Tests des statistiques Apex Legends (interactions/apexStats.js) : routage du bouton et de la modale,
-// enregistrement du pseudo, carte de rang et message d'erreur. Aucune base ni réseau : le modèle, axios
+// enregistrement du pseudo, carte de rang et message d'erreur. Aucune base ni réseau : le modèle, fetch
 // et config.json (généré au démarrage du conteneur) sont remplacés par des faux avant le chargement.
 // Lancement : node tests/test-apex.js (depuis la racine du dépôt).
 const assert = require("assert");
@@ -14,7 +14,7 @@ function remplacer(fichier, faux) {
   require.cache[fichier] = { id: fichier, filename: fichier, loaded: true, exports: faux, children: [], paths: [] };
 }
 
-// Ce que le module demande au faux modèle et au faux axios est journalisé dans « appels ».
+// Ce que le module demande au faux modèle et au faux fetch est journalisé dans « appels ».
 const appels = [];
 
 // Faux modèle ApexStats : le profil renvoyé par findOne, et le profil renvoyé après enregistrement.
@@ -31,18 +31,15 @@ const fauxModele = {
   },
 };
 
-// Faux axios : la réponse de l'API Apex, ou une erreur.
+// Faux fetch : la réponse de l'API Apex (corps JSON), ou une erreur.
 let reponseApi = null;
-const fauxAxios = {
-  get: async (url, options) => {
-    appels.push(["axios.get", url, options]);
-    if (reponseApi instanceof Error) throw reponseApi;
-    return reponseApi;
-  },
+globalThis.fetch = async (url, options) => {
+  appels.push(["fetch", url, options]);
+  if (reponseApi instanceof Error) throw reponseApi;
+  return { ok: true, status: 200, json: async () => reponseApi.data };
 };
 
 remplacer(require.resolve(path.join(RACINE, "models/apexStats.js")), fauxModele);
-remplacer(require.resolve("axios", { paths: [RACINE] }), fauxAxios);
 
 // config.json n'existe pas ici : seule la clé de l'API est fournie, et uniquement au module testé.
 const chargementOrigine = Module._load;
@@ -133,8 +130,10 @@ async function test(nom, fonction) {
     const image = interaction.envois[1][1].files[0];
     assert.strictEqual(image.name, "apex-rank.png");
     assert.ok(Buffer.isBuffer(image.attachment));
-    const requeteApi = appels.find((a) => a[0] === "axios.get");
-    assert.deepStrictEqual(requeteApi[2].params, { auth: "test", player: "pseudo", platform: "PC" });
+    const requeteApi = appels.find((a) => a[0] === "fetch");
+    const adresse = new URL(requeteApi[1]);
+    assert.strictEqual(`${adresse.origin}${adresse.pathname}`, "https://api.mozambiquehe.re/bridge");
+    assert.deepStrictEqual(Object.fromEntries(adresse.searchParams), { auth: "test", player: "pseudo", platform: "PC" });
   });
 
   await test("bouton avec profil : erreur de l'API, message d'erreur", async () => {
