@@ -15,6 +15,10 @@ const articleSchema = new mongoose.Schema(
     dureeHeures: { type: Number, default: 0 },
     roleID: { type: String, default: null },
     actif: { type: Boolean, default: true },
+    // Stock limité (null = illimité) et promotion temporaire : réduction en % jusqu'à une date de fin.
+    stock: { type: Number, default: null, min: 0, max: LIMITES.stock },
+    promoPourcentage: { type: Number, default: null, min: 1, max: LIMITES.promoPourcentage },
+    promoFinLe: { type: Date, default: null },
   },
   { _id: false }
 );

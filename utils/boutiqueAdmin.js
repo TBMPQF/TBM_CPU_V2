@@ -18,6 +18,7 @@ const Boutique = require("../models/boutique");
 const { buildBaseSelectMenuRow } = require("./menuSetconfig");
 const { chargerBoutique } = require("./boutique");
 const {
+  HEURE_MS,
   LIMITES,
   LIBELLE_REGLAGE,
   TITRE_PAR_DEFAUT,
@@ -28,16 +29,20 @@ const {
   formaterFalconix,
   formaterSaisieFalconix,
   libelleType,
+  promoActive,
   validerArticle,
+  validerStockPromo,
 } = require("./boutiqueCatalogue");
 
 const COULEUR = "#c9a227";
 const ACTIONS = {
+  BOUTIQUE_ADMIN_PROMO: "promo",
   BOUTIQUE_ADMIN_MODIFIER: "modifier",
   BOUTIQUE_ADMIN_ACTIVER: "activer",
   BOUTIQUE_ADMIN_SUPPRIMER: "supprimer",
 };
 const TITRES_ACTION = {
+  promo: "🏷️ Stock et promotion",
   modifier: "✏️ Modifier un article",
   activer: "⏯️ Activer ou mettre en pause",
   supprimer: "🗑️ Supprimer un article",
@@ -65,7 +70,9 @@ function vuePanneauBoutique(boutique, { note = null } = {}) {
   const lignes = articles.map((a) => {
     const role = exigeRole(a.type) ? (a.roleID ? ` · <@&${a.roleID}>` : " · ⚠️ rôle à choisir") : "";
     const emoji = a.emoji ? `${a.emoji} ` : "";
-    return `${a.actif ? "🟢" : "⏸️"} ${emoji}**${a.nom}** — ${formaterFalconix(a.prix)} Falconix · ${libelleType(a.type)}${role}`;
+    const stock = Number.isInteger(a.stock) ? ` · stock ${a.stock}` : "";
+    const promo = promoActive(a) ? ` · 🏷️ −${a.promoPourcentage} %` : "";
+    return `${a.actif ? "🟢" : "⏸️"} ${emoji}**${a.nom}** — ${formaterFalconix(a.prix)} Falconix · ${libelleType(a.type)}${role}${stock}${promo}`;
   });
   const avis =
     note ??
@@ -79,6 +86,7 @@ function vuePanneauBoutique(boutique, { note = null } = {}) {
     "• **Ajouter / modifier** : type, prix, description, rôle et réglage.",
     "• **Activer / pause** : un article en pause n'apparaît plus pour les membres.",
     "• **Titre / image** : l'en-tête et la photo de la boutique.",
+    "• **Stock / promo** : quantité limitée et réduction pour une durée donnée.",
     "",
     `📌 **Titre** : \`${boutique.titre || TITRE_PAR_DEFAUT}\``,
     `🖼️ **Image** : ${boutique.imageURL ? "définie" : "non définie"}`,
@@ -105,6 +113,7 @@ function vuePanneauBoutique(boutique, { note = null } = {}) {
         new ButtonBuilder().setCustomId("BOUTIQUE_ADMIN_SUPPRIMER").setLabel("Supprimer").setEmoji("🗑️").setStyle(ButtonStyle.Danger).setDisabled(vide)
       ),
       new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId("BOUTIQUE_ADMIN_PROMO").setLabel("Stock / promo").setEmoji("🏷️").setStyle(ButtonStyle.Secondary).setDisabled(vide),
         new ButtonBuilder().setCustomId("BOUTIQUE_ADMIN_TITRE").setLabel("Titre").setEmoji("🏷️").setStyle(ButtonStyle.Secondary),
         new ButtonBuilder().setCustomId("BOUTIQUE_ADMIN_IMAGE").setLabel("Image").setEmoji("🖼️").setStyle(ButtonStyle.Secondary)
       ),
@@ -198,6 +207,21 @@ function modaleEdition(article, roleID) {
   });
 }
 
+// Stock (vide = illimité) et promotion (vide = aucune). Une promotion en cours pré-remplit son pourcentage et le
+// temps restant ; la réenregistrer sans changer ces valeurs ne modifie donc pas sa date de fin.
+function modaleStock(article) {
+  const enCours = promoActive(article);
+  const heuresRestantes = enCours ? Math.max(1, Math.ceil((new Date(article.promoFinLe) - Date.now()) / HEURE_MS)) : "";
+  return new ModalBuilder()
+    .setCustomId(`BOUTIQUE_ADMIN_MODAL_STOCK|${article.articleID}`)
+    .setTitle(tronquer(`Stock · ${article.nom}`, 45))
+    .addComponents(
+      champ("stock", "Stock disponible (vide = illimité)", article.stock ?? "", { max: 5 }),
+      champ("pourcentage", "Réduction en % (vide = aucune)", enCours ? article.promoPourcentage : "", { max: 2 }),
+      champ("duree", "Durée de la promo en heures (vide = aucune)", heuresRestantes, { max: 4 })
+    );
+}
+
 function modaleTitre(boutique) {
   return new ModalBuilder()
     .setCustomId("BOUTIQUE_ADMIN_MODAL_TITRE")
@@ -226,6 +250,8 @@ async function traiterChoix(interaction, action, articleID) {
   const boutique = await chargerBoutique(serverID);
   const article = boutique.articles.find((a) => a.articleID === articleID);
   if (!article) return interaction.update(vuePanneauBoutique(boutique, { note: "Cet article n'existe plus." }));
+
+  if (action === "promo") return interaction.showModal(modaleStock(article));
 
   if (action === "modifier") {
     if (exigeRole(article.type)) {
@@ -264,6 +290,7 @@ async function surBouton(interaction, cle) {
       }
       return interaction.update(vueChoixType());
     case "BOUTIQUE_ADMIN_MODIFIER":
+    case "BOUTIQUE_ADMIN_PROMO":
     case "BOUTIQUE_ADMIN_ACTIVER":
     case "BOUTIQUE_ADMIN_SUPPRIMER":
       if (boutique.articles.length === 0) {
@@ -377,6 +404,35 @@ async function surFormulaire(interaction, cle, args) {
     Object.assign(existant, article);
     await doc.save();
     return panneau(`✅ **${article.nom}** mis à jour.`, doc);
+  }
+
+  if (cle === "BOUTIQUE_ADMIN_MODAL_STOCK") {
+    const [articleID] = args;
+    const doc = await chargerBoutiqueModifiable(serverID);
+    const existant = doc.articles.find((a) => a.articleID === articleID);
+    if (!existant) return refuser("Cet article n'existe plus.");
+
+    const saisie = (id) => interaction.fields.getTextInputValue(id);
+    const { stock, promo, erreur } = validerStockPromo({
+      stock: saisie("stock"),
+      pourcentage: saisie("pourcentage"),
+      duree: saisie("duree"),
+    });
+    if (erreur) return refuser(erreur);
+
+    // Écriture ciblée sur les trois champs de l'article : la liste n'est pas réécrite, un achat simultané garde son débit.
+    await Boutique.updateOne(
+      { serverID, "articles.articleID": articleID },
+      {
+        $set: {
+          "articles.$.stock": stock,
+          "articles.$.promoPourcentage": promo ? promo.pourcentage : null,
+          "articles.$.promoFinLe": promo ? new Date(Date.now() + promo.dureeHeures * HEURE_MS) : null,
+        },
+      }
+    );
+    const frais = await chargerBoutique(serverID);
+    return panneau(`✅ Stock et promotion de **${existant.nom}** mis à jour.`, frais);
   }
 
   if (cle === "BOUTIQUE_ADMIN_MODAL_TITRE") {

@@ -14,6 +14,9 @@ const LIMITES = {
   dureeHeures: 8760, // un an
   jetons: 20,
   xpMax: 10000,
+  stock: 9999, // quantité maximale d'un article à stock limité
+  promoPourcentage: 90, // réduction maximale d'une promotion
+  promoDureeHeures: 720, // trente jours
 };
 
 const TITRE_PAR_DEFAUT = "Intendance de l'escadron";
@@ -130,7 +133,20 @@ function etatPour(article, profil, maintenant = new Date()) {
   if (article.type === "boost_xp" && profil?.boostXpJusqua && new Date(profil.boostXpJusqua) > maintenant) {
     return { disponible: false, statut: "actif", expireLe: new Date(profil.boostXpJusqua) };
   }
+  if (Number.isInteger(article.stock) && article.stock <= 0) return { disponible: false, statut: "epuise" };
   return { disponible: true, statut: "disponible" };
+}
+
+// Promotion en cours à l'instant donné : un pourcentage, et une fin dans le futur.
+function promoActive(article, maintenant = new Date()) {
+  return Number.isInteger(article.promoPourcentage) && Boolean(article.promoFinLe) && new Date(article.promoFinLe) > maintenant;
+}
+
+// Prix payé à l'instant donné : la promotion en cours retire son pourcentage (arrondi au millième, 0,001 au minimum).
+function prixActuel(article, maintenant = new Date()) {
+  if (!promoActive(article, maintenant)) return article.prix;
+  const reduit = (article.prix * (100 - article.promoPourcentage)) / 100;
+  return Math.max(0.001, Math.round(reduit * 1000) / 1000);
 }
 
 function nouvelIdArticle() {
@@ -210,6 +226,32 @@ function validerArticle({ articleID = nouvelIdArticle(), type, nom, prix, emoji 
   return { article };
 }
 
+// Stock et promotion d'un article, saisis dans un même formulaire. Stock vide = illimité ; promotion vide = aucune.
+// Une promotion demande à la fois un pourcentage et une durée : la fin se calcule à l'enregistrement.
+function validerStockPromo({ stock = "", pourcentage = "", duree = "" } = {}) {
+  const stockBrut = String(stock ?? "").trim();
+  const stockPropre = stockBrut === "" ? null : lireEntier(stockBrut, 0, LIMITES.stock);
+  if (stockBrut !== "" && stockPropre === null) {
+    return { erreur: `Le stock doit être un nombre entier entre 0 et ${LIMITES.stock} (vide = illimité).` };
+  }
+
+  const pourcentageBrut = String(pourcentage ?? "").trim();
+  const dureeBrute = String(duree ?? "").trim();
+  if (pourcentageBrut === "" && dureeBrute === "") return { stock: stockPropre, promo: null };
+  if (pourcentageBrut === "" || dureeBrute === "") {
+    return { erreur: "Une promotion demande un pourcentage et une durée : renseigne les deux, ou laisse les deux vides." };
+  }
+  const pourcentagePropre = lireEntier(pourcentageBrut, 1, LIMITES.promoPourcentage);
+  if (pourcentagePropre === null) {
+    return { erreur: `La réduction doit être un nombre entier entre 1 et ${LIMITES.promoPourcentage} %.` };
+  }
+  const heures = lireEntier(dureeBrute, 1, LIMITES.promoDureeHeures);
+  if (heures === null) {
+    return { erreur: `La durée doit être un nombre entier d'heures, entre 1 et ${LIMITES.promoDureeHeures}.` };
+  }
+  return { stock: stockPropre, promo: { pourcentage: pourcentagePropre, dureeHeures: heures } };
+}
+
 module.exports = {
   HEURE_MS,
   LIMITES,
@@ -228,4 +270,7 @@ module.exports = {
   lirePrix,
   lireEntier,
   validerArticle,
+  validerStockPromo,
+  promoActive,
+  prixActuel,
 };

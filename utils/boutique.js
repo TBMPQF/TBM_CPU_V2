@@ -16,6 +16,8 @@ const {
   formaterDuree,
   formaterFalconix,
   libelleType,
+  prixActuel,
+  promoActive,
 } = require("./boutiqueCatalogue");
 
 const COULEUR = "#c9a227";
@@ -40,16 +42,21 @@ async function chargerBoutique(serverID) {
   return { serverID, titre: TITRE_PAR_DEFAUT, imageURL: null, articles: catalogueParDefaut(), personnalisee: false };
 }
 
-function statutAffiche(article, etat, jetons) {
+function statutAffiche(article, etat, jetons, maintenant) {
   switch (etat.statut) {
     case "disponible": {
       const suffixe = article.type === "jeton_rattrapage" && jetons > 0 ? ` · tu en as ${jetons}` : "";
-      return `**${formaterFalconix(article.prix)} Falconix**${suffixe}`;
+      const reste = Number.isInteger(article.stock) ? ` · plus que ${article.stock}` : "";
+      if (!promoActive(article, maintenant)) return `**${formaterFalconix(article.prix)} Falconix**${reste}${suffixe}`;
+      const prixPromo = `**${formaterFalconix(prixActuel(article, maintenant))} Falconix** ~~${formaterFalconix(article.prix)}~~`;
+      return `${prixPromo} · −${article.promoPourcentage} % jusqu'à <t:${unix(article.promoFinLe)}:R>${reste}${suffixe}`;
     }
     case "possede":
       return "✅ déjà possédé";
     case "actif":
       return `⏳ actif, fin <t:${unix(etat.expireLe)}:R>`;
+    case "epuise":
+      return "🚫 épuisé";
     default:
       return "🔒 indisponible pour le moment";
   }
@@ -66,11 +73,11 @@ function construireVitrine({ boutique, profil, guild, maintenant = new Date() })
     const etat = etatPour(article, profil, maintenant);
     if (etat.statut === "inactif") continue; // un article en pause n'est pas montré aux membres
     const nom = `${article.emoji ? `${article.emoji} ` : ""}${article.nom}`;
-    lignes.push(`**${nom}** — ${statutAffiche(article, etat, jetons)}\n↳ ${article.description || libelleType(article.type)}`);
+    lignes.push(`**${nom}** — ${statutAffiche(article, etat, jetons, maintenant)}\n↳ ${article.description || libelleType(article.type)}`);
     if (etat.disponible) {
       choix.push({
         label: tronquer(nom, 100),
-        description: tronquer(`${formaterFalconix(article.prix)} Falconix · ${libelleType(article.type)}`, 100),
+        description: tronquer(`${formaterFalconix(prixActuel(article, maintenant))} Falconix · ${libelleType(article.type)}`, 100),
         value: article.articleID,
       });
     }
@@ -125,6 +132,8 @@ function messageRefus(etat) {
       return "Cet article n'est pas encore configuré par les administrateurs.";
     case "possede":
       return "Tu possèdes déjà cet article.";
+    case "epuise":
+      return "Cet article est épuisé.";
     case "actif":
       return `Cet article est déjà actif pour toi (fin <t:${unix(etat.expireLe)}:R>).`;
     default:
@@ -164,8 +173,8 @@ function expiration(article, maintenant) {
 }
 
 // Ce que l'achat écrit dans le profil, en une seule opération avec le débit.
-function miseAJourAchat(article, { achatLe, expireLe }) {
-  const maj = { $inc: { falconix: -article.prix } };
+function miseAJourAchat(article, { achatLe, expireLe, prix }) {
+  const maj = { $inc: { falconix: -prix } };
   switch (article.type) {
     case "role_permanent":
       maj.$push = { achats: { articleID: article.articleID, achatLe, roleID: article.roleID } };
@@ -214,9 +223,18 @@ async function appliquerEffet({ article, guild, membreID, bot, expireLe }) {
   }
 }
 
+// Remet un exemplaire en stock quand un achat déjà réservé est refusé ou annulé.
+async function restituerStock(article, serverID) {
+  if (!Number.isInteger(article.stock)) return;
+  await Boutique.updateOne(
+    { serverID, articles: { $elemMatch: { articleID: article.articleID } } },
+    { $inc: { "articles.$.stock": 1 } }
+  ).catch(journaliserErreur("boutique : restitution du stock"));
+}
+
 // Remboursement d'un achat dont l'effet a échoué : Falconix rendus, achat retiré du profil.
-async function annulerAchat({ article, membreID, serverID, achatLe }) {
-  const maj = { $inc: { falconix: article.prix } };
+async function annulerAchat({ article, membreID, serverID, achatLe, prix }) {
+  const maj = { $inc: { falconix: prix } };
   if (article.type === "role_permanent" || article.type === "role_temporaire") {
     maj.$pull = { achats: { articleID: article.articleID, achatLe } };
   }
@@ -246,20 +264,33 @@ async function acheter(interaction, bot) {
   const etat = etatPour(article, profil, maintenant);
   if (!etat.disponible) return repondre(messageRefus(etat));
 
+  // Prix payé : celui de la promotion si elle est en cours à cet instant.
+  const prix = prixActuel(article, maintenant);
   const solde = Number(profil.falconix) || 0;
-  if (solde < article.prix) {
-    return repondre(`Il te manque **${formaterFalconix(article.prix - solde)} Falconix** pour cet article.`);
+  if (solde < prix) {
+    return repondre(`Il te manque **${formaterFalconix(prix - solde)} Falconix** pour cet article.`);
+  }
+
+  // Stock limité : un exemplaire est réservé d'abord, en une seule opération qui échoue si le stock est vide.
+  // Tout refus ou échec après cette étape le rend (restituerStock).
+  if (Number.isInteger(article.stock)) {
+    const reserve = await Boutique.updateOne(
+      { serverID, articles: { $elemMatch: { articleID: article.articleID, stock: { $gt: 0 } } } },
+      { $inc: { "articles.$.stock": -1 } }
+    );
+    if (reserve.modifiedCount !== 1) return repondre("Cet article vient de se vendre : il est épuisé.");
   }
 
   // Débit, possession et écriture de l'achat dans une seule opération : le solde ne passe jamais sous zéro, et
   // deux achats simultanés du même article ne sont pas facturés deux fois.
   const expireLe = expiration(article, maintenant);
   const debite = await User.findOneAndUpdate(
-    { userID: membreID, serverID, falconix: { $gte: article.prix }, ...conditionAchat(article, maintenant) },
-    miseAJourAchat(article, { achatLe: maintenant, expireLe }),
+    { userID: membreID, serverID, falconix: { $gte: prix }, ...conditionAchat(article, maintenant) },
+    miseAJourAchat(article, { achatLe: maintenant, expireLe, prix }),
     { new: true }
   );
   if (!debite) {
+    await restituerStock(article, serverID);
     // Le solde ou la possession a changé depuis la lecture : on dit pourquoi.
     const actuel = await User.findOne({ userID: membreID, serverID });
     const etatActuel = etatPour(article, actuel, new Date());
@@ -272,14 +303,15 @@ async function acheter(interaction, bot) {
     journaliserAchat({
       guild: interaction.guild,
       membre: interaction.user,
-      article,
+      article: { ...article, prix },
       profil: debite,
-      soldeAvant: (Number(debite.falconix) || 0) + article.prix,
+      soldeAvant: (Number(debite.falconix) || 0) + prix,
       bilan,
     });
     return repondre(bilan);
   } catch (erreur) {
-    await annulerAchat({ article, membreID, serverID, achatLe: maintenant });
+    await annulerAchat({ article, membreID, serverID, achatLe: maintenant, prix });
+    await restituerStock(article, serverID);
     console.error(`[BOUTIQUE] Achat annulé (« ${article.nom} », serveur ${serverID}) :`, erreur);
     const indice = exigeRole(article.type) ? " Vérifie que le bot peut attribuer ce rôle : son rôle doit être au-dessus." : "";
     return repondre(`L'achat n'a pas pu être appliqué, tes Falconix t'ont été rendus.${indice}`);
