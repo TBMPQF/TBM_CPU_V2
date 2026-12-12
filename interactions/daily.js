@@ -472,20 +472,38 @@ async function reclamerDailyXP(interaction, bot) {
     falconixGiftAmount = Math.round(
       (Math.random() * (FALCONIX_GIFT_MAX - FALCONIX_GIFT_MIN) + FALCONIX_GIFT_MIN) * 1000
     ) / 1000;
-    user.falconix = (Number(user.falconix) || 0) + falconixGiftAmount;
     gotBonusFalconix = true;
   }
 
-  user.xp += totalXP;
-  const currentCareer = Number.isFinite(user.careerXP)
-    ? Number(user.careerXP)
-    : computeCareerFromUser(user);
+  // Écriture atomique : le bonus n'est versé que si le dernier bonus est toujours celui lu au début. Deux clics rapprochés
+  // ne sont donc comptés qu'une fois, et l'XP gagnée par un message pendant la réclamation n'est pas écrasée.
+  const careerAvant = Number.isFinite(user.careerXP) ? Number(user.careerXP) : computeCareerFromUser(user);
+  const miseAJour = {
+    lastDaily: now,
+    consecutiveDaily: user.consecutiveDaily,
+    maxDaily: user.maxDaily,
+    malusDaily: user.malusDaily,
+    malusDuration: user.malusDuration,
+  };
+  if (resetConsecutiveDaily) miseAJour.lostConsecutiveDaily = lostBefore;
+  const incrementations = { xp: totalXP };
+  if (Number.isFinite(user.careerXP)) incrementations.careerXP = totalXP;
+  else miseAJour.careerXP = careerAvant + totalXP;
+  if (gotBonusFalconix) incrementations.falconix = falconixGiftAmount;
 
-  user.careerXP = currentCareer + totalXP;
-  user.lastDaily = now;
-  await user.save();
+  const reclame = await User.findOneAndUpdate(
+    { serverID: interaction.guild.id, userID: interaction.user.id, lastDaily: lastClaim ?? null },
+    { $set: miseAJour, $inc: incrementations },
+    { new: true }
+  );
+  if (!reclame) {
+    return interaction.reply({
+      content: "丨𝐓on bonus vient d'être récupéré à l'instant.",
+      flags: MessageFlags.Ephemeral,
+    });
+  }
 
-  levelUp(interaction, user, user.xp).catch(() => {});
+  levelUp(interaction, reclame, reclame.xp, { gainAtomique: true }).catch(() => {});
 
   // ====== Embed + texte ======
   let messageText = "";
@@ -652,18 +670,27 @@ async function payerRecuperationCarriere(interaction) {
   const state = rebuildFromCareer(newCareer);
 
   const prevPrestige = user.prestige || 0;
-  user.careerXP = newCareer;
-  user.prestige = state.prestige;
-  user.level    = state.level;
-  user.xp       = state.xp;
-
-  user.consecutiveDaily     = streakMiss;
-  user.lostConsecutiveDaily = 0;
-  user.malusDaily           = malus;
-  user.malusDuration        = malusDuration;
-  user.lastDaily            = new Date();
-
-  await user.save();
+  // Écriture conditionnelle : la récupération n'est faite qu'une fois, même si le bouton est cliqué deux fois.
+  const recuperee = await User.findOneAndUpdate(
+    { serverID: interaction.guild.id, userID: interaction.user.id, lostConsecutiveDaily: streakMiss },
+    {
+      $set: {
+        careerXP: newCareer,
+        prestige: state.prestige,
+        level: state.level,
+        xp: state.xp,
+        consecutiveDaily: streakMiss,
+        lostConsecutiveDaily: 0,
+        malusDaily: malus,
+        malusDuration,
+        lastDaily: new Date(),
+      },
+    },
+    { new: true }
+  );
+  if (!recuperee) {
+    return interaction.editReply({ content: "𝐓on Daily a déjà été récupéré.", files: [], components: [] });
+  }
   await syncRolesAfterStateChange(interaction.guild, interaction.member, prevPrestige, state.prestige, state.level);
 
   try {
@@ -738,16 +765,22 @@ async function payerRecuperationFalconix(interaction) {
   const malus = malusFromStreakMiss(streakMiss, user.prestige, user.level);
   const malusDuration = malusDaysFromStreakMiss(streakMiss);
 
-  // Un jeton de rattrapage est consommé à la place des Falconix.
+  // Un jeton de rattrapage est consommé à la place des Falconix. Écriture conditionnelle : une seule récupération possible.
   const falcBefore = Number(user.falconix) || 0;
-  if (jetonsDispo >= 1) user.jetonsRattrapage = jetonsDispo - 1;
-  else user.falconix = falcBefore - 1;
-  user.consecutiveDaily     = streakMiss;
-  user.lostConsecutiveDaily = 0;
-  user.malusDaily           = malus;
-  user.malusDuration        = malusDuration;
-  user.lastDaily            = new Date();
-  await user.save();
+  const debit = jetonsDispo >= 1 ? { jetonsRattrapage: -1 } : { falconix: -1 };
+  const recuperee = await User.findOneAndUpdate(
+    { serverID: interaction.guild.id, userID: interaction.user.id, lostConsecutiveDaily: streakMiss },
+    {
+      $set: { consecutiveDaily: streakMiss, lostConsecutiveDaily: 0, malusDaily: malus, malusDuration, lastDaily: new Date() },
+      $inc: debit,
+    },
+    { new: true }
+  );
+  if (!recuperee) {
+    return interaction.editReply({ content: "𝐓on Daily a déjà été récupéré.", files: [], components: [] });
+  }
+  user.falconix = recuperee.falconix;
+  user.jetonsRattrapage = recuperee.jetonsRattrapage;
 
   try {
     const logChannel = await getLogChannel(interaction);
