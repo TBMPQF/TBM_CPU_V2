@@ -1,7 +1,8 @@
 const path = require("path");
 const { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, MessageFlags } = require("discord.js");
 const { BOUTON_OUVRIR } = require("../../utils/boutique");
-const { createCanvas, loadImage, GlobalFonts } = require("@napi-rs/canvas");
+const { createCanvas, GlobalFonts } = require("@napi-rs/canvas");
+const { chargerImageDistante, DUREE_AVATAR_MS } = require("../../utils/imagesDistantes");
 const User = require("../../models/experience");
 
 const MEDAL_GOLD_PNG   = "https://twemoji.maxcdn.com/v/latest/72x72/1f947.png";
@@ -267,7 +268,7 @@ async function renderRankCard({
 
   // Filigrane faucon (clip au panneau)
   try {
-    const falcon = await loadImage(FALCON_BG_URL);
+    const falcon = await chargerImageDistante(FALCON_BG_URL);
     const fw = Math.min(W * 0.55, falcon.width);
     const fh = fw * (falcon.height / falcon.width);
     ctx.save();
@@ -286,7 +287,7 @@ async function renderRankCard({
   const SHIFT = -30;
   const AVA = 112;
   const ax = 36, ay = (H - AVA) / 2 + SHIFT;
-  const avatar = await loadImage(avatarURL);
+  const avatar = await chargerImageDistante(avatarURL, { dureeMs: DUREE_AVATAR_MS });
   ctx.save();
   ctx.beginPath();
   ctx.arc(ax + AVA / 2, ay + AVA / 2, AVA / 2, 0, Math.PI * 2);
@@ -327,7 +328,7 @@ async function renderRankCard({
   let tailX = posX + ctx.measureText(posLabel).width;
   if (medalUrl) {
     try {
-      const medal = await loadImage(medalUrl);
+      const medal = await chargerImageDistante(medalUrl);
       const mSize = 20;
       const mX = tailX + 6;
       const mY = 70 + SHIFT;
@@ -472,7 +473,7 @@ async function drawPillWithIcon(ctx, x, y, w, h, iconUrl, label, value, opts = {
   const ix = x + 10;
   const iy = y + (h - s) / 2;
   try {
-    const img = await loadImage(iconUrl);
+    const img = await chargerImageDistante(iconUrl);
     ctx.drawImage(img, ix, iy, s, s);
   } catch {}
 
@@ -503,7 +504,7 @@ async function drawPrestigeBadges(ctx, { count, right, y, size = 30, gap = 8 }) 
   for (let p = 1; p <= count; p++) {
     const url = PRESTIGE_BADGES[p - 1] ?? PRESTIGE_ICON_URL;
     try {
-      const img = await loadImage(url);
+      const img = await chargerImageDistante(url);
       const scale = Math.max(size / img.width, size / img.height);
       const dw = img.width * scale;
       const dh = img.height * scale;
@@ -647,7 +648,7 @@ async function drawMaxDailyFlame(ctx, PANEL, maxDaily) {
   ctx.clip();
 
   try {
-    const img = await loadImage(FLAME_PNG);
+    const img = await chargerImageDistante(FLAME_PNG);
     ctx.globalAlpha = 0.85;
     ctx.drawImage(img, flameX, flameY, flameSize, flameSize);
     ctx.globalAlpha = 1;
