@@ -3,6 +3,8 @@ const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags
 const Music = require("./models/music");
 const { extracteurYtDlp } = require("./utils/distube");
 const { rechercher, meilleurResultat, lireLien, raisonIndisponible } = require("./utils/recherche");
+const { LIEN_WEB, nettoyerTitre, DEFAULT_THUMB, getSongThumb, canonicalSongId, looksLikeOfficialMusic, seriesKey, tooSimilarTitle, nomArtiste, songKeyOf, estPlaylist } = require("./utils/musique/titres");
+const { parseArtistAndTitle, buildLyricsQueries, fetchLyricsWithFallbacks } = require("./utils/musique/paroles");
 const Genius = require('genius-lyrics');
 const config = require("./config.json");
 const Client = new Genius.Client(config.genius_api);
@@ -12,17 +14,6 @@ const SALON_MUSIQUE_ID = '1136327173343559810';
 const DELAI_MESSAGE_MS = 5000;
 // Nombre maximal de musiques gardées dans l'historique AutoDJ d'un serveur (les plus anciennes sont oubliées).
 const HISTORIQUE_AUTODJ_MAX = 200;
-// Adresse web : elle est lue directement, sans recherche.
-const LIEN_WEB = /^https?:\/\/\S+$/i;
-
-// Retire du titre le bruit habituel des clips (parenthèses, « Official Video »…).
-const nettoyerTitre = (titre = '') => String(titre)
-  .replace(/\([^)]*\)/g, '')
-  .replace(/\[[^\]]*\]/g, '')
-  .replace(/\{[^}]*\}/g, '')
-  .replace(/\b(official|video|4k|hd|lyrics|ft\.|feat\.|remastered|audio)\b/gi, '')
-  .replace(/\s{2,}/g, ' ')
-  .trim();
 
 // Musique créée à partir d'informations déjà connues : DisTube ne relance pas yt-dlp pour la lire.
 const versChanson = (info, membre) => extracteurYtDlp.creerChanson(info, { member: membre });
@@ -50,49 +41,6 @@ module.exports = (bot, distube) => {
     .then((documents) => documents.forEach((doc) => setAuto(doc.serverId, true)))
     .catch((erreur) => console.error("[MUSIC] Lecture du mode AutoDJ impossible :", erreur));
 
-  const DEFAULT_THUMB = "https://yt3.googleusercontent.com/ytc/APkrFKb-qzXQJhx650-CuoonHAnRXk2_wTgHxqcpXzxA_A=s900-c-k-c0x00ffffff-no-rj";
-
-  function getSongThumb(input) {
-    let url = null;
-    const song = (input && typeof input === 'object') ? input : null;
-
-    if (song) {
-      url = song.thumbnail || song.thumbnailUrl || song.thumbnailURL ||
-        (Array.isArray(song.thumbnails) && song.thumbnails[0]?.url) || null;
-      if (!url && song.url) {
-        const id = youtubeIdFromUrl(song.url);
-        if (id) url = `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
-      }
-      if (!url && song.id) {
-        url = `https://i.ytimg.com/vi/${song.id}/hqdefault.jpg`;
-      }
-    } else if (typeof input === 'string') {
-      const id = youtubeIdFromUrl(input);
-      if (id) url = `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
-    }
-
-    return url || DEFAULT_THUMB;
-  }
-
-  function youtubeIdFromUrl(url = "") {
-    try {
-      if (!url) return null;
-      const m1 = url.match(/youtu\.be\/([A-Za-z0-9_-]{6,})/i);
-      if (m1) return m1[1];
-      const m2 = url.match(/[?&]v=([A-Za-z0-9_-]{6,})/i);
-      if (m2) return m2[1];
-      return null;
-    } catch {
-      return null;
-    }
-  }
-
-  function canonicalSongId(songOrUrl) {
-    if (!songOrUrl) return null;
-    if (typeof songOrUrl === 'string') return youtubeIdFromUrl(songOrUrl) || songOrUrl.trim();
-    return youtubeIdFromUrl(songOrUrl.url) || songOrUrl.id || songOrUrl.streamURL || null;
-  }
-
   function rememberPlay(gid, songOrUrl) {
     const id = canonicalSongId(songOrUrl);
     if (!id) return;
@@ -101,61 +49,6 @@ module.exports = (bot, distube) => {
     historique.add(String(id));
     // Un Set garde l'ordre d'arrivée : on oublie la plus ancienne quand il devient trop grand.
     if (historique.size > HISTORIQUE_AUTODJ_MAX) historique.delete(historique.values().next().value);
-  }
-
-  const looksLikeOfficialMusic = (title = "") => {
-    const t = String(title).toLowerCase();
-    const bad = /(live|cover|lyrics?|instrumental|remix|nightcore|sped ?up|slowed|8d|mix|compilation)/i;
-    const good = /(official|audio|topic)/i;
-    return !bad.test(t) || good.test(t);
-  };
-
-  function normalizeTitle(t = "") {
-    return String(t)
-      .toLowerCase()
-      .replace(/\([^)]*\)|\[[^\]]*\]|\{[^}]*\}/g, " ")
-      .replace(/\b(official|video|4k|hd|lyrics?|ft\.?|feat\.?|remaster(?:ed)?|audio|topic)\b/gi, " ")
-      .replace(/\s+/g, " ")
-      .trim();
-  }
-
-  const TITLE_STOP = new Set([
-    'official', 'lyrics', 'audio', 'topic', 'remix', 'mix', 'edit', 'version', 'live', 'cover',
-    'video', 'hd', '4k', 'feat', 'ft', 'pt', 'part', 'instrumental',
-    'everyday', 'normal', 'guy', 'crew'
-  ]);
-
-  function tokensFromTitle(t = "") {
-    const base = normalizeTitle(t)
-      .replace(/[^a-z0-9\s]/gi, " ")
-      .replace(/\b(?:pt|part)\s*\d+\b/gi, " ")
-      .replace(/\b(ii+|iv|v|vi+|x+)\b/gi, " ")
-      .replace(/\b\d+\b/g, " ")
-      .trim();
-    const toks = base.split(/\s+/).filter(Boolean);
-    return toks.filter(tok => tok.length > 1 && !TITLE_STOP.has(tok));
-  }
-
-  function seriesKey(t = "") {
-    return tokensFromTitle(t).join(' ');
-  }
-
-  function jaccardSim(aTokens, bTokens) {
-    const A = new Set(aTokens), B = new Set(bTokens);
-    let inter = 0; for (const x of A) if (B.has(x)) inter++;
-    const union = A.size + B.size - inter;
-    return union ? inter / union : 0;
-  }
-
-  function tooSimilarTitle(a = "", b = "") {
-    const ta = tokensFromTitle(a), tb = tokensFromTitle(b);
-    if (!ta.length || !tb.length) return false;
-    return jaccardSim(ta, tb) >= 0.5;
-  }
-
-  // « Artiste - Topic » ou « ArtisteVEVO » : on garde le nom pour chercher d'autres morceaux de l'artiste.
-  function nomArtiste(nom = "") {
-    return String(nom || "").replace(/\s*-\s*topic$/i, "").replace(/vevo$/i, "").trim() || null;
   }
 
   // Trois niveaux, du meilleur au dépannage. On cherche d'abord les autres morceaux de l'artiste :
@@ -303,72 +196,7 @@ module.exports = (bot, distube) => {
     }
   }
 
-  function normalizeTitleForLyrics(t) {
-    return String(t || '')
-      .replace(/\([^)]*\)/g, '')
-      .replace(/\[[^\]]*\]/g, '')
-      .replace(/\{[^}]*\}/g, '')
-      .replace(/\b(official|video|4k|hd|lyrics?|ft\.?|feat\.?|remaster(?:ed)?)\b/gi, '')
-      .replace(/\s{2,}/g, ' ')
-      .trim();
-  }
-
-  function parseArtistAndTitle(song) {
-    const raw = song?.name || "";
-    const cleaned = normalizeTitleForLyrics(raw);
-    const dashSplit = cleaned.split(/\s[-–—]\s/);
-    let artistFromTitle = null, titleFromTitle = null;
-
-    if (dashSplit.length >= 2) {
-      artistFromTitle = dashSplit[0].trim();
-      titleFromTitle = dashSplit.slice(1).join(' - ').trim();
-    }
-
-    const uploader = song?.uploader?.name || song?.uploader || song?.author || null;
-
-    return {
-      cleanedTitle: cleaned,
-      artistFromTitle,
-      titleFromTitle,
-      uploader
-    };
-  }
-
-  function buildLyricsQueries(song) {
-    const { cleanedTitle, artistFromTitle, titleFromTitle, uploader } = parseArtistAndTitle(song);
-    const base = [cleanedTitle];
-
-    const candidates = new Set(base);
-    if (artistFromTitle && titleFromTitle) {
-      candidates.add(`${artistFromTitle} ${titleFromTitle}`);
-      candidates.add(`${titleFromTitle} ${artistFromTitle}`);
-    }
-    if (uploader) {
-      candidates.add(`${cleanedTitle} ${uploader}`);
-      if (artistFromTitle) candidates.add(`${artistFromTitle} ${cleanedTitle}`);
-      if (titleFromTitle) candidates.add(`${titleFromTitle} ${uploader}`);
-    }
-    return Array.from(candidates).filter(Boolean);
-  }
-
-  async function fetchLyricsWithFallbacks(queries) {
-    for (const q of queries) {
-      try {
-        const results = await Client.songs.search(q);
-        if (!results || results.length === 0) continue;
-        for (const res of results) {
-          let text = await res.lyrics();
-          if (text && text.length > 0) return { text, title: res.fullTitle };
-        }
-      } catch (_) { }
-    }
-    return null;
-  }
-
   const lyricsState = new Map();
-  function songKeyOf(song) {
-    return canonicalSongId(song) || normalizeTitle(song?.name || song?.title || "");
-  }
 
   async function precheckLyricsForCurrent(guildId, song, textChannel) {
     try {
@@ -377,7 +205,7 @@ module.exports = (bot, distube) => {
       if (cached && cached.songKey === key) return;
 
       const queries = buildLyricsQueries(song);
-      const best = await fetchLyricsWithFallbacks(queries);
+      const best = await fetchLyricsWithFallbacks(queries, Client);
       lyricsState.set(guildId, {
         songKey: key,
         available: !!best,
@@ -630,7 +458,7 @@ module.exports = (bot, distube) => {
       lyricsTitle = cached.title || currentSong.name;
     } else {
       const queries = buildLyricsQueries(currentSong);
-      const best = await fetchLyricsWithFallbacks(queries);
+      const best = await fetchLyricsWithFallbacks(queries, Client);
       if (!best) {
         try { await interaction.editReply({ content: ":x:丨𝐈mpossible de trouver les paroles de cette chanson." }); } catch { }
         return;
@@ -762,8 +590,6 @@ module.exports = (bot, distube) => {
   }
 
   // Une playlist n'est pas lue : elle peut compter des centaines de titres.
-  const estPlaylist = (url) => /[?&]list=|\/playlist\b|\/sets\//i.test(url) && !/[?&]v=/i.test(url);
-
   // Renvoie { info } quand une musique est trouvée, sinon { avis } : le message à afficher dans le salon.
   async function trouverMusique(texte) {
     if (LIEN_WEB.test(texte)) {
