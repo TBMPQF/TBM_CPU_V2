@@ -1,6 +1,7 @@
 "use strict";
 // Vérifie que chaque paquet requis par le code est déclaré dans package.json : sinon le bot peut
-// échouer au démarrage dans l'image Docker, qui n'installe que les dépendances déclarées.
+// échouer au démarrage dans l'image Docker, qui n'installe que les dépendances déclarées (npm ci --omit=dev).
+// Un paquet utilisé seulement par tests/ peut être une devDependency : il n'est pas dans l'image.
 // Les paquets déclarés mais jamais requis directement ne font qu'être signalés : DisTube et ses
 // dépendances les chargent eux-mêmes.
 // Lancement : node tests/dependances.js (depuis la racine du dépôt, ou avec le chemin de la racine).
@@ -11,6 +12,7 @@ const { builtinModules } = require("module");
 const racine = path.resolve(process.argv[2] || path.join(__dirname, ".."));
 const pkg = JSON.parse(fs.readFileSync(path.join(racine, "package.json"), "utf8"));
 const declares = new Set(Object.keys(pkg.dependencies || {}));
+const declaresDev = new Set(Object.keys(pkg.devDependencies || {}));
 const builtins = new Set(builtinModules.map((m) => m.replace(/^node:/, "")));
 
 function fichiersJs(dir) {
@@ -37,8 +39,11 @@ for (const fichier of fichiersJs(racine)) {
   }
 }
 
-const manquants = [...requis.keys()].filter((p) => !declares.has(p));
-const inutilises = [...declares].filter((p) => !requis.has(p));
+const seulementDansTests = (paquet) => [...requis.get(paquet)].every((f) => f.startsWith(`tests${path.sep}`));
+const manquants = [...requis.keys()].filter(
+  (p) => !declares.has(p) && !(declaresDev.has(p) && seulementDansTests(p))
+);
+const inutilises = [...declares, ...declaresDev].filter((p) => !requis.has(p));
 console.log("Requis mais non déclarés :", manquants.length ? manquants.join(", ") : "aucun");
 for (const paquet of manquants) console.log(`  ${paquet} : ${[...requis.get(paquet)].join(", ")}`);
 console.log("Déclarés mais jamais requis directement :", inutilises.length ? inutilises.join(", ") : "aucun");
