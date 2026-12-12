@@ -25,7 +25,6 @@ require("mongoose").connect = async () => {};
 
 const journalBoutique = require(path.join(RACINE, "utils", "journalBoutique.js"));
 const boutique = require(path.join(RACINE, "utils", "boutique.js"));
-const { libelleType } = require(path.join(RACINE, "utils", "boutiqueCatalogue.js"));
 const Boutique = require(path.join(RACINE, "models", "boutique.js"));
 const ServerConfig = require(path.join(RACINE, "models", "serverConfig.js"));
 const User = require(path.join(RACINE, "models", "experience.js"));
@@ -107,7 +106,7 @@ function faitMembre() {
   return { id: MEMBRE_ID, username: "Alice", displayAvatarURL: () => "https://cdn.example.test/alice.png" };
 }
 
-// Valeur d'un champ de l'embed, par son nom.
+// Valeur d'une rubrique de l'embed, par son nom.
 function champ(embed, nom) {
   return embed.toJSON().fields.find((f) => f.name === nom)?.value;
 }
@@ -259,28 +258,27 @@ test("deux achats simultanés sur un serveur sans fil n'en créent qu'un", async
   assert.deepStrictEqual(envois().map((a) => a.fil), ["nouveau-1", "nouveau-1"]);
 });
 
-test("l'embed donne l'article, le solde avant et après, et toutes les statistiques du membre", async () => {
+test("l'embed reprend le style des logs du Daily : auteur, phrase d'action, détail, puis une seule rubrique de statistiques", async () => {
   const salon = faitSalon();
   await avecFaux(surJournal(), () => journalBoutique.journaliserAchat(argsAchat(salon)));
   const publication = envois();
   assert.strictEqual(publication.length, 1);
   const { embed } = publication[0];
-  assert.strictEqual(embed.toJSON().author.name, "Alice");
-  assert.strictEqual(champ(embed, "Article"), `🎖️ **Rôle Pilote** · ${libelleType("role_permanent")}`);
-  assert.strictEqual(champ(embed, "Prix"), `${nombre(150)} Falconix`);
-  assert.strictEqual(champ(embed, "Solde"), `${nombre(200)} → ${nombre(50)} Falconix`);
-  assert.strictEqual(champ(embed, "Effet"), BILAN);
-  assert.strictEqual(champ(embed, "Membre"), `<@${MEMBRE_ID}> · \`${MEMBRE_ID}\``);
-  assert.strictEqual(champ(embed, "Niveau"), "12");
-  assert.strictEqual(champ(embed, "Prestige"), "1");
-  assert.strictEqual(champ(embed, "Classement"), "3", "deux membres devant plus un");
-  assert.strictEqual(champ(embed, "XP"), nombre(3450));
-  assert.strictEqual(champ(embed, "XP carrière"), nombre(12300));
-  assert.strictEqual(champ(embed, "Messages"), nombre(1204));
-  assert.strictEqual(champ(embed, "Vocal"), "3h 12m");
-  assert.strictEqual(champ(embed, "Série Daily"), "5 (record : 9)");
-  assert.strictEqual(champ(embed, "Jetons de rattrapage"), "2");
-  assert.strictEqual(embed.toJSON().footer.text, "Statistiques prises au moment de l'achat");
+  const json = embed.toJSON();
+  assert.strictEqual(json.author.name, "Alice");
+  assert.ok(json.title.startsWith("丨") && json.title.includes("d'acheter à la boutique"), `titre inattendu : ${json.title}`);
+  assert.deepStrictEqual(json.description.split("\n"), [
+    `${PILOTE.emoji} **${PILOTE.nom}** · \`${nombre(150)} Falconix\``,
+    `Solde : \`${nombre(200)} → ${nombre(50)} Falconix\``,
+    BILAN,
+  ]);
+  assert.strictEqual(json.fields.length, 1, "une seule rubrique de statistiques");
+  assert.strictEqual(champ(embed, "📊 Statistiques à l'achat"), [
+    "Niveau `12` · Prestige `1` · Classement `#3`",
+    `XP \`${nombre(3450)}\` · XP carrière \`${nombre(12300)}\` · Messages \`${nombre(1204)}\``,
+    "Vocal `3h 12m` · Série `5` · Record `9` · Jetons `2`",
+  ].join("\n"));
+  assert.strictEqual(json.footer, undefined, "pas de pied de page");
 });
 
 test("le classement compte les membres devant sur le même serveur, prestige puis XP", async () => {
@@ -312,8 +310,9 @@ test("un achat réussi est signalé dans le fil « boutique », et le membre re�
   assert.strictEqual(profil.etat.achats.length, 1);
   const publication = envois();
   assert.strictEqual(publication.length, 1, "un seul message dans le fil");
-  assert.strictEqual(champ(publication[0].embed, "Solde"), `${nombre(200)} → ${nombre(50)} Falconix`);
-  assert.strictEqual(champ(publication[0].embed, "Effet"), "Rôle **Pilote** débloqué à vie !");
+  const lignes = publication[0].embed.toJSON().description.split("\n");
+  assert.strictEqual(lignes[1], `Solde : \`${nombre(200)} → ${nombre(50)} Falconix\``);
+  assert.strictEqual(lignes[2], "Rôle **Pilote** débloqué à vie !");
   assert.ok(
     reponses.some((r) => r.type === "followUp" && /débloqué à vie/.test(r.contenu.content)),
     "la confirmation part au membre"

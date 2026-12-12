@@ -6,13 +6,13 @@ const { EmbedBuilder } = require("discord.js");
 const ServerConfig = require("../models/serverConfig");
 const User = require("../models/experience");
 const { enGras } = require("./typographie");
-const { formaterFalconix, libelleType } = require("./boutiqueCatalogue");
+const { formaterFalconix } = require("./boutiqueCatalogue");
 
 const NOM_FIL = "boutique";
 const AUTO_ARCHIVAGE_MINUTES = 10080; // une semaine d'inactivité avant archivage du fil
-const COULEUR = "#c9a227"; // même couleur que la vitrine
+const COULEUR = "Gold"; // même famille de couleur que les logs du Daily
 
-// Nombre avec séparateurs de milliers, lu comme dans la vitrine.
+// Nombre avec séparateurs de milliers, écrit comme dans les logs du Daily.
 const nombre = (valeur) => (Number(valeur) || 0).toLocaleString("fr-FR");
 
 // Temps passé en vocal, à partir de secondes : « 3h 12m », comme /rank.
@@ -68,38 +68,31 @@ async function classementDuMembre(profil) {
   return devant + 1;
 }
 
-// Embed d'un achat. profil : le profil juste après le débit ; soldeAvant : le solde juste avant le débit.
+// Embed d'un achat, sur le modèle des logs du Daily : auteur avec son avatar, phrase d'action en titre,
+// détail de l'achat, puis les statistiques regroupées dans une seule rubrique.
+// profil : le profil juste après le débit ; soldeAvant : le solde juste avant le débit.
 function construireEmbedAchat({ membre, article, profil, soldeAvant, bilan, classement }) {
   const emoji = article.emoji ? `${article.emoji} ` : "";
+  const rang = classement ? `#${classement}` : "—";
   return new EmbedBuilder()
-    .setAuthor({ name: membre.username, iconURL: membre.displayAvatarURL({ dynamic: true }) })
-    .setTitle(`🛒丨${enGras("Achat à la boutique")}`)
     .setColor(COULEUR)
-    .addFields(
-      { name: "Article", value: `${emoji}**${article.nom}** · ${libelleType(article.type)}` },
-      { name: "Prix", value: `${formaterFalconix(article.prix)} Falconix`, inline: true },
-      {
-        name: "Solde",
-        value: `${formaterFalconix(soldeAvant)} → ${formaterFalconix(profil.falconix)} Falconix`,
-        inline: true,
-      },
-      { name: "Effet", value: bilan },
-      { name: "Membre", value: `<@${membre.id}> · \`${membre.id}\`` },
-      { name: "Niveau", value: nombre(profil.level), inline: true },
-      { name: "Prestige", value: nombre(profil.prestige), inline: true },
-      { name: "Classement", value: classement ? `${classement}` : "—", inline: true },
-      { name: "XP", value: nombre(profil.xp), inline: true },
-      { name: "XP carrière", value: nombre(profil.careerXP), inline: true },
-      { name: "Messages", value: nombre(profil.messageCount), inline: true },
-      { name: "Vocal", value: formaterVocal(profil.voiceTime), inline: true },
-      {
-        name: "Série Daily",
-        value: `${nombre(profil.consecutiveDaily)} (record : ${nombre(profil.maxDaily)})`,
-        inline: true,
-      },
-      { name: "Jetons de rattrapage", value: nombre(profil.jetonsRattrapage), inline: true }
+    .setAuthor({ name: membre.username, iconURL: membre.displayAvatarURL({ dynamic: true }) })
+    .setTitle(`丨${enGras("Vient d'acheter à la boutique. 🛒")}`)
+    .setDescription(
+      [
+        `${emoji}**${article.nom}** · \`${formaterFalconix(article.prix)} Falconix\``,
+        `Solde : \`${formaterFalconix(soldeAvant)} → ${formaterFalconix(profil.falconix)} Falconix\``,
+        bilan,
+      ].join("\n")
     )
-    .setFooter({ text: "Statistiques prises au moment de l'achat" })
+    .addFields({
+      name: "📊 Statistiques à l'achat",
+      value: [
+        `Niveau \`${nombre(profil.level)}\` · Prestige \`${nombre(profil.prestige)}\` · Classement \`${rang}\``,
+        `XP \`${nombre(profil.xp)}\` · XP carrière \`${nombre(profil.careerXP)}\` · Messages \`${nombre(profil.messageCount)}\``,
+        `Vocal \`${formaterVocal(profil.voiceTime)}\` · Série \`${nombre(profil.consecutiveDaily)}\` · Record \`${nombre(profil.maxDaily)}\` · Jetons \`${nombre(profil.jetonsRattrapage)}\``,
+      ].join("\n"),
+    })
     .setTimestamp();
 }
 
