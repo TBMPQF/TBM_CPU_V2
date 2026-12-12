@@ -7,7 +7,8 @@ const levelUp = require("../models/levelUp");
 const ServerRole = require("../models/serverRole");
 const ServerConfig = require("../models/serverConfig");
 const messagesRandom = require("../models/messageRandom");
-const { createCanvas, loadImage } = require("@napi-rs/canvas");
+const { createCanvas } = require("@napi-rs/canvas");
+const { chargerImageDistante, DUREE_AVATAR_MS } = require("../utils/imagesDistantes");
 const { menuSalon } = require("../utils/saisies");
 
 async function getLogChannel(interaction) {
@@ -158,7 +159,7 @@ async function renderDailyRecoveryCardRankStyle({
   ctx.fill();
 
   try {
-    const falcon = await loadImage(FALCON_BG_URL);
+    const falcon = await chargerImageDistante(FALCON_BG_URL);
     const fw = Math.min(W * 0.55, falcon.width);
     const fh = fw * (falcon.height / falcon.width);
 
@@ -176,7 +177,7 @@ async function renderDailyRecoveryCardRankStyle({
   const ay = 30;
 
   try {
-    const avatar = await loadImage(avatarURL);
+    const avatar = await chargerImageDistante(avatarURL, { dureeMs: DUREE_AVATAR_MS });
     ctx.save();
     ctx.beginPath();
     ctx.arc(ax + AVA / 2, ay + AVA / 2, AVA / 2, 0, Math.PI * 2);
@@ -215,7 +216,7 @@ async function renderDailyRecoveryCardRankStyle({
   const fy = 26;
 
   try {
-    const flame = await loadImage(FLAME_PNG);
+    const flame = await chargerImageDistante(FLAME_PNG);
     ctx.drawImage(flame, fx, fy, flameSize, flameSize);
   } catch {}
 
@@ -243,7 +244,7 @@ async function renderDailyRecoveryCardRankStyle({
   if (showCheck) {
     const checkSize = 20;
     try {
-      const check = await loadImage(CHECK_PNG);
+      const check = await chargerImageDistante(CHECK_PNG);
       ctx.drawImage(check, titleX, midY - checkSize + 4, checkSize, checkSize);
       titleX += checkSize + 8;
     } catch {}
