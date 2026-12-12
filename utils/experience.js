@@ -25,7 +25,7 @@ function calculerGain({ multiplicateur = 1, boostJusqua, boostMultiplicateur, ma
  * @returns le document après ajout, ou null si le membre n'existe pas
  */
 function ajouterXp(modele, { userID, serverID, xp }) {
-  return modele.findOneAndUpdate({ userID, serverID }, { $inc: { xp, careerXP: xp } }, { new: true });
+  return modele.findOneAndUpdate({ userID, serverID }, { $inc: { xp, careerXP: xp, semaineXP: xp } }, { new: true });
 }
 
 /**
@@ -34,7 +34,7 @@ function ajouterXp(modele, { userID, serverID, xp }) {
  * pour que le bot sache, après un redémarrage, où reprendre sans compter deux fois ni perdre de temps.
  */
 function ajouterTempsVocal(modele, { userID, serverID, secondes, jusquA }) {
-  const maj = { $inc: { voiceTime: secondes } };
+  const maj = { $inc: { voiceTime: secondes, semaineVocal: secondes } };
   if (jusquA) maj.$set = { vocalCreditedAt: jusquA };
   return modele.updateOne({ userID, serverID }, maj);
 }
@@ -53,7 +53,7 @@ async function enregistrerMessage(modele, { userID, serverID, username, serverNa
   const avant = await modele.findOneAndUpdate(
     { userID, serverID },
     {
-      $inc: { messageCount: 1 },
+      $inc: { messageCount: 1, semaineMessages: 1 },
       $set: { lastMessageDate: maintenant, serverName },
       $setOnInsert: { username },
     },
