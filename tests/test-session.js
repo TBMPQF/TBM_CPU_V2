@@ -708,6 +708,130 @@ test("clôture : une session commencée depuis plus de 3 heures est close et son
   assert.strictEqual(salon.envois.length, 0);
 });
 
+test("une seule session ouverte par organisateur et par serveur : index unique partiel dans le modèle", () => {
+  const index = SessionPlanifiee.schema.indexes().find(([champs]) => Object.keys(champs).join(",") === "guildId,organisateurId");
+  assert.ok(index, "index { guildId, organisateurId } absent");
+  assert.strictEqual(index[1].unique, true);
+  assert.deepStrictEqual(index[1].partialFilterExpression, { termine: false });
+});
+
+test("création : si la base refuse une seconde session ouverte (demandes simultanées), le message est retiré sans erreur technique", async () => {
+  const salon = salonFactice();
+  const interaction = interactionFactice({
+    canal: salon,
+    champs: { titre: "Ranked", quand: "demain 20h30" },
+    utilisateur: membre(ID_ORGANISATEUR, "orga"),
+  });
+  await avecFaux(
+    [
+      [SessionPlanifiee, "findOne", async () => null],
+      [
+        SessionPlanifiee,
+        "create",
+        async () => {
+          throw Object.assign(new Error("E11000 duplicate key error"), { code: 11000 });
+        },
+      ],
+    ],
+    () => interactionsSession.creerSession(interaction, MAINTENANT)
+  );
+  assert.strictEqual(salon.messagesPresents.get(ID_MESSAGE).supprime, true, "le message publié doit être retiré");
+  assert.strictEqual(interaction.suivis.length, 0, "ce n'est pas une erreur technique : aucun message d'erreur");
+  assert.ok(interaction.reponses[0].content.includes("déjà une session prévue"), interaction.reponses[0].content);
+});
+
+test("rappel : un envoi en échec rend le rappel à la passe suivante, la tentative est comptée", async () => {
+  const salon = salonFactice();
+  salon.send = async () => {
+    throw new Error("Discord indisponible");
+  };
+  const session = sessionFactice({ debut: new Date(MAINTENANT + 10 * MINUTE), viens: [ID_INSCRIT] });
+  const misesAJour = [];
+  const journal = [];
+  const original = console.error;
+  console.error = (...args) => journal.push(args.map(String).join(" "));
+  try {
+    await avecFaux(
+      [
+        [SessionPlanifiee, "find", (filtre) => ({ limit: async () => (filtre.rappelEnvoye === false ? [session] : []) })],
+        [SessionPlanifiee, "findOneAndUpdate", async () => ({ ...session, rappelEnvoye: true })],
+        [
+          SessionPlanifiee,
+          "updateOne",
+          async (filtre, modification) => {
+            misesAJour.push({ filtre, modification });
+            return { modifiedCount: 1 };
+          },
+        ],
+      ],
+      () => utilsSession.rappelerSessions(botFactice(salon), MAINTENANT)
+    );
+  } finally {
+    console.error = original;
+  }
+  assert.deepStrictEqual(misesAJour, [
+    { filtre: { _id: session._id }, modification: { $set: { rappelEnvoye: false }, $inc: { tentativesRappel: 1 } } },
+  ]);
+  assert.ok(journal.some((ligne) => ligne.includes("Rappel impossible")), JSON.stringify(journal));
+});
+
+test("rappel : la première requête ne reprend qu'un rappel encore sous trois tentatives", async () => {
+  const filtres = [];
+  await avecFaux(
+    [
+      [
+        SessionPlanifiee,
+        "find",
+        (filtre) => {
+          filtres.push(filtre);
+          return { limit: async () => [] };
+        },
+      ],
+    ],
+    () => utilsSession.rappelerSessions(botFactice(salonFactice()), MAINTENANT)
+  );
+  assert.deepStrictEqual(filtres[0].tentativesRappel, { $lt: 3 });
+});
+
+test("rappel : un envoi qui échoue après des lots déjà partis n'est pas repris, pour ne pas notifier deux fois", async () => {
+  const salon = salonFactice();
+  const inscrits = Array.from({ length: 120 }, (_, indice) => `1000000000000${String(indice).padStart(5, "0")}`);
+  const session = sessionFactice({ debut: new Date(MAINTENANT + 10 * MINUTE), viens: inscrits });
+  let appels = 0;
+  salon.send = async (contenu) => {
+    appels += 1;
+    if (appels === 2) throw new Error("Discord indisponible");
+    salon.envois.push(contenu);
+    return messageFactice(ID_MESSAGE);
+  };
+  const misesAJour = [];
+  const journal = [];
+  const original = console.error;
+  console.error = (...args) => journal.push(args.map(String).join(" "));
+  try {
+    await avecFaux(
+      [
+        [SessionPlanifiee, "find", (filtre) => ({ limit: async () => (filtre.rappelEnvoye === false ? [session] : []) })],
+        [SessionPlanifiee, "findOneAndUpdate", async () => ({ ...session, rappelEnvoye: true })],
+        [
+          SessionPlanifiee,
+          "updateOne",
+          async (filtre, modification) => {
+            misesAJour.push({ filtre, modification });
+            return { modifiedCount: 1 };
+          },
+        ],
+      ],
+      () => utilsSession.rappelerSessions(botFactice(salon), MAINTENANT)
+    );
+  } finally {
+    console.error = original;
+  }
+  assert.strictEqual(salon.envois.length, 1, "le premier lot est parti, le second a échoué");
+  assert.strictEqual(misesAJour.length, 0, "un envoi partiel n'est pas repris");
+  assert.ok(journal.some((ligne) => ligne.includes("partiel")), JSON.stringify(journal));
+});
+
 // ---------------------------------------------------------------------------
 // Formulaire et commande
 // ---------------------------------------------------------------------------
