@@ -8,7 +8,7 @@ const {
   TextInputStyle,
   MessageFlags,
 } = require("discord.js");
-const axios = require("axios");
+const { requeteJson } = require("../utils/http");
 const config = require("../config");
 const ApexStats = require("../models/apexStats");
 const { createCanvas, loadImage } = require("@napi-rs/canvas");
@@ -225,17 +225,14 @@ async function gererApexStats(interaction) {
     }
 
     try {
-      const { data } = await axios.get(
-        "https://api.mozambiquehe.re/bridge",
-        {
-          params: {
-            auth: config.apex_api,
-            player: user.gameUsername,
-            platform: user.platform
-          },
-          timeout: 12000
-        }
-      );
+      const data = await requeteJson("https://api.mozambiquehe.re/bridge", {
+        params: {
+          auth: config.apex_api,
+          player: user.gameUsername,
+          platform: user.platform
+        },
+        timeoutMs: 12000
+      });
 
       const rankData = data?.global?.rank || {};
       const currentRp = Number(rankData.rankScore) || 0;

@@ -1,5 +1,5 @@
 const { EmbedBuilder } = require('discord.js');
-const axios = require('axios');
+const { requeteJson } = require('./utils/http');
 const config = require("./config.json");
 const { clientId, clientSecret } = config.twitch;
 
@@ -20,7 +20,7 @@ let isFirstScan   = true;
 async function getTwitchAccessToken() {
   try {
     const url = `${TWITCH_TOKEN_URL}?client_id=${clientId}&client_secret=${clientSecret}&grant_type=client_credentials`;
-    const { data } = await axios.post(url);
+    const data = await requeteJson(url, { methode: 'POST' });
     return data.access_token;
   } catch (error) {
     console.error('[TWITCH] Erreur token:', error?.response?.status, error?.response?.data || error.message);
@@ -36,11 +36,8 @@ async function initializeTwitchHeaders() {
     return;
   }
   twitchHeaders = {
-    headers: {
-      'Client-ID': clientId,
-      'Authorization': `Bearer ${accessToken}`
-    },
-    timeout: 10_000,
+    'Client-ID': clientId,
+    'Authorization': `Bearer ${accessToken}`,
   };
 }
 
@@ -50,8 +47,8 @@ async function twitchGet(endpoint, params = {}, retries = 2) {
   try {
     const url = new URL(`${TWITCH_BASE_API}/${endpoint}`);
     Object.entries(params).forEach(([k, v]) => url.searchParams.append(k, v));
-    const res = await axios.get(url.toString(), twitchHeaders);
-    return res?.data?.data || [];
+    const corps = await requeteJson(url.toString(), { headers: twitchHeaders });
+    return corps?.data || [];
   } catch (err) {
     const status = err?.response?.status;
     const code   = err?.code;
