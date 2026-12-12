@@ -1,3 +1,4 @@
+const { journaliserErreur } = require("./utils/erreurs");
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } = require('discord.js');
 const Music = require("./models/music");
 const { extracteurYtDlp } = require("./utils/distube");
@@ -41,7 +42,7 @@ module.exports = (bot, distube) => {
   function enregistrerAutoDj(gid, actif) {
     const suivant = (ecrituresAutoDj.get(gid) ?? Promise.resolve())
       .then(() => Music.updateOne({ serverId: gid }, { $set: { autoDj: actif } }, { upsert: true }));
-    ecrituresAutoDj.set(gid, suivant.catch(() => { }));
+    ecrituresAutoDj.set(gid, suivant.catch(() => { })); // Chaîne de file : garde la file vivante ; l'erreur reste à celui qui attend le résultat.
     return suivant;
   }
   // Au démarrage, le mode activé avant le redémarrage est rétabli.
@@ -265,7 +266,7 @@ module.exports = (bot, distube) => {
     if (kept.length === before) return;
 
     queue.songs = kept;
-    await updateMusicEmbed(queue.textChannel, guildId).catch(() => { });
+    await updateMusicEmbed(queue.textChannel, guildId).catch(journaliserErreur("musique : mise à jour de l'embed"));
   }
 
   // Durée en secondes → « 03:45 » ou « 1:02:03 ». Une durée inconnue donne « --:-- ».
@@ -384,7 +385,7 @@ module.exports = (bot, distube) => {
         text: best?.text || null
       });
 
-      if (textChannel) await updateMusicEmbed(textChannel, guildId).catch(() => { });
+      if (textChannel) await updateMusicEmbed(textChannel, guildId).catch(journaliserErreur("musique : mise à jour de l'embed"));
     } catch (e) {
       const key = songKeyOf(song);
       lyricsState.set(guildId, { songKey: key, available: false, title: null, text: null });
@@ -412,7 +413,7 @@ module.exports = (bot, distube) => {
         await updateMusicEmbed(queue.textChannel, queue.textChannel.guild.id);
       }
 
-      precheckLyricsForCurrent(queue.textChannel.guild.id, song, queue.textChannel).catch(() => { });
+      precheckLyricsForCurrent(queue.textChannel.guild.id, song, queue.textChannel).catch(journaliserErreur("musique : pré-chargement des paroles"));
     })
     .on('addSong', async (queue, song) => {
       song.name = nettoyerTitre(song.name);
@@ -452,8 +453,8 @@ module.exports = (bot, distube) => {
           : ":x:丨𝐔n problème est survenu pendant la lecture. 𝐎n regarde ça !";
       if (typeof salon?.send !== "function") return;
       salon.send({ embeds: [new EmbedBuilder().setColor("Red").setDescription(description)] })
-        .then((msg) => setTimeout(() => msg.delete().catch(() => { }), 10000))
-        .catch(() => { });
+        .then((msg) => setTimeout(() => msg.delete().catch(journaliserErreur("musique : suppression du message d'erreur")), 10000))
+        .catch(journaliserErreur("musique : envoi du message d'erreur"));
     });
 
   bot.on('interactionCreate', async interaction => {
@@ -519,7 +520,7 @@ module.exports = (bot, distube) => {
         console.error("[MUSIC] Erreur lecture musiques stockées :", e);
       } finally {
         EMBED_UPDATE_LOCK = false;
-        await updateMusicEmbed(interaction.channel, serverId).catch(() => { });
+        await updateMusicEmbed(interaction.channel, serverId).catch(journaliserErreur("musique : mise à jour de l'embed"));
       }
       return;
     }
@@ -557,7 +558,7 @@ module.exports = (bot, distube) => {
       if (queue) {
         await queue.stop();
         await resetAutoDj(serverId);
-        await updateMusicEmbedInitial(interaction.channel, serverId).catch(() => { });
+        await updateMusicEmbedInitial(interaction.channel, serverId).catch(journaliserErreur("musique : création de l'embed initial"));
         disconnectIfEmpty(queue);
       }
     } catch (error) {
@@ -733,7 +734,7 @@ module.exports = (bot, distube) => {
             ButtonBuilder.from(makeRow(pageIndex).components[0]).setDisabled(true),
             ButtonBuilder.from(makeRow(pageIndex).components[1]).setDisabled(true)
           )]
-        }).catch(() => { });
+        }).catch(journaliserErreur("musique : désactivation des boutons"));
       } catch { }
     });
   }
@@ -756,8 +757,8 @@ module.exports = (bot, distube) => {
   // Message bref dans le salon, effacé après quelques secondes.
   async function notifierSalon(channel, description, couleur = "Purple") {
     await channel.send({ embeds: [new EmbedBuilder().setColor(couleur).setDescription(description)] })
-      .then((msg) => setTimeout(() => msg.delete().catch(() => { }), DELAI_MESSAGE_MS))
-      .catch(() => { });
+      .then((msg) => setTimeout(() => msg.delete().catch(journaliserErreur("musique : suppression du message temporaire")), DELAI_MESSAGE_MS))
+      .catch(journaliserErreur("musique : envoi du message temporaire"));
   }
 
   // Une playlist n'est pas lue : elle peut compter des centaines de titres.
@@ -808,7 +809,7 @@ module.exports = (bot, distube) => {
 
     const texte = message.content.trim();
     if (!texte) {
-      await message.delete().catch(() => { });
+      await message.delete().catch(journaliserErreur("musique : suppression de la commande"));
       return;
     }
 
@@ -816,7 +817,7 @@ module.exports = (bot, distube) => {
       const trouve = await trouverMusique(texte);
       if (!trouve.info) {
         await notifierSalon(message.channel, trouve.avis);
-        await message.delete().catch(() => { });
+        await message.delete().catch(journaliserErreur("musique : suppression de la commande"));
         return;
       }
 
@@ -826,8 +827,8 @@ module.exports = (bot, distube) => {
 
       // File en cours dans un autre salon vocal : la demande n'est pas acceptée (le message est effacé après 5 s).
       if (queue && (!botVoiceChannel || !voiceChannel || botVoiceChannel.id !== voiceChannel.id)) {
-        await message.react('🔒').catch(() => { });
-        setTimeout(() => message.delete().catch(() => { }), DELAI_MESSAGE_MS);
+        await message.react('🔒').catch(journaliserErreur("musique : réaction de verrouillage"));
+        setTimeout(() => message.delete().catch(journaliserErreur("musique : suppression du message verrouillé")), DELAI_MESSAGE_MS);
         return;
       }
 
@@ -848,7 +849,7 @@ module.exports = (bot, distube) => {
       await notifierSalon(message.channel, ":x:丨𝐔n problème est survenu lors de l'ajout de la musique. 𝐎n regarde ça !", "Red");
     }
 
-    await message.delete().catch(() => { });
+    await message.delete().catch(journaliserErreur("musique : suppression de la commande"));
   });
 
   const songQueues = new Map();
@@ -876,7 +877,7 @@ module.exports = (bot, distube) => {
   // Met à jour l'embed du serveur. S'il a été supprimé à la main, il est reposté au lieu de disparaître.
   function publierEmbed(channel, guildId, contenu) {
     const tache = (fileEmbed.get(guildId) ?? Promise.resolve()).then(() => publierEmbedSansFile(channel, guildId, contenu));
-    fileEmbed.set(guildId, tache.catch(() => { }));
+    fileEmbed.set(guildId, tache.catch(() => { })); // Chaîne de file : garde la file vivante ; l'erreur reste à celui qui attend le résultat.
     return tache;
   }
 
@@ -888,7 +889,7 @@ module.exports = (bot, distube) => {
         : await channel.guild.channels.fetch(entree.channelId).catch(() => null);
       const message = salon ? await salon.messages.fetch(entree.messageId).catch(() => null) : null;
       if (message) {
-        await message.edit(contenu).catch(() => { });
+        await message.edit(contenu).catch(journaliserErreur("musique : modification du message"));
         return;
       }
     }

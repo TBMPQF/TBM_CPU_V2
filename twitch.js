@@ -1,3 +1,4 @@
+const { journaliserErreur } = require("./utils/erreurs");
 const { EmbedBuilder } = require('discord.js');
 const { requeteJson } = require('./utils/http');
 const config = require("./config.json");
@@ -147,11 +148,11 @@ async function setLiveRole(member, role, shouldHave) {
   if (!member || !role) return;
   if (shouldHave) {
     if (!member.roles.cache.has(role.id)) {
-      await member.roles.add(role).catch(() => {});
+      await member.roles.add(role).catch(journaliserErreur("twitch : attribution du rôle en direct"));
     }
   } else {
     if (member.roles.cache.has(role.id)) {
-      await member.roles.remove(role).catch(() => {});
+      await member.roles.remove(role).catch(journaliserErreur("twitch : retrait du rôle en direct"));
     }
   }
 }
@@ -208,7 +209,7 @@ async function handleStreamerLive(streamData, streamerEntry, member, channel, da
     if (data.lastMessageId) {
       try {
         const oldMsg = await channel.messages.fetch(data.lastMessageId);
-        if (oldMsg) await oldMsg.delete().catch(() => {});
+        if (oldMsg) await oldMsg.delete().catch(journaliserErreur("twitch : suppression de l'ancienne annonce"));
       } catch {}
     }
 
@@ -278,7 +279,7 @@ async function handleStreamerOffline(streamerEntry, channel, data, bot) {
       try {
         const msg = await channel.messages.fetch(data.lastMessageId);
         if (msg?.author?.id === bot.user.id) {
-          await msg.edit({ embeds: [offlineEmbed] }).catch(() => {});
+          await msg.edit({ embeds: [offlineEmbed] }).catch(journaliserErreur("twitch : mise à jour de l'annonce hors ligne"));
         }
       } catch {}
     }
@@ -323,7 +324,7 @@ async function verifierInactivite({ streamerEntry, member, bot, guild, channel, 
     await setLiveRole(member, liveRole, false);
     if (idMessage) {
       const message = await channel.messages.fetch(idMessage).catch(() => null);
-      if (message?.author?.id === bot.user.id) await message.delete().catch(() => {});
+      if (message?.author?.id === bot.user.id) await message.delete().catch(journaliserErreur("twitch : suppression de l'annonce"));
     }
 
     if (data) data.lastMessageId = null;
@@ -378,7 +379,7 @@ async function updateLiveStreamInfo(streamData, streamerEntry, channel, data) {
     const messageToUpdate = await channel.messages.fetch(data.lastMessageId).catch(() => null);
     if (!messageToUpdate) return;
 
-    await messageToUpdate.edit({ embeds: [liveEmbed] }).catch(() => {});
+    await messageToUpdate.edit({ embeds: [liveEmbed] }).catch(journaliserErreur("twitch : mise à jour de l'annonce en direct"));
     data.currentTitle = streamTitle;
     data.currentViewersCount = viewersCount;
     data.peakViewersCount = pic;
@@ -457,7 +458,7 @@ async function checkMultipleStreamers(bot, serverID) {
 }
 
 async function startTwitchCheck(bot) {
-  initializeTwitchHeaders().catch(() => {});
+  initializeTwitchHeaders().catch(journaliserErreur("twitch : initialisation des en-têtes"));
 
   bot.guilds.cache.forEach(g => {
     checkMultipleStreamers(bot, g.id);

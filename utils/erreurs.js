@@ -68,4 +68,25 @@ function formaterRapport(entrees, limite = 3500) {
   return "```\n" + texte + "```" + (reste > 0 ? `\n… et ${reste} autre(s) erreur(s) non affichée(s).` : "");
 }
 
-module.exports = { installerCapteurErreurs, enregistrerErreur, viderErreurs, formaterRapport, masquerSecrets };
+// Erreurs Discord attendues : le message, le salon, l'interaction ou le membre n'existe plus (supprimé ou quitté
+// entre-temps). Elles ne méritent pas de trace.
+const CODES_DISCORD_BENINS = new Set([10003, 10007, 10008, 10062]);
+
+// Pour `.catch(...)` : journalise l'erreur avec son contexte, sauf les erreurs Discord attendues.
+// Elle part dans la console, donc dans le rapport d'erreurs, sans message immédiat dans le salon ERROR.
+function journaliserErreur(contexte) {
+  return (erreur) => {
+    if (CODES_DISCORD_BENINS.has(erreur?.code)) return;
+    console.error(`[${contexte}]`, erreur?.stack ?? erreur);
+  };
+}
+
+module.exports = {
+  installerCapteurErreurs,
+  enregistrerErreur,
+  viderErreurs,
+  formaterRapport,
+  masquerSecrets,
+  journaliserErreur,
+  CODES_DISCORD_BENINS,
+};

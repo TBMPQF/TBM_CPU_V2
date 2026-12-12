@@ -1,3 +1,4 @@
+const { journaliserErreur } = require("./utils/erreurs");
 const { EmbedBuilder, ChannelType } = require("discord.js");
 const Bingo = require("./models/bingo");
 const ServerConfig = require("./models/serverConfig");
@@ -217,7 +218,7 @@ async function lancerJeuBingo(guildId, bot) {
       const bingoMessages = await fetchAllBingoMessages(channel, 5000);
 
       for (const msg of bingoMessages) {
-        await msg.delete().catch(() => {});
+        await msg.delete().catch(journaliserErreur("bingo : suppression des anciens messages"));
         await sleep(100);
       }
     } catch (e) {
@@ -242,7 +243,7 @@ async function lancerJeuBingo(guildId, bot) {
     .setTimestamp();
 
   try {
-    await channel.setRateLimitPerUser(10).catch(() => {});
+    await channel.setRateLimitPerUser(10).catch(journaliserErreur("bingo : délai entre messages"));
     await channel.send({ embeds: [bingoEmbed] });
 
     const numericMsgIds = new Set();
@@ -314,7 +315,7 @@ async function lancerJeuBingo(guildId, bot) {
           .setAuthor({ name: `${bingoWinner.tag} ◟𝐁ingo 𝐆agné !`, iconURL: getAvatar(bingoWinner) })
           .setDescription(line);
 
-        await channel.send({ embeds: [winEmbed] }).catch(() => {});
+        await channel.send({ embeds: [winEmbed] }).catch(journaliserErreur("bingo : message de victoire"));
         collector.stop('found');
       } else {
 
@@ -347,13 +348,13 @@ async function lancerJeuBingo(guildId, bot) {
             loseEmbed.setFooter({ text: `𝐃ommage ${closestGuessUser.tag}...` });
           }
 
-          await channel.send({ embeds: [loseEmbed] }).catch(() => {});
+          await channel.send({ embeds: [loseEmbed] }).catch(journaliserErreur("bingo : message de défaite"));
         }
 
-        await channel.setRateLimitPerUser(0).catch(() => {});
+        await channel.setRateLimitPerUser(0).catch(journaliserErreur("bingo : remise à zéro du délai"));
 
         for (const p of participants.values()) {
-          await ajouterXPUtilisateur(p.userId, guildId, 250, bot).catch(() => {});
+          await ajouterXPUtilisateur(p.userId, guildId, 250, bot).catch(journaliserErreur("bingo : XP de victoire"));
         }
 
         const toDelete = [
@@ -362,7 +363,7 @@ async function lancerJeuBingo(guildId, bot) {
         ];
         for (const id of toDelete) {
           const m = await channel.messages.fetch(id).catch(() => null);
-          if (m) await m.delete().catch(() => {});
+          if (m) await m.delete().catch(journaliserErreur("bingo : suppression du panneau"));
           await sleep(120);
         }
 

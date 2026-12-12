@@ -1,3 +1,4 @@
+const { journaliserErreur } = require("../../utils/erreurs");
 const path = require("path");
 const { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, MessageFlags } = require("discord.js");
 const { BOUTON_OUVRIR } = require("../../utils/boutique");
@@ -157,7 +158,7 @@ module.exports = {
     );
     const sent = await interaction.editReply({ files: [file], components: [ligneBoutique] });
     // La carte reste deux minutes, le temps de cliquer sur le bouton.
-    setTimeout(() => { sent.delete().catch(() => {}); }, 120000);
+    setTimeout(() => { sent.delete().catch(journaliserErreur("rang : suppression de la carte après 2 min")); }, 120000);
   },
 };
 

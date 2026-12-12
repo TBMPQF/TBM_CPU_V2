@@ -2,6 +2,7 @@
 // Fil « boutique » du salon des logs : chaque achat réussi y est signalé, avec les statistiques du membre
 // au moment de la transaction. Le fil est retrouvé par son nom (actif ou archivé), ou créé, puis désarchivé avant l'envoi.
 // Le journal ne lève jamais d'erreur : l'achat est déjà appliqué quand il s'écrit.
+const { journaliserErreur } = require("./erreurs");
 const { EmbedBuilder } = require("discord.js");
 const ServerConfig = require("../models/serverConfig");
 const User = require("../models/experience");
@@ -53,7 +54,7 @@ function assurerFilBoutique(salon) {
       reason: "Fil des achats de la boutique",
     });
   });
-  fileFil = tache.catch(() => {});
+  fileFil = tache.catch(() => {}); // Chaîne de file : garde la file vivante ; l'erreur reste à celui qui attend le résultat.
   return tache;
 }
 
@@ -108,7 +109,7 @@ async function journaliserAchat({ guild, membre, article, profil, soldeAvant, bi
     const classement = await classementDuMembre(profil).catch(() => null);
     const embed = construireEmbedAchat({ membre, article, profil, soldeAvant, bilan, classement });
     const fil = await assurerFilBoutique(salon);
-    if (fil.archived) await fil.setArchived(false).catch(() => {}); // désarchivé pour que l'achat s'affiche
+    if (fil.archived) await fil.setArchived(false).catch(journaliserErreur("journal boutique : désarchivage du fil")); // désarchivé pour que l'achat s'affiche
     await fil.send({ embeds: [embed] });
     return true;
   } catch (erreur) {

@@ -1,3 +1,4 @@
+const { journaliserErreur } = require("./utils/erreurs");
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require("discord.js");
 const ServerConfig = require("./models/serverConfig");
 const User = require("./models/experience");
@@ -116,7 +117,7 @@ async function createMutedRole(guild) {
     if (me?.roles?.highest) {
       const targetPos = Math.max(1, me.roles.highest.position - 1);
       if (muteRole.position !== targetPos) {
-        await muteRole.setPosition(targetPos).catch(() => {});
+        await muteRole.setPosition(targetPos).catch(journaliserErreur("automod : repositionnement du rôle de mute"));
       }
     }
   } catch (e) {
@@ -130,7 +131,7 @@ async function createMutedRole(guild) {
         CreatePrivateThreads: false,
         CreatePublicThreads: false,
         UseEmbeddedActivities: false
-      }).catch(() => {});
+      }).catch(journaliserErreur("automod : permissions du salon de mute"));
     } catch {}
   }
 
@@ -177,7 +178,7 @@ async function sendWarningMessage(channel, member, warning) {
     .setDescription(description)
     .setColor("Red");
 
-  if (channel) await channel.send({ embeds: [embed] }).catch(() => {});
+  if (channel) await channel.send({ embeds: [embed] }).catch(journaliserErreur("automod : envoi du journal"));
 }
 async function sendLogMessage(guild, member, description) {
   try {
@@ -250,7 +251,7 @@ async function filterMessage(message) {
         .setColor("Red")
         .setTimestamp();
 
-      await message.channel.send({ embeds: [userEmbed] }).catch(() => {});
+      await message.channel.send({ embeds: [userEmbed] }).catch(journaliserErreur("automod : avertissement dans le salon"));
     }
 
     return true;

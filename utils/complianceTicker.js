@@ -1,3 +1,4 @@
+const { journaliserErreur } = require("./erreurs");
 const { EmbedBuilder } = require("discord.js");
 const ComplianceQueue  = require("../models/complianceQueue");
 const ServerConfig     = require("../models/serverConfig");
@@ -114,7 +115,7 @@ async function sendKickLog(guild, member, sc, doc, state) {
     })
     .setTimestamp();
 
-  await logChannel.send({ embeds: [embed] }).catch(() => {});
+  await logChannel.send({ embeds: [embed] }).catch(journaliserErreur("conformité : message dans le salon de journal"));
 }
 async function processOne(bot, doc) {
   const guild = bot.guilds.cache.get(doc.serverID);
@@ -151,7 +152,7 @@ async function processOne(bot, doc) {
         (echeance ? `\n⏳丨Tu as jusqu'à <t:${echeance}:f> (<t:${echeance}:R>) pour régulariser ta situation.\n` : "\n") +
         "𝐏assé ce délai, l'escadron te retirera du serveur. Pas de panique : tu pourras revenir avec une invitation.\n\n" +
         "𝐌erci pour ton engagement, et à très vite au quartier ! 🎖️"
-      ).catch(() => {});
+      ).catch(journaliserErreur("conformité : message privé de rappel"));
     } catch {}
     await ComplianceQueue.updateOne({ _id: doc._id }, { $set: { reminded: true } });
   }

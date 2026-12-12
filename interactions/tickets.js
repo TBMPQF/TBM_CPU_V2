@@ -1,5 +1,6 @@
 // Tickets : ouverture depuis le panneau, prise en charge, verrouillage, suppression et réglages /setconfig (salon, rôle, publication).
 // Le dispatch reste dans Events/interactionCreate.js : ce module ne contient que les actions.
+const { journaliserErreur } = require("../utils/erreurs");
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } = require("discord.js");
 const ServerConfig = require("../models/serverConfig");
 const { ouvrirTicket, basculerBlocage, envoyerPanneauTicket, prendreEnCharge, fermerTicket } = require("../utils/tickets");
@@ -39,7 +40,7 @@ async function demanderSuppressionTicket(interaction) {
 
 async function supprimerSalonTicket(interaction) {
   // Le transcript peut prendre quelques secondes : on acquitte tout de suite, pour que Discord n'affiche pas d'échec.
-  await interaction.deferUpdate().catch(() => {});
+  await interaction.deferUpdate().catch(journaliserErreur("tickets : accusé de réception du transcript"));
   await fermerTicket(interaction.channel, { par: interaction.user, raison: "Ticket supprimé" });
 }
 

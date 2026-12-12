@@ -9,6 +9,7 @@
 // opération, l'instant jusqu'auquel le temps est compté (vocalCreditedAt). Au démarrage, restaurerSuiviVocal
 // reprend le suivi depuis cet instant, au plus RATTRAPAGE_MAX_MS en arrière : un redémarrage ne fait plus perdre de temps.
 
+const { journaliserErreur } = require("../utils/erreurs");
 const { ChannelType } = require("discord.js");
 const User = require("../models/experience");
 const levelUp = require("../models/levelUp");
@@ -26,7 +27,7 @@ let xpDistributionInterval = null;
 let fileVocal = Promise.resolve();
 function enFile(tache) {
   const resultat = fileVocal.then(tache);
-  fileVocal = resultat.catch(() => {});
+  fileVocal = resultat.catch(() => {}); // Chaîne de file : garde la file vivante ; l'erreur reste à celui qui attend le résultat.
   return resultat;
 }
 
@@ -69,7 +70,7 @@ function prendreTemps(userId) {
 async function ouvrirSuivi(member, channel) {
   const maintenant = Date.now();
   voiceUsers.set(member.id, { joinTimestamp: maintenant, serverId: member.guild.id, channelId: channel.id });
-  await User.updateOne({ userID: member.id, serverID: member.guild.id }, { $set: { vocalCreditedAt: new Date(maintenant) } }).catch(() => {});
+  await User.updateOne({ userID: member.id, serverID: member.guild.id }, { $set: { vocalCreditedAt: new Date(maintenant) } }).catch(journaliserErreur("vocal : date de début de crédit"));
 }
 
 // Ferme le suivi : le temps écoulé est compté jusqu'à maintenant, puis le membre est retiré.

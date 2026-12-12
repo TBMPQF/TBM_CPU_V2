@@ -8,6 +8,7 @@ const {
   MessageFlags,
   StringSelectMenuBuilder,
 } = require("discord.js");
+const { journaliserErreur } = require("./erreurs");
 const ServerConfig = require("../models/serverConfig");
 const messagesRandom = require("../models/messageRandom");
 const { enGras } = require("./typographie");
@@ -33,7 +34,7 @@ async function envoyerSaviezVous(salon, idPrecedent, salonPrecedentID = null) {
       ? salon
       : await salon.client.channels.fetch(salonPrecedentID).catch(() => null);
     const precedent = await salonPrecedent?.messages?.fetch(idPrecedent).catch(() => null);
-    if (precedent?.deletable) await precedent.delete().catch(() => {});
+    if (precedent?.deletable) await precedent.delete().catch(journaliserErreur("savoir-vous : suppression de l'ancien message"));
   }
   return salon.send({ embeds: [construireEmbedSaviezVous(salon.guild)] });
 }

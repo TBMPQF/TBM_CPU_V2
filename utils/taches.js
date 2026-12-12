@@ -5,7 +5,7 @@ const { EmbedBuilder } = require("discord.js");
 const ServerConfig = require("../models/serverConfig");
 const { pause, DELAI_ENTRE_APPELS_MS } = require("./cadence");
 const { enGras } = require("./typographie");
-const { viderErreurs } = require("./erreurs");
+const { viderErreurs, journaliserErreur } = require("./erreurs");
 const { nettoyerRapportsErreurs, publierRapportErreurs } = require("./filErreurs");
 const { envoyerSaviezVous, enregistrerDernierSaviezVous } = require("./saviezVous");
 const { controlerTicketsInactifs, controlerTicketsVides } = require("./tickets");
@@ -47,7 +47,7 @@ async function rappelDaily(bot, maintenant = Date.now()) {
 
       if (conf.dailyMessageID) {
         const precedent = await salon.messages.fetch(conf.dailyMessageID).catch(() => null);
-        if (precedent) await precedent.delete().catch(() => {});
+        if (precedent) await precedent.delete().catch(journaliserErreur("tâches : suppression de l'ancien message du jour"));
       }
 
       const embed = new EmbedBuilder()

@@ -1,3 +1,4 @@
+const { journaliserErreur } = require("../utils/erreurs");
 const mongoose = require("mongoose");
 const { configServeur } = require("../utils/configServeur");
 const ServerRole   = require("../models/serverRole");
@@ -156,7 +157,7 @@ async function levelUp(obj, userDoc, newXP, options = {}) {
       const rewardsByPrestige = await fetchRoleRewardsByPrestige(guild.id);
       const prevRewards = rewardsByPrestige[p] || [];
       const prevIds = prevRewards.map(r => r.roleId).filter(Boolean);
-      if (prevIds.length) await member.roles.remove(prevIds).catch(() => {});
+      if (prevIds.length) await member.roles.remove(prevIds).catch(journaliserErreur("montée de niveau : retrait des anciens rôles"));
 
       const newRewards = rewardsByPrestige[newPrestige] || [];
       const chosen = pickRewardForLevel(newRewards, 1);
@@ -193,7 +194,7 @@ async function levelUp(obj, userDoc, newXP, options = {}) {
       const hadBefore = chosen ? member.roles.cache.has(chosen.roleId) : false;
 
       await applyPrestigeRole(member, rewards, chosen);
-      await member.fetch(true).catch(() => {});
+      await member.fetch(true).catch(journaliserErreur("montée de niveau : rechargement du membre"));
 
       if (levelUpChannel && chosen && !hadBefore && effectiveLevel !== 1) {
         const roleObj = guild.roles.cache.get(chosen.roleId) || await guild.roles.fetch(chosen.roleId).catch(() => null);

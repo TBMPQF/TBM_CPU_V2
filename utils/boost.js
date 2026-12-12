@@ -1,4 +1,5 @@
 // Boost du serveur : Discord publie un message système ; le bot le remplace par un message à son style.
+const { journaliserErreur } = require("./erreurs");
 const { EmbedBuilder, MessageType } = require("discord.js");
 const { enGras } = require("./typographie");
 
@@ -35,7 +36,7 @@ async function repondreBoost(message) {
     .catch((erreur) => console.error("[BOOST] Envoi impossible :", erreur));
 
   // Le message système d'origine est retiré (échoue sans erreur si le bot n'a pas la permission)
-  await message.delete().catch(() => {});
+  await message.delete().catch(journaliserErreur("boost : suppression du message système"));
 }
 
 module.exports = { estMessageBoost, repondreBoost };

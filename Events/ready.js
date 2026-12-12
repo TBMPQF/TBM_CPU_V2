@@ -1,3 +1,4 @@
+const { journaliserErreur } = require("../utils/erreurs");
 const { EmbedBuilder, ChannelType, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require("discord.js");
 const Discord = require("discord.js");
 const loadSlashCommands = require("../handlers/loaders/loadSlashCommands");
@@ -78,8 +79,8 @@ module.exports = {
     
     //Reprise du suivi vocal (temps et XP) des membres déjà en vocal, là où le bot s'était arrêté : voir models/shared.js
     for (const [, guild] of bot.guilds.cache) {
-      await guild.members.fetch().catch(() => {});
-      await guild.channels.fetch().catch(() => {});
+      await guild.members.fetch().catch(journaliserErreur("démarrage : chargement des membres"));
+      await guild.channels.fetch().catch(journaliserErreur("démarrage : chargement des salons"));
     }
     // Une erreur ici ne doit pas bloquer le reste du démarrage (playlist, commandes, tâches).
     let ancrageVocal = null;
@@ -194,7 +195,7 @@ module.exports = {
       if (musicEntry && musicEntry.messageId) {
         const existingMsg = await channel.messages.fetch(musicEntry.messageId).catch(() => null);
         if (existingMsg) {
-          await existingMsg.edit({ embeds: [newEmbed], components: [rowPlayOnly] }).catch(() => {});
+          await existingMsg.edit({ embeds: [newEmbed], components: [rowPlayOnly] }).catch(journaliserErreur("musique : mise à jour du panneau au démarrage"));
           return existingMsg;
         }
       }
@@ -205,7 +206,7 @@ module.exports = {
           { serverId },
           { serverId, channelId: channel.id, messageId: sent.id },
           { upsert: true }
-        ).catch(() => {});
+        ).catch(journaliserErreur("musique : enregistrement du panneau"));
       }
       return sent;
     }

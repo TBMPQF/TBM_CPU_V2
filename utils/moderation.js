@@ -1,4 +1,5 @@
 // Modération automatique : mute pour spam de mentions globales, et anti-raid (bannissement des comptes récents).
+const { journaliserErreur } = require("./erreurs");
 const ServerConfig = require("../models/serverConfig");
 const { pause } = require("./cadence");
 const { enGras } = require("./typographie");
@@ -41,7 +42,7 @@ async function muterSpamMentions(message) {
       content: `🔇丨${enGras(`${membre.displayName} est muté pendant 1 heure pour spam de mentions globales.`)}`,
       allowedMentions: AUCUNE_MENTION,
     })
-    .catch(() => {});
+    .catch(journaliserErreur("modération : message de mute"));
   await journaliser(message.guild, `🔇 ${membre.user.username} est muté 1 heure : spam de mentions globales.`);
 }
 
