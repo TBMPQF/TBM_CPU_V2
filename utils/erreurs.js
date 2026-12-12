@@ -46,6 +46,11 @@ function installerCapteurErreurs() {
   };
 }
 
+// Lecture sans vider le tampon (pour /sante) : renvoie l'entrée la plus récente, ou null.
+function lireDerniereErreur() {
+  return tampon.length ? tampon[tampon.length - 1] : null;
+}
+
 function viderErreurs() {
   const entrees = tampon;
   tampon = [];
@@ -85,6 +90,7 @@ module.exports = {
   installerCapteurErreurs,
   enregistrerErreur,
   viderErreurs,
+  lireDerniereErreur,
   formaterRapport,
   masquerSecrets,
   journaliserErreur,

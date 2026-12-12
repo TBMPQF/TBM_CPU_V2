@@ -194,8 +194,14 @@ function demarrerSuiviMinecraft({ domaine, obtenirServeur, journal = console }) 
   return suivi;
 }
 
+// État lisible pour /sante : null tant que le suivi n'est pas lancé (domaine absent de config.json).
+function etatSuiviMinecraft() {
+  return suivi ? suivi.etat() : null;
+}
+
 module.exports = {
   demarrerSuiviMinecraft,
+  etatSuiviMinecraft,
   creerSuiviMinecraft,
   construireNom,
   classerErreur,
