@@ -27,7 +27,9 @@ jobs:
       - name: Installation de ffmpeg (utilisé par la sonde des flux)
         run: |
           if ! command -v ffmpeg >/dev/null 2>&1; then
-            sudo apt-get update
+            # apt-get update rend une erreur si un dépôt tiers de l'image est indisponible (packages.microsoft.com
+            # renvoie 403). Les listes Ubuntu sont tout de même mises à jour : on continue, l'installation dira le reste.
+            sudo apt-get update || echo "::warning::apt-get update incomplet (dépôt tiers indisponible)"
             sudo apt-get install -y ffmpeg
           fi
           ffmpeg -version | head -n 1
