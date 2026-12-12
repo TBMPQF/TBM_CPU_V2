@@ -18,6 +18,7 @@ const FORMULAIRE = "SESSION_CREER_MODAL";
 const TITRE_MAX = 60;
 const PRECISIONS_MAX = 200;
 const REPONSES = ["viens", "peut-etre", "quitter"];
+const DEJA_PREVUE = "🎮丨Tu as déjà une session prévue ou en cours : annule-la avant d'en planifier une autre.";
 
 const peutGerer = (interaction) => Boolean(interaction.memberPermissions?.has(PermissionFlagsBits.ManageMessages));
 const refuser = (interaction, contenu) => interaction.reply({ content: contenu, flags: MessageFlags.Ephemeral });
@@ -82,7 +83,7 @@ async function creerSession(interaction, maintenant = Date.now()) {
       termine: false,
     });
     if (dejaPrevue) {
-      return await refuser(interaction, "🎮丨Tu as déjà une session prévue ou en cours : annule-la avant d'en planifier une autre.");
+      return await refuser(interaction, DEJA_PREVUE);
     }
 
     const salon = interaction.channel;
@@ -117,6 +118,8 @@ async function creerSession(interaction, maintenant = Date.now()) {
     } catch (erreur) {
       // Sans enregistrement, la session ne recevrait ni rappel ni clôture : on retire le message publié.
       await message.delete().catch(() => null);
+      // Deux demandes simultanées : la base refuse la seconde (une seule session ouverte par organisateur).
+      if (erreur?.code === 11000) return await interaction.editReply({ content: DEJA_PREVUE });
       throw erreur;
     }
 

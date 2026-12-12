@@ -13,6 +13,7 @@ const ID_ANNULER = "SESSION_ANNULER";
 const RAPPEL_AVANT_MS = 15 * 60 * 1000;
 const CLOTURE_APRES_DEBUT_MS = 3 * 60 * 60 * 1000;
 const LIMITE_PASSAGE = 20;
+const TENTATIVES_RAPPEL_MAX = 3; // essais d'un rappel en échec ; au-delà, le rappel est abandonné
 const LIMITE_CHAMP = 1000; // un champ d'embed compte 1024 caractères au plus
 const TAILLE_LOT_RAPPEL = 50; // mentions par message de rappel : au-delà, Discord refuse le message (2000 caractères, 100 personnes)
 
@@ -116,16 +117,35 @@ async function mettreAJourMessage(bot, session) {
 async function envoyerRappel(bot, session) {
   if (session.viens.length === 0) return;
   const salon = await trouverSalon(bot, session.channelId);
-  if (!salon) return;
+  if (!salon) throw new Error(`salon ${session.channelId} introuvable`);
+  let envoyes = 0;
   for (let debutLot = 0; debutLot < session.viens.length; debutLot += TAILLE_LOT_RAPPEL) {
     const lot = session.viens.slice(debutLot, debutLot + TAILLE_LOT_RAPPEL);
     const entete = debutLot === 0 ? `⏰丨${enGras("Rappel")} : « ${session.titre} » commence ${horodatage(session.debut, "R")}.\n` : "";
-    await salon.send({ content: `${entete}${lot.map(mention).join(" ")}`, allowedMentions: { users: lot } });
+    try {
+      await salon.send({ content: `${entete}${lot.map(mention).join(" ")}`, allowedMentions: { users: lot } });
+      envoyes += 1;
+    } catch (erreur) {
+      // Si le premier envoi échoue, rien n'est parti : l'erreur remonte et le rappel sera repris.
+      if (envoyes === 0) throw erreur;
+      // Une partie est déjà partie : on s'arrête sans renvoyer ce qui a été notifié (pas de doublon de mentions).
+      console.error("[SESSION] Rappel partiel :", erreur?.message ?? erreur);
+      return;
+    }
   }
+}
+
+// Un rappel qui n'a pas pu partir est rendu à la passe suivante : son drapeau repasse à faux et la tentative est comptée.
+// La première requête ne le reprend plus au-delà de TENTATIVES_RAPPEL_MAX essais.
+async function libererRappel(session, erreur) {
+  console.error("[SESSION] Rappel impossible :", erreur?.message ?? erreur);
+  await SessionPlanifiee.updateOne({ _id: session._id }, { $set: { rappelEnvoye: false }, $inc: { tentativesRappel: 1 } })
+    .catch((erreurBase) => console.error("[SESSION] Rappel non rendu :", erreurBase?.message ?? erreurBase));
 }
 
 // Un passage : rappels pour les sessions qui commencent dans 15 minutes ou moins, puis clôture de celles
 // commencées depuis plus de 3 heures. La réclamation est atomique : un second passage n'envoie pas le même rappel.
+// Un rappel qui échoue est repris à la passe suivante, trois essais au plus.
 async function rappelerSessions(bot, maintenant = Date.now()) {
   // Rappelées : les sessions qui commencent dans 15 minutes au plus, et celles qui ont commencé il y a moins de 15 minutes.
   // Une session plus ancienne n'est pas rappelée : après une longue coupure du bot, on ne notifie pas des sessions déjà passées.
@@ -133,6 +153,7 @@ async function rappelerSessions(bot, maintenant = Date.now()) {
   const proches = await SessionPlanifiee.find({
     termine: false,
     rappelEnvoye: false,
+    tentativesRappel: { $lt: TENTATIVES_RAPPEL_MAX },
     debut: { $gte: new Date(maintenant - RAPPEL_AVANT_MS), $lte: new Date(maintenant + RAPPEL_AVANT_MS) },
   }).limit(LIMITE_PASSAGE);
 
@@ -143,7 +164,7 @@ async function rappelerSessions(bot, maintenant = Date.now()) {
       { new: true }
     );
     if (!reclamee) continue;
-    await envoyerRappel(bot, reclamee).catch((erreur) => console.error("[SESSION] Rappel impossible :", erreur?.message ?? erreur));
+    await envoyerRappel(bot, reclamee).catch((erreur) => libererRappel(reclamee, erreur));
   }
 
   const passees = await SessionPlanifiee.find({
