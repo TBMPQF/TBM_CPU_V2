@@ -34,7 +34,7 @@ const { choisirSalonBingo, activerBingo, desactiverBingo, reinitialiserBingo, en
 const { CANCEL_PREFIX, handleCancelSearch, rechercherApex, rechercherCod, ouvrirVocalApex, ouvrirVocalCod } = require("../interactions/recherche");
 const { ouvrirTicketDepuisMenu, ouvrirTicketAncienPanneau, demanderSuppressionTicket, supprimerSalonTicket, basculerVerrouTicket, prendreTicket, demanderSalonTickets, publierPanneauTicket, demanderRoleTickets, reinitialiserTickets, enregistrerSalonTickets, enregistrerRoleTickets } = require("../interactions/tickets");
 const { demanderSalonTwitch, afficherListeStreamers, demanderAjoutStreamer, demanderRetraitStreamer, demanderRoleTwitch, reinitialiserTwitch, choisirDelaiInactivite, enregistrerSalonTwitch, recevoirPseudoStreamer, enregistrerStreamer, retirerStreamer, enregistrerRoleTwitch } = require("../interactions/twitch");
-const { reclamerDailyXP, ouvrirRecuperationDaily, payerRecuperationCarriere, payerRecuperationFalconix, annulerRecuperationDaily, demanderSalonDaily, publierPanneauDaily, reinitialiserDaily, enregistrerSalonDaily } = require("../interactions/daily");
+const { reclamerDailyXP, ouvrirRecuperationDaily, payerRecuperationCarriere, payerRecuperationFalconix, annulerRecuperationDaily, demanderSalonDaily, publierPanneauDaily, reinitialiserDaily, enregistrerSalonDaily, basculerFalconixDaily, ouvrirTauxDaily, enregistrerTauxDaily } = require("../interactions/daily");
 const { ouvrirChoixSalonLogs, reinitialiserSalonLogs, enregistrerSalonLogs, ouvrirChoixSalonReglement, enregistrerSalonReglement, reinitialiserSalonReglement, reinitialiserSalonAnnonces, reinitialiserSalonBienvenue, reinitialiserSalonImplications, enregistrerJournaux } = require("../interactions/setconfigEcrans");
 const { publierPanneauReglement, validerReglement } = require("../interactions/reglement");
 
@@ -182,6 +182,9 @@ const ROUTES = [
   poursuivre(parId("IMPLICATION_DESAC", (i) => reinitialiserSalonImplications(i))),
   parId("SUGG_DESAC", (i) => reinitialiserSalonSuggestions(i)),
   parId("DAILY_DESAC", (i) => reinitialiserDaily(i)),
+  parId("DAILY_FALCONIX_TOGGLE", (i) => basculerFalconixDaily(i)),
+  parId("DAILY_FALCONIX_TAUX", (i) => ouvrirTauxDaily(i)),
+  parIdType("isModalSubmit", "DAILY_FALCONIX_TAUX_MODAL", (i) => enregistrerTauxDaily(i)),
   parId("TICKET_DESAC", (i) => reinitialiserTickets(i)),
   parId("BINGO_DESAC", (i) => reinitialiserBingo(i)),
   // Recherche de partenaires et vocaux (Apex Legends, Call of Duty)

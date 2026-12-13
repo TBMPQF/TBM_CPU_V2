@@ -12,6 +12,7 @@ const { construireConfigSaviezVous } = require("../utils/saviezVous");
 const { chargerBoutique } = require("../utils/boutique");
 const { vuePanneauBoutique } = require("../utils/boutiqueAdmin");
 const { vueSalonRoles } = require("../interactions/salonRoles");
+const { construireVueDaily } = require("../interactions/daily");
 
 const ETAT_DB = { ACTIF: "𝐀𝐂𝐓𝐈𝐅", INACTIF: "𝐈𝐍𝐀𝐂𝐓𝐈𝐅" };
 
@@ -300,28 +301,7 @@ module.exports = {
       }
 
       case "DAILY": {
-        const hasChannel = Boolean(serverConfig.dailyChannelName);
-        const embedDaily = new EmbedBuilder()
-          .setTitle("`丨𝐂onfiguration du 𝐃aily丨`")
-          .setDescription(
-          `💵丨**𝐋a petite récompense qui fait plaisir !**
-
-          - **𝐔ne fois par jour ?** 𝐎ui, faut revenir 😏 (toute les 23h)
-          - **𝐁onus cumulatif ?** 𝐋es fidèles sont récompensés 🔥
-          - **𝐗𝐏 gratuit ?** 𝐂lairement oui.
-
-          📌丨**𝐒alon actuel** : \`${serverConfig.dailyChannelName}\``
-          )
-          .setThumbnail("https://i.postimg.cc/7h7fFhbY/qsdqqq.png")
-          .setColor("#b3c7ff");
-
-        const rowDaily = new ActionRowBuilder().addComponents(
-          new ButtonBuilder().setCustomId("DAILY_PUSH").setEmoji("✔️").setLabel("𝐄nvoyer").setStyle(ButtonStyle.Success).setDisabled(!hasChannel),
-          new ButtonBuilder().setCustomId("DAILY_BUTTON").setEmoji("📝").setLabel("𝐌odifier 𝐒alons").setStyle(ButtonStyle.Primary),
-          new ButtonBuilder().setCustomId("DAILY_DESAC").setEmoji("❌").setLabel("𝐑éinitialiser").setStyle(ButtonStyle.Danger),
-        );
-
-        return interaction.update({ embeds: [embedDaily], components: [rowDaily, buildBaseSelectMenuRow("after")] });
+        return interaction.update(construireVueDaily(serverConfig));
       }
 
       case "SUGGESTION": {

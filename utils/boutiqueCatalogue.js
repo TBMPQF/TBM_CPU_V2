@@ -25,7 +25,7 @@ const TITRE_PAR_DEFAUT = "Intendance de l'escadron";
 //   duree  → dureeHeures (rôle temporaire, boost d'XP)
 //   jetons → valeur (nombre de jetons offerts)
 //   xpMax  → valeur (XP maximum tirée dans un coffre)
-// Les prix sont calés sur les revenus réels : le Daily offre 0,3 à 0,7 Falconix avec 8 % de chance (≈ 0,04 par jour).
+// Les prix sont calés sur les revenus réels : le Daily offre 0,3 à 0,7 Falconix avec 8 % de chance par défaut, réglable dans /setconfig (≈ 0,04 par jour).
 const TYPES = {
   role_temporaire: {
     libelle: "Rôle temporaire",

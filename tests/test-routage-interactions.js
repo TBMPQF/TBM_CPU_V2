@@ -110,6 +110,9 @@ espionner(twitch, "recevoirPseudoStreamer");
 espionner(twitch, "enregistrerStreamer");
 espionner(twitch, "retirerStreamer");
 espionner(daily, "enregistrerSalonDaily");
+espionner(daily, "basculerFalconixDaily");
+espionner(daily, "ouvrirTauxDaily");
+espionner(daily, "enregistrerTauxDaily");
 espionner(reglages, "demanderSalonBienvenue");
 espionner(reglages, "enregistrerSalonBienvenue");
 espionner(reglages, "demanderSalonImplications");
@@ -220,6 +223,9 @@ const routes = [
   ["DAILY_BUTTON", "demanderSalonDaily"],
   ["DAILY_PUSH", "publierPanneauDaily", { bot: true }],
   ["DAILY_DESAC", "reinitialiserDaily"],
+  ["DAILY_FALCONIX_TOGGLE", "basculerFalconixDaily"],
+  ["DAILY_FALCONIX_TAUX", "ouvrirTauxDaily"],
+  ["DAILY_FALCONIX_TAUX_MODAL", "enregistrerTauxDaily", { composant: "modal" }],
   // Saisies par menus et formulaires : chaque menu ou fenêtre arrive à sa fonction d'enregistrement.
   ["DAILY_SALON_SELECT", "enregistrerSalonDaily", { composant: "channel" }],
   ["TICKET_SALON_SELECT", "enregistrerSalonTickets", { composant: "channel" }],
