@@ -11,6 +11,7 @@ const { envoyerSaviezVous, enregistrerDernierSaviezVous } = require("./saviezVou
 const { controlerTicketsInactifs, controlerTicketsVides } = require("./tickets");
 const { expirerEffetsBoutique } = require("./boutique");
 const { journalActif } = require("./journal");
+const { uneConfigParServeur } = require("./configsServeur");
 
 const HEURE_MS = 60 * 60 * 1000;
 const PERIODE_PASSAGE_MS = 10 * 60 * 1000; // le planificateur se réveille toutes les 10 minutes
@@ -33,42 +34,74 @@ async function trouverSalon(bot, id) {
   return bot.channels.cache.get(id) ?? bot.channels.fetch(id).catch(() => null);
 }
 
+// Envoie le rappel Daily dans le salon Daily du serveur, après avoir supprimé le précédent. Renvoie le message envoyé.
+async function envoyerRappelDaily(bot, conf, precedentID) {
+  const salon = await trouverSalon(bot, conf.dailyChannelID);
+  if (!salon) throw new Error(`salon Daily introuvable (${conf.dailyChannelID})`);
+
+  if (precedentID) {
+    const precedent = await salon.messages.fetch(precedentID).catch(() => null);
+    if (precedent) await precedent.delete().catch(journaliserErreur("tâches : suppression de l'ancien message du jour"));
+  }
+
+  const embed = new EmbedBuilder()
+    .setDescription("@here. 𝐍'oubliez pas de récupérer votre `𝐃aily` ! ")
+    .setColor("Red")
+    .setFooter({
+      text: `${enGras("Cordialement, l'équipe")} ${salon.guild.name}`,
+      iconURL: iconeServeur(salon.guild),
+    })
+    .setTimestamp();
+  return salon.send({ embeds: [embed] });
+}
+
 // Rappel Daily : une fois par jour dans le salon Daily de chaque serveur. Le rappel précédent est supprimé.
+// La date du dernier rappel est réservée (écriture conditionnelle) avant l'envoi : deux passages qui se chevauchent
+// ne publient pas deux rappels. Un échec d'envoi annule la réservation ; un échec de sauvegarde après l'envoi, non.
 async function rappelDaily(bot, maintenant = Date.now()) {
-  const configs = await ServerConfig.find({ dailyChannelID: { $nin: [null, ""] } });
+  const configs = uneConfigParServeur(
+    await ServerConfig.find({ dailyChannelID: { $nin: [null, ""] } }).sort({ _id: 1 }).lean()
+  );
 
   for (const conf of configs) {
     const cle = `daily:${conf.serverID}`;
-    if (conf.dailyDernierEnvoi && maintenant - conf.dailyDernierEnvoi.getTime() < DELAI_DAILY_MS) continue;
     if (enAttente(cle, maintenant)) continue;
 
+    // Réservation : seulement si le dernier rappel date d'au moins 24 h, ou s'il n'y en a jamais eu.
+    let avant;
     try {
-      const salon = await trouverSalon(bot, conf.dailyChannelID);
-      if (!salon) throw new Error(`salon Daily introuvable (${conf.dailyChannelID})`);
-
-      if (conf.dailyMessageID) {
-        const precedent = await salon.messages.fetch(conf.dailyMessageID).catch(() => null);
-        if (precedent) await precedent.delete().catch(journaliserErreur("tâches : suppression de l'ancien message du jour"));
-      }
-
-      const embed = new EmbedBuilder()
-        .setDescription("@here. 𝐍'oubliez pas de récupérer votre `𝐃aily` ! ")
-        .setColor("Red")
-        .setFooter({
-          text: `${enGras("Cordialement, l'équipe")} ${salon.guild.name}`,
-          iconURL: iconeServeur(salon.guild),
-        })
-        .setTimestamp();
-      const envoye = await salon.send({ embeds: [embed] });
-
-      // updateOne et non save() : save() revalide tout le document, et un ancien document sans serverName n'est jamais enregistré.
-      await ServerConfig.updateOne(
-        { serverID: conf.serverID },
-        { $set: { dailyMessageID: envoye.id, dailyDernierEnvoi: new Date(maintenant) } }
+      avant = await ServerConfig.findOneAndUpdate(
+        {
+          _id: conf._id,
+          $or: [{ dailyDernierEnvoi: null }, { dailyDernierEnvoi: { $lte: new Date(maintenant - DELAI_DAILY_MS) } }],
+        },
+        { $set: { dailyDernierEnvoi: new Date(maintenant) } },
+        { new: false }
       );
     } catch (erreur) {
+      console.error(`[DAILY] Réservation impossible pour le serveur ${conf.serverID} :`, erreur);
+      continue;
+    }
+    if (!avant) continue;
+
+    let envoye = null;
+    try {
+      envoye = await envoyerRappelDaily(bot, conf, avant.dailyMessageID);
+    } catch (erreur) {
+      // Échec d'envoi : la réservation est annulée, et la tentative reprendra après un délai.
+      await ServerConfig.updateOne(
+        { _id: conf._id },
+        { $set: { dailyDernierEnvoi: avant.dailyDernierEnvoi ?? null } }
+      ).catch(journaliserErreur(`tâches : annulation de la réservation Daily (serveur ${conf.serverID})`));
       marquerEchec(cle, maintenant);
       console.error(`[DAILY] Rappel impossible pour le serveur ${conf.serverID} :`, erreur);
+    }
+
+    if (envoye) {
+      // Le rappel est parti : une erreur d'enregistrement de son identifiant ne doit pas le faire republier.
+      // updateOne et non save() : save() revalide tout le document, et un ancien document sans serverName n'est jamais enregistré.
+      await ServerConfig.updateOne({ _id: conf._id }, { $set: { dailyMessageID: envoye.id } })
+        .catch(journaliserErreur(`tâches : enregistrement du rappel Daily (serveur ${conf.serverID})`));
     }
     await pause(DELAI_ENTRE_APPELS_MS);
   }
@@ -143,8 +176,11 @@ async function controleTickets(bot, maintenant = Date.now()) {
   await controlerTicketsInactifs(bot, maintenant);
 }
 
-// Lancé une seule fois, depuis l'événement ready. Le premier passage a lieu une minute après le démarrage.
+// Lancé depuis l'événement ready : un second appel ne crée pas un second jeu de minuteries.
+// Le premier passage a lieu une minute après le démarrage.
+let minuterie = null;
 function demarrerTaches(bot) {
+  if (minuterie) return minuterie;
   const passage = async () => {
     const maintenant = Date.now();
     const taches = [
@@ -183,8 +219,9 @@ function demarrerTaches(bot) {
   setTimeout(() => {
     nettoyerFilsErreurs(bot).catch((erreur) => console.error("[ERREURS] Nettoyage du fil impossible :", erreur));
   }, 60 * 1000);
-  setInterval(passage, PERIODE_PASSAGE_MS);
+  minuterie = setInterval(passage, PERIODE_PASSAGE_MS);
   setInterval(passageTicketsVides, PERIODE_TICKETS_VIDES_MS);
+  return minuterie;
 }
 
 module.exports = { demarrerTaches, rappelDaily, faitSaviezVous, rapportErreurs };
