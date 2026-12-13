@@ -35,6 +35,7 @@ const { CANCEL_PREFIX, handleCancelSearch, rechercherApex, rechercherCod, ouvrir
 const { ouvrirTicketDepuisMenu, ouvrirTicketAncienPanneau, demanderSuppressionTicket, supprimerSalonTicket, basculerVerrouTicket, prendreTicket, demanderSalonTickets, publierPanneauTicket, demanderRoleTickets, reinitialiserTickets, enregistrerSalonTickets, enregistrerRoleTickets } = require("../interactions/tickets");
 const { demanderSalonTwitch, afficherListeStreamers, demanderAjoutStreamer, demanderRetraitStreamer, demanderRoleTwitch, reinitialiserTwitch, choisirDelaiInactivite, enregistrerSalonTwitch, recevoirPseudoStreamer, enregistrerStreamer, retirerStreamer, enregistrerRoleTwitch } = require("../interactions/twitch");
 const { reclamerDailyXP, ouvrirRecuperationDaily, payerRecuperationCarriere, payerRecuperationFalconix, annulerRecuperationDaily, demanderSalonDaily, publierPanneauDaily, reinitialiserDaily, enregistrerSalonDaily, basculerFalconixDaily, ouvrirTauxDaily, enregistrerTauxDaily } = require("../interactions/daily");
+const { basculerFalconixServeur, demanderMembreFalconix, choisirMembreFalconix, enregistrerMontantFalconix } = require("../interactions/falconix");
 const { ouvrirChoixSalonLogs, reinitialiserSalonLogs, enregistrerSalonLogs, ouvrirChoixSalonReglement, enregistrerSalonReglement, reinitialiserSalonReglement, reinitialiserSalonAnnonces, reinitialiserSalonBienvenue, reinitialiserSalonImplications, enregistrerJournaux } = require("../interactions/setconfigEcrans");
 const { publierPanneauReglement, validerReglement } = require("../interactions/reglement");
 
@@ -185,6 +186,12 @@ const ROUTES = [
   parId("DAILY_FALCONIX_TOGGLE", (i) => basculerFalconixDaily(i)),
   parId("DAILY_FALCONIX_TAUX", (i) => ouvrirTauxDaily(i)),
   parIdType("isModalSubmit", "DAILY_FALCONIX_TAUX_MODAL", (i) => enregistrerTauxDaily(i)),
+  // Falconix du serveur (/setconfig, section Falconix) : interrupteur, puis ajout ou retrait pour un membre
+  parId("FALCONIX_TOGGLE", (i) => basculerFalconixServeur(i)),
+  parId("FALCONIX_AJOUTER", (i) => demanderMembreFalconix(i, "ajouter")),
+  parId("FALCONIX_RETIRER", (i) => demanderMembreFalconix(i, "retirer")),
+  parPrefixe("isUserSelectMenu", "FALCONIX_MEMBRE|", (i) => choisirMembreFalconix(i)),
+  parPrefixe("isModalSubmit", "FALCONIX_MONTANT|", (i) => enregistrerMontantFalconix(i)),
   parId("TICKET_DESAC", (i) => reinitialiserTickets(i)),
   parId("BINGO_DESAC", (i) => reinitialiserBingo(i)),
   // Recherche de partenaires et vocaux (Apex Legends, Call of Duty)

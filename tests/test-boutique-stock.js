@@ -175,6 +175,8 @@ remplacer("utils/journalBoutique.js", { journaliserAchat: () => {} });
 
 const { gererBoutique, construireVitrine } = require(path.join(RACINE, "utils", "boutique.js"));
 const { etatPour, prixActuel, validerStockPromo } = require(path.join(RACINE, "utils", "boutiqueCatalogue.js"));
+// Les Falconix du serveur se lisent avant chaque achat : sans réglage, ils restent actifs (et sans base, pas d'attente).
+require(path.join(RACINE, "utils", "configServeur.js")).configServeur = async () => null;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Serveur, membre et interactions factices

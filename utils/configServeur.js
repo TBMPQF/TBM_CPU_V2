@@ -18,4 +18,10 @@ async function configServeur(serverID) {
   return valeur;
 }
 
-module.exports = { configServeur, DUREE_CACHE_MS };
+// Oublie la valeur gardée pour ce serveur : le prochain appel relit la base.
+// Utilisé quand /setconfig change un réglage qui doit valoir tout de suite (interrupteur des Falconix).
+function invaliderConfigServeur(serverID) {
+  cache.delete(serverID);
+}
+
+module.exports = { configServeur, invaliderConfigServeur, DUREE_CACHE_MS };

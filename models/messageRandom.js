@@ -249,6 +249,17 @@ const messagesRandom = {
     "🍾**丨**𝐎n débouche le champagne pour **`<NUMERO>`** ! 𝐓ournée générale : X Falconix!",
     "🧨**丨**𝐄xplosion de chance sur **`<NUMERO>`** ! 𝐑etombées : X Falconix!"
   ],
+  // Gagnant d'un bingo quand les Falconix sont coupés sur le serveur : même ton, sans récompense.
+  bingoGagnantSansFalconix: [
+    "🎉**丨**𝐈ncroyable, tu as trouvé le nombre mystère **`<NUMERO>`**. 𝐂'est gagné, bravo !",
+    "🥳**丨**𝐁ravo, tu as le don de deviner, le nombre mystère était **`<NUMERO>`** !",
+    "🎊**丨**𝐓u es un véritable devin ! Le nombre mystère était **`<NUMERO>`**.",
+    "🍀**丨**𝐋a chance t'appelle par ton prénom : **`<NUMERO>`** !",
+    "🧠**丨**𝐂alcul mental niveau grand maître : **`<NUMERO>`**… ça tombe juste.",
+    "🎯**丨**𝐂ible parfaite : **`<NUMERO>`**. 𝐓u as visé juste !",
+    "🚀**丨**𝐃écollage réussi, cap sur **`<NUMERO>`** !",
+    "🧩**丨**𝐃ernière pièce trouvée : **`<NUMERO>`**. 𝐏uzzle complété !"
+  ],
   bingoPerdant: [
     "⏳**丨**𝐓emps écoulé, le nombre mystère **`<NUMERO>`** s'est éclipsé !",
     "😢**丨**𝐃ommage, le nombre mystère **`<NUMERO>`** s'est volatilisé.",

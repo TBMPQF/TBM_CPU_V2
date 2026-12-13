@@ -113,6 +113,11 @@ espionner(daily, "enregistrerSalonDaily");
 espionner(daily, "basculerFalconixDaily");
 espionner(daily, "ouvrirTauxDaily");
 espionner(daily, "enregistrerTauxDaily");
+const falconixServeur = require(path.join(RACINE, "interactions", "falconix.js"));
+espionner(falconixServeur, "basculerFalconixServeur");
+espionner(falconixServeur, "demanderMembreFalconix");
+espionner(falconixServeur, "choisirMembreFalconix");
+espionner(falconixServeur, "enregistrerMontantFalconix");
 espionner(reglages, "demanderSalonBienvenue");
 espionner(reglages, "enregistrerSalonBienvenue");
 espionner(reglages, "demanderSalonImplications");
@@ -226,6 +231,12 @@ const routes = [
   ["DAILY_FALCONIX_TOGGLE", "basculerFalconixDaily"],
   ["DAILY_FALCONIX_TAUX", "ouvrirTauxDaily"],
   ["DAILY_FALCONIX_TAUX_MODAL", "enregistrerTauxDaily", { composant: "modal" }],
+  // Falconix du serveur (/setconfig, section Falconix) : interrupteur, puis ajout ou retrait pour un membre.
+  ["FALCONIX_TOGGLE", "basculerFalconixServeur"],
+  ["FALCONIX_AJOUTER", "demanderMembreFalconix"],
+  ["FALCONIX_RETIRER", "demanderMembreFalconix"],
+  ["FALCONIX_MEMBRE|ajouter", "choisirMembreFalconix", { composant: "user" }],
+  ["FALCONIX_MONTANT|ajouter|111111111111111111", "enregistrerMontantFalconix", { composant: "modal" }],
   // Saisies par menus et formulaires : chaque menu ou fenêtre arrive à sa fonction d'enregistrement.
   ["DAILY_SALON_SELECT", "enregistrerSalonDaily", { composant: "channel" }],
   ["TICKET_SALON_SELECT", "enregistrerSalonTickets", { composant: "channel" }],

@@ -300,6 +300,61 @@ test("une fenêtre qui ne vient pas d'un message répond par un message éphém�
   assert.strictEqual(ecritures.at(-1).maj.$set.dailyFalconixTaux, 5);
 });
 
+test("Falconix coupés sur le serveur : un Daily ne verse aucun Falconix, mais l'XP est versée", async () => {
+  fiche = nouvelleFiche();
+  configuration = { falconixActif: false, dailyFalconixActif: true, dailyFalconixTaux: 100 };
+  const reponses = [];
+  await avecHasard(0, () => daily.reclamerDailyXP(fauxInteraction(reponses), bot));
+  assert.strictEqual(fiche.falconix, 0);
+  assert.strictEqual(fiche.xp, 1000 + 200);
+  const annonceBonus = reponses.some((reponse) => reponse.embeds?.[0]?.data?.fields?.some((champ) => champ.name === "🪙 Bonus surprise !"));
+  assert.ok(!annonceBonus, "aucune annonce de bonus Falconix");
+});
+
+test("Falconix coupés : la récupération ne se paie pas en Falconix, et sans jeton elle est refusée", async () => {
+  const lectureServeur = configServeur.configServeur;
+  configServeur.configServeur = async () => ({ falconixActif: false });
+  try {
+    fiche = nouvelleFiche({ lostConsecutiveDaily: 2, falconix: 5, jetonsRattrapage: 0 });
+    configuration = { falconixActif: false };
+    const reponses = [];
+    await daily.payerRecuperationFalconix(fauxInteraction(reponses));
+    assert.strictEqual(fiche.falconix, 5, "aucun Falconix n'est débité");
+    assert.strictEqual(fiche.lostConsecutiveDaily, 2, "le Daily reste manqué");
+    assert.strictEqual(reponses.length, 1);
+    assert.ok(reponses[0].content.includes("jeton de rattrapage"), reponses[0].content);
+  } finally {
+    configServeur.configServeur = lectureServeur;
+  }
+});
+
+test("Falconix coupés : un jeton de rattrapage paie quand même la récupération", async () => {
+  const lectureServeur = configServeur.configServeur;
+  configServeur.configServeur = async () => ({ falconixActif: false });
+  try {
+    fiche = nouvelleFiche({ lostConsecutiveDaily: 2, falconix: 5, jetonsRattrapage: 1 });
+    configuration = { falconixActif: false };
+    const reponses = [];
+    await daily.payerRecuperationFalconix(fauxInteraction(reponses));
+    assert.strictEqual(fiche.jetonsRattrapage, 0, "le jeton est consommé");
+    assert.strictEqual(fiche.falconix, 5, "les Falconix ne sont pas débités");
+    assert.strictEqual(fiche.lostConsecutiveDaily, 0, "le Daily est récupéré");
+    assert.ok(reponses.some((reponse) => reponse.type === "editReply"), "la carte de récupération est affichée");
+  } finally {
+    configServeur.configServeur = lectureServeur;
+  }
+});
+
+test("l'écran du Daily grise les boutons Falconix quand ils sont coupés sur le serveur", () => {
+  const coupe = daily.construireVueDaily({ dailyChannelName: "daily", falconixActif: false, dailyFalconixActif: true, dailyFalconixTaux: 8 });
+  assert.ok(coupe.components[1].components.every((bouton) => bouton.data.disabled === true), "les deux boutons sont grisés");
+  assert.ok(coupe.embeds[0].data.description.includes("sur ce serveur"), coupe.embeds[0].data.description);
+
+  const active = daily.construireVueDaily({ dailyChannelName: "daily", falconixActif: true, dailyFalconixActif: true, dailyFalconixTaux: 8 });
+  assert.ok(active.components[1].components.every((bouton) => !bouton.data.disabled), "les boutons restent utilisables");
+  assert.ok(active.embeds[0].data.description.includes("8 %"), active.embeds[0].data.description);
+});
+
 async function executerTests() {
   let echecs = 0;
   for (const { nom, fonction } of tests) {

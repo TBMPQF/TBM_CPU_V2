@@ -6,6 +6,7 @@ const Boutique = require("../models/boutique");
 const User = require("../models/experience");
 const bingo = require("../bingoFunctions");
 const { journaliserAchat } = require("./journalBoutique");
+const { falconixActifServeur } = require("./falconixServeur");
 const { enGras } = require("./typographie");
 const {
   HEURE_MS,
@@ -23,6 +24,7 @@ const {
 const COULEUR = "#c9a227";
 const BOUTON_OUVRIR = "BOUTIQUE_OUVRIR"; // bouton « Boutique » sous la carte /rank
 const CHOIX_ACHAT = "BOUTIQUE_ACHAT"; // menu déroulant de la vitrine
+const MESSAGE_BOUTIQUE_FERMEE = "La boutique est fermée : les Falconix sont désactivés sur ce serveur.";
 
 const unix = (date) => Math.floor(new Date(date).getTime() / 1000);
 const tronquer = (texte, max) => (texte.length > max ? `${texte.slice(0, max - 1)}…` : texte);
@@ -351,9 +353,14 @@ async function expirerEffetsBoutique(bot, maintenant = Date.now()) {
 // Interactions des membres : bouton « Boutique » de /rank et menu d'achat. Les réglages admin passent par utils/boutiqueAdmin.js.
 async function gererBoutique(interaction, bot) {
   if (!interaction.guild) return;
-  if (interaction.isButton() && interaction.customId === BOUTON_OUVRIR) return ouvrirBoutique(interaction);
-  if (interaction.isStringSelectMenu() && interaction.customId === CHOIX_ACHAT) return acheter(interaction, bot);
-  return undefined;
+  const ouverture = interaction.isButton() && interaction.customId === BOUTON_OUVRIR;
+  const achat = interaction.isStringSelectMenu() && interaction.customId === CHOIX_ACHAT;
+  if (!ouverture && !achat) return undefined;
+  // Falconix coupés sur ce serveur (/setconfig) : la boutique est fermée, même depuis une carte /rank déjà affichée.
+  if (!(await falconixActifServeur(interaction.guild.id))) {
+    return interaction.reply({ content: MESSAGE_BOUTIQUE_FERMEE, flags: MessageFlags.Ephemeral });
+  }
+  return ouverture ? ouvrirBoutique(interaction) : acheter(interaction, bot);
 }
 
 module.exports = {

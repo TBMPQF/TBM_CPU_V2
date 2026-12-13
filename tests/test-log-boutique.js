@@ -28,6 +28,8 @@ const boutique = require(path.join(RACINE, "utils", "boutique.js"));
 const Boutique = require(path.join(RACINE, "models", "boutique.js"));
 const ServerConfig = require(path.join(RACINE, "models", "serverConfig.js"));
 const User = require(path.join(RACINE, "models", "experience.js"));
+// Les Falconix du serveur se lisent avant chaque achat : sans réglage, ils restent actifs (et sans base, pas d'attente).
+require(path.join(RACINE, "utils", "configServeur.js")).configServeur = async () => null;
 
 const SERVEUR = "100000000000000001";
 const SALON_LOGS = "100000000000000010";

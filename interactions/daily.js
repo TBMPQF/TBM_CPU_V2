@@ -13,6 +13,7 @@ const { menuSalon } = require("../utils/saisies");
 const { journalActif } = require("../utils/journal");
 const { buildBaseSelectMenuRow } = require("../utils/menuSetconfig");
 const { lireReglagesDailyFalconix, tirerBonusFalconix, lireTauxDaily, ecrireTaux, formaterTaux } = require("../utils/dailyFalconix");
+const { falconixActifPour, falconixActifServeur } = require("../utils/falconixServeur");
 
 async function getLogChannel(interaction, cle) {
   const conf = await ServerConfig.findOne({ serverID: interaction.guild.id });
@@ -141,6 +142,7 @@ async function renderDailyRecoveryCardRankStyle({
   costCareer,
   balanceCareer,
   balanceFalconix,
+  falconixActif = true,
   preview,
   title = "Conséquences du rattrapage",
   showCheck = false,
@@ -279,7 +281,7 @@ async function renderDailyRecoveryCardRankStyle({
     stat("Coût XP", `-${formatXP(costCareer)} XP`, 36);
   }
   stat("XP disponible", formatXP(balanceCareer), 260);
-  stat("Falconix", formatFalconix(balanceFalconix), 520);
+  if (falconixActif) stat("Falconix", formatFalconix(balanceFalconix), 520);
 
   if (preview) {
     ctx.font = "600 16px FalconMath";
@@ -469,7 +471,10 @@ async function reclamerDailyXP(interaction, bot) {
 
   // Bonus Falconix : activation et taux réglés dans /setconfig. Lu avant la réclamation : si la lecture échoue, rien n'est versé.
   const serverInfo = await ServerConfig.findOne({ serverID: interaction.guild.id });
-  const { gagne: gotBonusFalconix, montant: falconixGiftAmount } = tirerBonusFalconix(lireReglagesDailyFalconix(serverInfo));
+  // Falconix coupés sur le serveur : aucun tirage, donc aucun bonus.
+  const { gagne: gotBonusFalconix, montant: falconixGiftAmount } = falconixActifPour(serverInfo)
+    ? tirerBonusFalconix(lireReglagesDailyFalconix(serverInfo))
+    : { gagne: false, montant: 0 };
 
   // Écriture atomique : le bonus n'est versé que si le dernier bonus est toujours celui lu au début. Deux clics rapprochés
   // ne sont donc comptés qu'une fois, et l'XP gagnée par un message pendant la réclamation n'est pas écrasée.
@@ -597,9 +602,10 @@ async function ouvrirRecuperationDaily(interaction) {
   const costXP = costFromStreakMiss(streakMiss, user.prestige, user.level);
   const currentCareer = Number.isFinite(user.careerXP) ? Number(user.careerXP) : computeCareerFromUser(user);
   const canPayCareer  = currentCareer >= costXP;
-  // Un jeton de rattrapage (boutique) remplace le paiement en Falconix.
+  // Un jeton de rattrapage (boutique) remplace le paiement en Falconix. Falconix coupés sur le serveur : seul le jeton reste utilisable.
   const jetons = Number(user.jetonsRattrapage) || 0;
-  const canPayFalconix = (Number(user.falconix) || 0) >= 1 || jetons >= 1;
+  const falconixActif = await falconixActifServeur(interaction.guild.id);
+  const canPayFalconix = jetons >= 1 || (falconixActif && (Number(user.falconix) || 0) >= 1);
   const preview       = canPayCareer ? rebuildFromCareer(currentCareer - costXP) : null;
 
   const row = new ActionRowBuilder().addComponents(
@@ -625,6 +631,7 @@ async function ouvrirRecuperationDaily(interaction) {
     costCareer: costXP,
     balanceCareer: currentCareer,
     balanceFalconix: Number(user.falconix) || 0,
+    falconixActif,
     preview
   });
 
@@ -725,6 +732,7 @@ async function payerRecuperationCarriere(interaction) {
     costCareer: costXP,
     balanceCareer: newCareer,
     balanceFalconix: Number(user.falconix) || 0,
+    falconixActif: await falconixActifServeur(interaction.guild.id),
     preview: null,
     title: "Rattrapage effectué en XP",
     showCheck: true,
@@ -747,6 +755,13 @@ async function payerRecuperationFalconix(interaction) {
     });
   }
   const jetonsDispo = Number(user.jetonsRattrapage) || 0;
+  const falconixActif = await falconixActifServeur(interaction.guild.id);
+  if (jetonsDispo < 1 && !falconixActif) {
+    return interaction.reply({
+      content: "Les Falconix sont désactivés sur ce serveur : seul un **jeton de rattrapage** peut payer cette récupération.",
+      flags: MessageFlags.Ephemeral,
+    });
+  }
   if (jetonsDispo < 1 && (Number(user.falconix) || 0) < 1) {
     return interaction.reply({
       content: "Il faut **1 Falconix** ou un jeton de rattrapage pour payer cette récupération.",
@@ -819,6 +834,7 @@ async function payerRecuperationFalconix(interaction) {
     costFalconix: 1,
     balanceCareer: Number.isFinite(user.careerXP) ? Number(user.careerXP) : computeCareerFromUser(user),
     balanceFalconix: user.falconix,
+    falconixActif,
     preview: null,
     title: "Rattrapage effectué en Falconix",
     showCheck: true,
@@ -931,6 +947,7 @@ async function reinitialiserDaily(interaction) {
 function construireVueDaily(serverConfig) {
   const hasChannel = Boolean(serverConfig?.dailyChannelName);
   const { actif, taux } = lireReglagesDailyFalconix(serverConfig);
+  const falconixServeur = falconixActifPour(serverConfig);
   const embedDaily = new EmbedBuilder()
     .setTitle("`丨𝐂onfiguration du 𝐃aily丨`")
     .setDescription(
@@ -939,7 +956,7 @@ function construireVueDaily(serverConfig) {
     - **𝐔ne fois par jour ?** 𝐎ui, faut revenir 😏 (toute les 23h)
     - **𝐁onus cumulatif ?** 𝐋es fidèles sont récompensés 🔥
     - **𝐗𝐏 gratuit ?** 𝐂lairement oui.
-    - **𝐅alconix ?** ${actif ? `𝐎ui, \`${formaterTaux(taux)}\` de chance à chaque Daily 🪙` : "𝐍on, le 𝐃aily n'en donne plus 🚫"}
+    - **𝐅alconix ?** ${!falconixServeur ? "𝐋es 𝐅alconix sont 𝐝ésactivés sur ce serveur 🚫 (section 𝐅alconix)" : actif ? `𝐎ui, \`${formaterTaux(taux)}\` de chance à chaque Daily 🪙` : "𝐍on, le 𝐃aily n'en donne plus 🚫"}
 
     📌丨**𝐒alon actuel** : \`${serverConfig?.dailyChannelName}\``
     )
@@ -956,12 +973,14 @@ function construireVueDaily(serverConfig) {
       .setCustomId("DAILY_FALCONIX_TOGGLE")
       .setEmoji("🪙")
       .setLabel(actif ? "𝐃ésactiver les 𝐅alconix" : "𝐀ctiver les 𝐅alconix")
-      .setStyle(actif ? ButtonStyle.Secondary : ButtonStyle.Success),
+      .setStyle(actif ? ButtonStyle.Secondary : ButtonStyle.Success)
+      .setDisabled(!falconixServeur),
     new ButtonBuilder()
       .setCustomId("DAILY_FALCONIX_TAUX")
       .setEmoji("🎲")
       .setLabel(`𝐓aux de drop : ${formaterTaux(taux)}`)
-      .setStyle(ButtonStyle.Primary),
+      .setStyle(ButtonStyle.Primary)
+      .setDisabled(!falconixServeur),
   );
 
   return { embeds: [embedDaily], components: [rowDaily, rowFalconix, buildBaseSelectMenuRow("after")] };

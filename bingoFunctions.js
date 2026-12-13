@@ -5,6 +5,7 @@ const ServerConfig = require("./models/serverConfig");
 const User = require('./models/experience');
 const levelUp = require('./models/levelUp');
 const messagesRandom = require("./models/messageRandom");
+const { falconixActifServeur } = require("./utils/falconixServeur");
 let isFirstSchedulerSweep = true;
 
 const ETAT_DB = {
@@ -310,14 +311,15 @@ async function lancerJeuBingo(guildId, bot) {
         numericMsgIds.delete(message.id);
 
         const elapsedSeconds = (Date.now() - startTime) / 1000;
-        const falconix = await ajouterFalconixUtilisateur(
-          bingoWinner.id,
-          message.guild.id,
-          elapsedSeconds,
-          numericMsgIds.size
-        );
-        const line = messagesRandom.bingoGagnant[Math.floor(Math.random() * messagesRandom.bingoGagnant.length)].replace(/<NUMERO>/g, String(bingoNumber))
-          .replace('X Falconix!', `**\`${falconix ?? 0}\` Falconix**!`);
+        // Falconix coupés sur ce serveur (/setconfig) : le gagnant reçoit une phrase sans récompense.
+        const falconixActif = await falconixActifServeur(message.guild.id);
+        const falconix = falconixActif
+          ? await ajouterFalconixUtilisateur(bingoWinner.id, message.guild.id, elapsedSeconds, numericMsgIds.size)
+          : null;
+        const phrases = falconixActif ? messagesRandom.bingoGagnant : messagesRandom.bingoGagnantSansFalconix;
+        let line = phrases[Math.floor(Math.random() * phrases.length)].replace(/<NUMERO>/g, String(bingoNumber));
+        // « X Falconix » sans le point : certaines phrases le font suivre d'autre chose que « ! ».
+        if (falconixActif) line = line.replace('X Falconix', `**\`${falconix ?? 0}\` Falconix**`);
 
         const winEmbed = new EmbedBuilder()
           .setColor('#43b581')

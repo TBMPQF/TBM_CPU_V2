@@ -30,6 +30,9 @@ const Bingo = require(path.join(RACINE, "models", "bingo.js"));
 const ServerConfig = require(path.join(RACINE, "models", "serverConfig.js"));
 const User = require(path.join(RACINE, "models", "experience.js"));
 const { lancerJeuBingo, ETAT_DB } = require(path.join(RACINE, "bingoFunctions.js"));
+// Les Falconix du serveur se lisent avant la phrase du gagnant : sans réglage, ils restent actifs.
+const configServeur = require(path.join(RACINE, "utils", "configServeur.js"));
+configServeur.configServeur = async () => null;
 
 const GUILD_ID = "G1";
 const SALON_ID = "C1";
@@ -134,6 +137,13 @@ function membre(id, tag) {
   return { id, tag, bot: false, displayAvatarURL: () => `https://cdn.example.invalid/${id}.png` };
 }
 
+// Description du message de victoire : celui dont l'auteur affiché est le gagnant (sans indice, son numéro n'est pas m4).
+function descriptionDuGagnant(salon, tag) {
+  const victoire = [...salon.registre.values()].find((message) => message.embeds?.[0]?.data?.author?.name?.includes(tag));
+  assert.ok(victoire, "le message de victoire est publié");
+  return victoire.embeds[0].data.description;
+}
+
 async function avecFaux(remplacements, fonction) {
   const originaux = remplacements.map(([objet, methode]) => [objet, methode, objet[methode]]);
   for (const [objet, methode, faux] of remplacements) objet[methode] = faux;
@@ -201,6 +211,51 @@ test("gagnant : l'indice 2 supprime l'indice 1, et à la fin il ne reste que le 
   assert.strictEqual(salon.registre.get("p-bob").supprime, true, "le message du nombre du gagnant est supprimé");
   assert.strictEqual(minuteurs[2].annule, true, "les indices restants sont annulés");
   assert.strictEqual(minuteurs[3].annule, true, "les indices restants sont annulés");
+}));
+
+test("gagnant, Falconix actifs : le montant remplace « X Falconix » et une seule écriture verse les Falconix", () => avecBaseFictive(async () => {
+  const versements = [];
+  const fauxBase = User.findOneAndUpdate;
+  User.findOneAndUpdate = async (filtre, maj, options) => {
+    if (maj?.$inc && "falconix" in maj.$inc) versements.push(maj.$inc.falconix);
+    return fauxBase(filtre, maj, options);
+  };
+  try {
+    const { salon, collecteur } = await lancerManche();
+    collecteur.emit("collect", proposition(salon, "p-bob", "251", membre("B", "Bob#0002")));
+    await attendre(150);
+
+    assert.strictEqual(versements.length, 1, "le gagnant reçoit ses Falconix en une seule écriture");
+    const description = descriptionDuGagnant(salon, "Bob#0002");
+    assert.ok(!description.includes("X Falconix"), `le montant doit remplacer « X Falconix » : ${description}`);
+    assert.ok(/`\d+(?:[.,]\d+)?` Falconix/.test(description), `montant absent de la phrase : ${description}`);
+  } finally {
+    User.findOneAndUpdate = fauxBase;
+  }
+}));
+
+test("gagnant, Falconix coupés sur le serveur : aucun Falconix versé, et une phrase sans récompense", () => avecBaseFictive(async () => {
+  const versements = [];
+  const fauxBase = User.findOneAndUpdate;
+  User.findOneAndUpdate = async (filtre, maj, options) => {
+    if (maj?.$inc && "falconix" in maj.$inc) versements.push(maj.$inc.falconix);
+    return fauxBase(filtre, maj, options);
+  };
+  const lectureServeur = configServeur.configServeur;
+  configServeur.configServeur = async () => ({ falconixActif: false });
+  try {
+    const { salon, collecteur } = await lancerManche();
+    collecteur.emit("collect", proposition(salon, "p-bob", "251", membre("B", "Bob#0002")));
+    await attendre(150);
+
+    assert.deepStrictEqual(versements, [], "aucun Falconix n'est versé");
+    const description = descriptionDuGagnant(salon, "Bob#0002");
+    assert.ok(description.includes("251"), `la phrase annonce le numéro : ${description}`);
+    assert.ok(!description.includes("Falconix"), `la phrase ne parle pas de Falconix : ${description}`);
+  } finally {
+    User.findOneAndUpdate = fauxBase;
+    configServeur.configServeur = lectureServeur;
+  }
 }));
 
 test("sans gagnant : le message de défaite reste seul, et un indice arrivant après la fin n'est pas publié", () => avecBaseFictive(async () => {
