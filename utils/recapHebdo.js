@@ -1,11 +1,13 @@
 // Récapitulatif hebdomadaire : le dimanche à partir de 19 h (heure de Paris), le salon des annonces de chaque serveur
 // reçoit le bilan de la semaine (messages, vocal, XP), puis les compteurs repartent de zéro.
 // Une seule publication par serveur et par semaine : la semaine est réservée dans ServerConfig.dernierRecap avant l'envoi,
-// par une écriture conditionnelle. Si l'envoi échoue, la réservation est annulée et la prochaine vérification réessaie.
+// par une écriture conditionnelle sur le document. Si l'envoi échoue, la réservation est annulée et la prochaine vérification
+// réessaie. Si un serveur a deux documents ServerConfig, seul le plus ancien sert : il n'est publié qu'une fois.
 const { EmbedBuilder } = require("discord.js");
 const ServerConfig = require("../models/serverConfig");
 const User = require("../models/experience");
 const { journaliserErreur } = require("./erreurs");
+const { uneConfigParServeur } = require("./configsServeur");
 const { formaterVocal } = require("./journalBoutique");
 
 const FUSEAU = "Europe/Paris";
@@ -87,7 +89,7 @@ async function bilanDuServeur(serverID) {
 // Réserve la semaine, publie le bilan, puis remet les compteurs à zéro. Renvoie false si la semaine est déjà prise.
 async function publierRecapServeur(bot, config, cle) {
   const avant = await ServerConfig.findOneAndUpdate(
-    { serverID: config.serverID, dernierRecap: { $ne: cle } },
+    { _id: config._id, dernierRecap: { $ne: cle } },
     { $set: { dernierRecap: cle } },
     { new: false }
   );
@@ -99,9 +101,10 @@ async function publierRecapServeur(bot, config, cle) {
     const bilan = await bilanDuServeur(config.serverID);
     await salon.send({ embeds: [construireEmbedRecap(bilan, cle)] });
   } catch (erreur) {
-    // Rien n'est parti : la semaine est rendue, et la prochaine vérification réessaie.
+    // Échec : la semaine est rendue et la prochaine vérification réessaie. Si Discord a reçu le message malgré l'erreur,
+    // il peut alors être publié une seconde fois.
     await ServerConfig.updateOne(
-      { serverID: config.serverID, dernierRecap: cle },
+      { _id: config._id, dernierRecap: cle },
       { $set: { dernierRecap: avant.dernierRecap ?? null } }
     );
     throw erreur;
@@ -119,7 +122,7 @@ async function publierRecapServeur(bot, config, cle) {
 async function verifierRecaps(bot, date = new Date()) {
   const cle = cleRecapPour(date);
   if (!cle) return [];
-  const configs = await ServerConfig.find({ AnnoucementChannelID: { $ne: null } }).lean();
+  const configs = uneConfigParServeur(await ServerConfig.find({ AnnoucementChannelID: { $ne: null } }).sort({ _id: 1 }).lean());
   const resultats = [];
   for (const config of configs) {
     resultats.push(await publierRecapServeur(bot, config, cle).catch(journaliserErreur(`recap hebdo : serveur ${config.serverID}`)));

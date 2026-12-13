@@ -52,8 +52,16 @@ function collectionFactice(documents) {
   return {
     documents,
     find(filtre) {
-      const resultat = documents.filter((d) => correspond(d, filtre)).map((d) => ({ ...d }));
-      const curseur = { select: () => curseur, lean: async () => resultat };
+      let resultat = documents.filter((d) => correspond(d, filtre));
+      const curseur = {
+        select: () => curseur,
+        // Seul le tri par _id ascendant est géré (celui de verifierRecaps).
+        sort: () => {
+          resultat = [...resultat].sort((a, b) => (a._id < b._id ? -1 : a._id > b._id ? 1 : 0));
+          return curseur;
+        },
+        lean: async () => resultat.map((d) => ({ ...d })),
+      };
       return curseur;
     },
     async findOneAndUpdate(filtre, maj, options = {}) {
@@ -94,9 +102,9 @@ const DIMANCHE = new Date("2026-12-13T18:30:00Z"); // dimanche 19 h 30 à Paris 
 const DIX_MINUTES = 10 * 60 * 1000;
 
 const CONFIGURATIONS = [
-  { serverID: "S1", AnnoucementChannelID: "ANN1", dernierRecap: null },
-  { serverID: "S2", AnnoucementChannelID: "ANN2", dernierRecap: null },
-  { serverID: "S3", AnnoucementChannelID: null, dernierRecap: null }, // sans salon des annonces : ignoré
+  { _id: "c1", serverID: "S1", AnnoucementChannelID: "ANN1", dernierRecap: null },
+  { _id: "c2", serverID: "S2", AnnoucementChannelID: "ANN2", dernierRecap: null },
+  { _id: "c3", serverID: "S3", AnnoucementChannelID: null, dernierRecap: null }, // sans salon des annonces : ignoré
 ];
 const MEMBRES = [
   { userID: "A", serverID: "S1", semaineMessages: 10, semaineXP: 50, semaineVocal: 3600 },
@@ -224,6 +232,16 @@ async function test(nom, fonction) {
     assert.strictEqual(salonS1.envois.length, 1);
   });
 
+  await test("deux documents pour un même serveur : une seule publication, le plus ancien fait foi", async () => {
+    Configs.documents.push({ _id: "c1bis", serverID: "S1", AnnoucementChannelID: "ANN1", dernierRecap: null });
+    await verifierRecaps(bot, DIMANCHE);
+    assert.strictEqual(salonS1.envois.length, 1);
+    assert.strictEqual(salonS2.envois.length, 1);
+    assert.strictEqual(Configs.documents.find((d) => d._id === "c1bis").dernierRecap, null);
+    await verifierRecaps(bot, new Date(DIMANCHE.getTime() + DIX_MINUTES));
+    assert.strictEqual(salonS1.envois.length, 1);
+  });
+
   process.stdout.write("Échecs\n");
 
   await test("échec d'envoi : semaine rendue à la valeur précédente, compteurs intacts, autres serveurs publiés", async () => {
@@ -248,7 +266,7 @@ async function test(nom, fonction) {
   });
 
   await test("salon des annonces introuvable : semaine rendue, erreur journalisée", async () => {
-    Configs.documents.push({ serverID: "S6", AnnoucementChannelID: "ABSENT", dernierRecap: null });
+    Configs.documents.push({ _id: "c6", serverID: "S6", AnnoucementChannelID: "ABSENT", dernierRecap: null });
     await verifierRecaps(bot, DIMANCHE);
     assert.strictEqual(config("S6").dernierRecap, null);
     assert.ok(journal.some((ligne) => ligne.includes("recap hebdo : serveur S6")), journal.join("\n"));
