@@ -1,7 +1,7 @@
 // Daily : bonus quotidien, récupération des jours manqués (carrière ou Falconix), panneau et réglages /setconfig.
 // Le dispatch reste dans Events/interactionCreate.js : ce module ne contient que les actions.
 const { journaliserErreur } = require("../utils/erreurs");
-const { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, EmbedBuilder, ButtonStyle, MessageFlags } = require("discord.js");
+const { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, EmbedBuilder, ButtonStyle, MessageFlags, ModalBuilder, PermissionsBitField, TextInputBuilder, TextInputStyle } = require("discord.js");
 const User = require("../models/experience");
 const levelUp = require("../models/levelUp");
 const ServerRole = require("../models/serverRole");
@@ -11,6 +11,8 @@ const { createCanvas } = require("@napi-rs/canvas");
 const { chargerImageDistante, DUREE_AVATAR_MS } = require("../utils/imagesDistantes");
 const { menuSalon } = require("../utils/saisies");
 const { journalActif } = require("../utils/journal");
+const { buildBaseSelectMenuRow } = require("../utils/menuSetconfig");
+const { lireReglagesDailyFalconix, tirerBonusFalconix, lireTauxDaily, ecrireTaux, formaterTaux } = require("../utils/dailyFalconix");
 
 async function getLogChannel(interaction, cle) {
   const conf = await ServerConfig.findOne({ serverID: interaction.guild.id });
@@ -465,18 +467,9 @@ async function reclamerDailyXP(interaction, bot) {
     if (user.malusDuration === 0) user.malusDaily = 0;
   }
 
-  const FALCONIX_GIFT_CHANCE = 0.08;
-  const FALCONIX_GIFT_MIN = 0.300;
-  const FALCONIX_GIFT_MAX = 0.700;
-  let gotBonusFalconix = false;
-  let falconixGiftAmount = 0;
-
-  if (Math.random() < FALCONIX_GIFT_CHANCE) {
-    falconixGiftAmount = Math.round(
-      (Math.random() * (FALCONIX_GIFT_MAX - FALCONIX_GIFT_MIN) + FALCONIX_GIFT_MIN) * 1000
-    ) / 1000;
-    gotBonusFalconix = true;
-  }
+  // Bonus Falconix : activation et taux réglés dans /setconfig. Lu avant la réclamation : si la lecture échoue, rien n'est versé.
+  const serverInfo = await ServerConfig.findOne({ serverID: interaction.guild.id });
+  const { gagne: gotBonusFalconix, montant: falconixGiftAmount } = tirerBonusFalconix(lireReglagesDailyFalconix(serverInfo));
 
   // Écriture atomique : le bonus n'est versé que si le dernier bonus est toujours celui lu au début. Deux clics rapprochés
   // ne sont donc comptés qu'une fois, et l'XP gagnée par un message pendant la réclamation n'est pas écrasée.
@@ -565,7 +558,6 @@ async function reclamerDailyXP(interaction, bot) {
   });
 
   // 📋 LOG DAILY
-  const serverInfo = await ServerConfig.findOne({ serverID: interaction.guild.id });
   if (serverInfo && serverInfo.logChannelID && journalActif(serverInfo, "daily")) {
     const XPLOG = new EmbedBuilder()
       .setColor("Orange")
@@ -935,4 +927,112 @@ async function reinitialiserDaily(interaction) {
   }
 }
 
-module.exports = { reclamerDailyXP, ouvrirRecuperationDaily, payerRecuperationCarriere, payerRecuperationFalconix, annulerRecuperationDaily, demanderSalonDaily, publierPanneauDaily, reinitialiserDaily, enregistrerSalonDaily };
+// Écran « Configuration du Daily » de /setconfig : salon, bonus Falconix (activation et taux de drop), puis le menu des réglages.
+function construireVueDaily(serverConfig) {
+  const hasChannel = Boolean(serverConfig?.dailyChannelName);
+  const { actif, taux } = lireReglagesDailyFalconix(serverConfig);
+  const embedDaily = new EmbedBuilder()
+    .setTitle("`丨𝐂onfiguration du 𝐃aily丨`")
+    .setDescription(
+    `💵丨**𝐋a petite récompense qui fait plaisir !**
+
+    - **𝐔ne fois par jour ?** 𝐎ui, faut revenir 😏 (toute les 23h)
+    - **𝐁onus cumulatif ?** 𝐋es fidèles sont récompensés 🔥
+    - **𝐗𝐏 gratuit ?** 𝐂lairement oui.
+    - **𝐅alconix ?** ${actif ? `𝐎ui, \`${formaterTaux(taux)}\` de chance à chaque Daily 🪙` : "𝐍on, le 𝐃aily n'en donne plus 🚫"}
+
+    📌丨**𝐒alon actuel** : \`${serverConfig?.dailyChannelName}\``
+    )
+    .setThumbnail("https://i.postimg.cc/7h7fFhbY/qsdqqq.png")
+    .setColor("#b3c7ff");
+
+  const rowDaily = new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId("DAILY_PUSH").setEmoji("✔️").setLabel("𝐄nvoyer").setStyle(ButtonStyle.Success).setDisabled(!hasChannel),
+    new ButtonBuilder().setCustomId("DAILY_BUTTON").setEmoji("📝").setLabel("𝐌odifier 𝐒alons").setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId("DAILY_DESAC").setEmoji("❌").setLabel("𝐑éinitialiser").setStyle(ButtonStyle.Danger),
+  );
+  const rowFalconix = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId("DAILY_FALCONIX_TOGGLE")
+      .setEmoji("🪙")
+      .setLabel(actif ? "𝐃ésactiver les 𝐅alconix" : "𝐀ctiver les 𝐅alconix")
+      .setStyle(actif ? ButtonStyle.Secondary : ButtonStyle.Success),
+    new ButtonBuilder()
+      .setCustomId("DAILY_FALCONIX_TAUX")
+      .setEmoji("🎲")
+      .setLabel(`𝐓aux de drop : ${formaterTaux(taux)}`)
+      .setStyle(ButtonStyle.Primary),
+  );
+
+  return { embeds: [embedDaily], components: [rowDaily, rowFalconix, buildBaseSelectMenuRow("after")] };
+}
+
+const MESSAGE_ADMIN_DAILY = "Seuls les administrateurs peuvent modifier les réglages du Daily.";
+
+function estAdministrateur(interaction) {
+  return Boolean(interaction.memberPermissions?.has(PermissionsBitField.Flags.Administrator));
+}
+
+// Bouton « Activer / Désactiver les Falconix » : bascule le bonus, puis redessine le panneau.
+async function basculerFalconixDaily(interaction) {
+  if (!estAdministrateur(interaction)) {
+    return interaction.reply({ content: MESSAGE_ADMIN_DAILY, flags: MessageFlags.Ephemeral });
+  }
+  const serverConfig = await ServerConfig.findOne({ serverID: interaction.guild.id });
+  const { actif } = lireReglagesDailyFalconix(serverConfig);
+  const miseAJour = await ServerConfig.findOneAndUpdate(
+    { serverID: interaction.guild.id },
+    { $set: { dailyFalconixActif: !actif } },
+    { upsert: true, new: true }
+  );
+  return interaction.update(construireVueDaily(miseAJour));
+}
+
+// Bouton « Taux de drop » : ouvre une fenêtre de saisie pré-remplie avec le taux actuel.
+async function ouvrirTauxDaily(interaction) {
+  if (!estAdministrateur(interaction)) {
+    return interaction.reply({ content: MESSAGE_ADMIN_DAILY, flags: MessageFlags.Ephemeral });
+  }
+  const serverConfig = await ServerConfig.findOne({ serverID: interaction.guild.id });
+  const { taux } = lireReglagesDailyFalconix(serverConfig);
+  const fenetre = new ModalBuilder()
+    .setCustomId("DAILY_FALCONIX_TAUX_MODAL")
+    .setTitle("Taux de drop du Daily")
+    .addComponents(
+      new ActionRowBuilder().addComponents(
+        new TextInputBuilder()
+          .setCustomId("taux")
+          .setLabel("Chance d'obtenir des Falconix (0 à 100 %)")
+          .setPlaceholder("Exemple : 8 ou 12,5")
+          .setStyle(TextInputStyle.Short)
+          .setRequired(true)
+          .setMaxLength(6)
+          .setValue(ecrireTaux(taux))
+      )
+    );
+  return interaction.showModal(fenetre);
+}
+
+// Fenêtre du taux validée : le taux est enregistré, puis le panneau est redessiné.
+async function enregistrerTauxDaily(interaction) {
+  if (!estAdministrateur(interaction)) {
+    return interaction.reply({ content: MESSAGE_ADMIN_DAILY, flags: MessageFlags.Ephemeral });
+  }
+  const taux = lireTauxDaily(interaction.fields.getTextInputValue("taux"));
+  if (taux === null) {
+    return interaction.reply({
+      content: "Taux invalide : indique un nombre entre 0 et 100, par exemple `8` ou `12,5`.",
+      flags: MessageFlags.Ephemeral,
+    });
+  }
+  const miseAJour = await ServerConfig.findOneAndUpdate(
+    { serverID: interaction.guild.id },
+    { $set: { dailyFalconixTaux: taux } },
+    { upsert: true, new: true }
+  );
+  const vue = construireVueDaily(miseAJour);
+  if (interaction.isFromMessage()) return interaction.update(vue);
+  return interaction.reply({ ...vue, flags: MessageFlags.Ephemeral });
+}
+
+module.exports = { reclamerDailyXP, ouvrirRecuperationDaily, payerRecuperationCarriere, payerRecuperationFalconix, annulerRecuperationDaily, demanderSalonDaily, publierPanneauDaily, reinitialiserDaily, enregistrerSalonDaily, construireVueDaily, basculerFalconixDaily, ouvrirTauxDaily, enregistrerTauxDaily };

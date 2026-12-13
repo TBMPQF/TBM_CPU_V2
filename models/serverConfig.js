@@ -46,6 +46,8 @@ const serverConfigSchema = new mongoose.Schema({
   journauxDesactives: { type: [String], default: [] }, // clés des journaux coupés dans /setconfig ; absent de la liste = journal actif
   connexionMessageID: { type: String, default: null }, // message « Je viens tout juste de me connecter », remplacé à chaque démarrage
   connexionCommit: { type: String, default: null }, // commit annoncé au dernier démarrage (« NEW » dans le footer s'il change)
+  dailyFalconixActif: { type: Boolean, default: true }, // le Daily peut offrir un bonus en Falconix (réglé dans /setconfig)
+  dailyFalconixTaux: { type: Number, default: 8 }, // chance en % du bonus Falconix à chaque Daily (de 0 à 100)
 }, { versionKey: false, strict: true });
 
 module.exports = mongoose.model('ServerConfig', serverConfigSchema, 'Serveur Channels');
