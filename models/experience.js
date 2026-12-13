@@ -31,6 +31,8 @@ const userSchema = new mongoose.Schema({
   falconix: { type: Number, default: 0},
   recidive: { type: Number, default: 0},
   careerXP: { type: Number, default: 0 },
+  // Nombre de bumps Disboard : incrémenté à chaque bump (Events/messageCreate.js), affiché dans /rank.
+  bumps: { type: Number, default: 0 },
   // Compteurs de la semaine, remis à zéro par le récapitulatif du dimanche (utils/recapHebdo.js)
   semaineMessages: { type: Number, default: 0 },
   semaineXP: { type: Number, default: 0 },

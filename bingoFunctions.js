@@ -244,10 +244,14 @@ async function lancerJeuBingo(guildId, bot) {
 
   try {
     await channel.setRateLimitPerUser(10).catch(journaliserErreur("bingo : délai entre messages"));
-    await channel.send({ embeds: [bingoEmbed] });
+    // Message de départ : supprimé à la fin, pour ne laisser que le message de fin.
+    const messageDepart = await channel.send({ embeds: [bingoEmbed] });
 
     const numericMsgIds = new Set();
     let winnerMessageId = null;
+    // Indice affiché : chaque nouvel indice remplace le précédent.
+    let indiceAffiche = null;
+    let termine = false;
 
     const participants = new Map();
     let closestGuess = null;
@@ -257,21 +261,26 @@ async function lancerJeuBingo(guildId, bot) {
     const collector = channel.createMessageCollector({ time: 300000 });
 
     const hintTimers = [];
-    const hintMessageIds = [];
     const hints = buildHints(bingoNumber, () =>
       closestGuessUser ? { guess: closestGuess } : null
     );
 
     for (const hint of hints) {
       const timer = setTimeout(async () => {
-        if (bingoWinner) return;
+        if (bingoWinner || termine) return;
         const texte = hint.make();
         if (!texte) return;
         const hintEmbed = new EmbedBuilder()
           .setColor('#f5c243')
           .setDescription(texte);
         const sent = await channel.send({ embeds: [hintEmbed] }).catch(() => null);
-        if (sent) hintMessageIds.push(sent.id);
+        if (!sent) return;
+        // La manche s'est terminée pendant l'envoi : l'indice repart tout de suite.
+        if (termine) return sent.delete().catch(journaliserErreur("bingo : indice après la fin de manche"));
+        // Un nouvel indice remplace le précédent, qui est supprimé.
+        const precedent = indiceAffiche;
+        indiceAffiche = sent;
+        if (precedent) await precedent.delete().catch(journaliserErreur("bingo : suppression de l'indice précédent"));
       }, hint.delay);
       hintTimers.push(timer);
     }
@@ -328,6 +337,7 @@ async function lancerJeuBingo(guildId, bot) {
     });
 
     collector.on('end', async () => {
+      termine = true;
       hintTimers.forEach(t => clearTimeout(t));
       try {
         if (!bingoWinner) {
@@ -353,17 +363,20 @@ async function lancerJeuBingo(guildId, bot) {
 
         await channel.setRateLimitPerUser(0).catch(journaliserErreur("bingo : remise à zéro du délai"));
 
+        // Il ne doit rester que le message de fin : le départ et le dernier indice partent tout de suite.
+        await messageDepart.delete().catch(journaliserErreur("bingo : suppression du message de départ"));
+        if (indiceAffiche) await indiceAffiche.delete().catch(journaliserErreur("bingo : suppression de l'indice"));
+
         for (const p of participants.values()) {
           await ajouterXPUtilisateur(p.userId, guildId, 250, bot).catch(journaliserErreur("bingo : XP de victoire"));
         }
 
-        const toDelete = [
-          ...[...numericMsgIds].filter(id => id !== winnerMessageId),
-          ...hintMessageIds,
-        ];
-        for (const id of toDelete) {
+        // Toutes les propositions partent, y compris celle du gagnant.
+        const propositions = [...numericMsgIds];
+        if (winnerMessageId) propositions.push(winnerMessageId);
+        for (const id of propositions) {
           const m = await channel.messages.fetch(id).catch(() => null);
-          if (m) await m.delete().catch(journaliserErreur("bingo : suppression du panneau"));
+          if (m) await m.delete().catch(journaliserErreur("bingo : suppression d'une proposition"));
           await sleep(120);
         }
 

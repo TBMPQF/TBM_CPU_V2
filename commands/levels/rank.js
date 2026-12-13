@@ -58,7 +58,7 @@ module.exports = {
     • 𝐍iveau actuel, barre de progression et 𝐗𝐏 requise pour le prochain palier.  
     • 𝐏restige & badges (ça brille, oui).  
     • 𝐂lassement sur le serveur, histoire de flex.  
-    • 𝐓emps passé en vocal, nombre de messages et ton solde 𝐅alconix.  
+    • 𝐓emps passé en vocal, nombre de messages, bumps effectués et ton solde 𝐅alconix.  
     • 𝐒érie 𝐃aily maximale atteinte (🔥 record personnel).
 
     𝐔tile pour suivre ta montée, comparer avec les autres et te fixer des objectifs.
@@ -118,6 +118,7 @@ module.exports = {
 
     const falconix = user.falconix ?? user.wallet ?? user.coins ?? 0;
     const msgCount = Number(user.messageCount ?? 0);
+    const bumps = Number(user.bumps ?? 0);
 
     const member = interaction.member ?? (await guild.members.fetch(target.id).catch(() => null));
     let roleName = "";
@@ -146,6 +147,7 @@ module.exports = {
       voiceMs,
       falconix,
       messages: msgCount,
+      bumps,
       roleName,
       roleColor,
       maxDaily: user.maxDaily ?? 0,
@@ -164,7 +166,7 @@ module.exports = {
 
 async function renderRankCard({
   tag, avatarURL, level, prestige, xp, nextLevelXP, currentLevelXP, neededLevelXP, totalXP, position,
-  voiceMs, falconix, messages = 0, roleName = "", roleColor = theme.subtext, maxDaily = 0,
+  voiceMs, falconix, messages = 0, bumps = 0, roleName = "", roleColor = theme.subtext, maxDaily = 0,
 }) {
   const W = 920, H = 270;
   const canvas = createCanvas(W, H);
@@ -384,7 +386,7 @@ async function renderRankCard({
   ctx.shadowBlur = 0;
   ctx.fillStyle = theme.subtext;
   ctx.font = "600 18px FalconMath, Arial, sans-serif";
-  ctx.fillText(`${firstMathBold("Level")} : ${level}`, 170, 118 + SHIFT);
+  ctx.fillText(`${firstMathBold("Level")} : ${level}    ${firstMathBold("Bumps")} : ${Number(bumps) || 0}`, 170, 118 + SHIFT);
   ctx.fillText(`${firstMathBold("XP")} : ${k(xp)} / ${k(nextLevelXP)}    ${firstMathBold("Total")} : ${k(totalXP)}`, 170, 144 + SHIFT);
 
   const barX = 170, barY = 172 + SHIFT, barW = W - barX - 36, barH = 30;

@@ -29,7 +29,7 @@ module.exports = {
       return repondreBoost(message);
     }
 
-    // Récompense message Bump (+25 XP)
+    // Récompense message Bump (+25 XP) et compteur de bumps
     function getRandomBumpMessage(userID) {
       const bumpMessages = messagesRandom.bump;
       const randomMessage = bumpMessages[Math.floor(Math.random() * bumpMessages.length)];
@@ -45,7 +45,7 @@ module.exports = {
         await User.findOneAndUpdate(
           { userID, serverID },
           {
-            $inc: { xp: 25, careerXP: 25 },
+            $inc: { xp: 25, careerXP: 25, bumps: 1 },
           },
           { upsert: true, new: true }
         );
