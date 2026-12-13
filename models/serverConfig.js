@@ -44,7 +44,8 @@ const serverConfigSchema = new mongoose.Schema({
   dailyMessageID: { type: String, default: null },
   dailyDernierEnvoi: { type: Date, default: null },
   journauxDesactives: { type: [String], default: [] }, // clés des journaux coupés dans /setconfig ; absent de la liste = journal actif
-  connexionMessageID: { type: String, default: null }, // message « Je viens tout juste de me connecter », édité à chaque démarrage
+  connexionMessageID: { type: String, default: null }, // message « Je viens tout juste de me connecter », remplacé à chaque démarrage
+  connexionCommit: { type: String, default: null }, // commit annoncé au dernier démarrage (« NEW » dans le footer s'il change)
 }, { versionKey: false, strict: true });
 
 module.exports = mongoose.model('ServerConfig', serverConfigSchema, 'Serveur Channels');
