@@ -13,6 +13,8 @@ const { chargerBoutique } = require("../utils/boutique");
 const { vuePanneauBoutique } = require("../utils/boutiqueAdmin");
 const { vueSalonRoles } = require("../interactions/salonRoles");
 const { construireVueDaily } = require("../interactions/daily");
+const { construireVueFalconix } = require("../interactions/falconix");
+const { falconixActifPour } = require("../utils/falconixServeur");
 
 const ETAT_DB = { ACTIF: "𝐀𝐂𝐓𝐈𝐅", INACTIF: "𝐈𝐍𝐀𝐂𝐓𝐈𝐅" };
 
@@ -246,7 +248,14 @@ module.exports = {
       /* ========= BOUTIQUE ========= */
       case "BOUTIQUE": {
         const boutique = await chargerBoutique(serverID);
-        return interaction.update(vuePanneauBoutique(boutique));
+        // Falconix coupés sur ce serveur : la boutique est fermée aux membres, le panneau le signale.
+        const note = falconixActifPour(serverConfig) ? null : "🪙 Les Falconix sont désactivés sur ce serveur : la boutique est fermée aux membres (section Falconix).";
+        return interaction.update(vuePanneauBoutique(boutique, { note }));
+      }
+
+      /* ========= FALCONIX ========= */
+      case "FALCONIX": {
+        return interaction.update(construireVueFalconix(serverConfig));
       }
 
       case "TICKET": {

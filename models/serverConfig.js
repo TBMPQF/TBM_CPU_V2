@@ -48,6 +48,7 @@ const serverConfigSchema = new mongoose.Schema({
   connexionCommit: { type: String, default: null }, // commit annoncé au dernier démarrage (« NEW » dans le footer s'il change)
   dailyFalconixActif: { type: Boolean, default: true }, // le Daily peut offrir un bonus en Falconix (réglé dans /setconfig)
   dailyFalconixTaux: { type: Number, default: 8 }, // chance en % du bonus Falconix à chaque Daily (de 0 à 100)
+  falconixActif: { type: Boolean, default: true }, // Falconix du serveur (/setconfig, section Falconix) ; coupés : ni boutique, ni gains
 }, { versionKey: false, strict: true });
 
 module.exports = mongoose.model('ServerConfig', serverConfigSchema, 'Serveur Channels');

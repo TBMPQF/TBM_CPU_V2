@@ -2,6 +2,7 @@ const { journaliserErreur } = require("../../utils/erreurs");
 const path = require("path");
 const { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, MessageFlags } = require("discord.js");
 const { BOUTON_OUVRIR } = require("../../utils/boutique");
+const { falconixActifServeur } = require("../../utils/falconixServeur");
 const { createCanvas, GlobalFonts } = require("@napi-rs/canvas");
 const { chargerImageDistante, DUREE_AVATAR_MS } = require("../../utils/imagesDistantes");
 const User = require("../../models/experience");
@@ -117,6 +118,8 @@ module.exports = {
     const voiceMs  = Number.isFinite(voiceSec) ? voiceSec * 1000 : 0;
 
     const falconix = user.falconix ?? user.wallet ?? user.coins ?? 0;
+    // Falconix coupés sur ce serveur (/setconfig) : ni pastille Falconix, ni bouton « Boutique ».
+    const falconixActif = await falconixActifServeur(guild.id);
     const msgCount = Number(user.messageCount ?? 0);
     const bumps = Number(user.bumps ?? 0);
 
@@ -151,6 +154,7 @@ module.exports = {
       roleName,
       roleColor,
       maxDaily: user.maxDaily ?? 0,
+      afficherFalconix: falconixActif,
     });
 
     const file = new AttachmentBuilder(buffer, { name: "rank.png" });
@@ -158,7 +162,7 @@ module.exports = {
     const ligneBoutique = new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId(BOUTON_OUVRIR).setLabel("Boutique").setEmoji("🛒").setStyle(ButtonStyle.Primary)
     );
-    const sent = await interaction.editReply({ files: [file], components: [ligneBoutique] });
+    const sent = await interaction.editReply({ files: [file], components: falconixActif ? [ligneBoutique] : [] });
     // La carte reste deux minutes, le temps de cliquer sur le bouton.
     setTimeout(() => { sent.delete().catch(journaliserErreur("rang : suppression de la carte après 2 min")); }, 120000);
   },
@@ -166,7 +170,7 @@ module.exports = {
 
 async function renderRankCard({
   tag, avatarURL, level, prestige, xp, nextLevelXP, currentLevelXP, neededLevelXP, totalXP, position,
-  voiceMs, falconix, messages = 0, bumps = 0, roleName = "", roleColor = theme.subtext, maxDaily = 0,
+  voiceMs, falconix, messages = 0, bumps = 0, roleName = "", roleColor = theme.subtext, maxDaily = 0, afficherFalconix = true,
 }) {
   const W = 920, H = 270;
   const canvas = createCanvas(W, H);
@@ -456,7 +460,7 @@ async function renderRankCard({
   const pillX3 = pillX2 + msgW + PILL_GAP;
   const falcWDesired = measurePillWidth(ctx, falcLabel, falcValue, { divider: true });
   const availableForFalc = Math.max(0, (W - 18) - pillX3 - PILL_GAP);
-  const falcW = Math.ceil(Math.min(falcWDesired, availableForFalc));
+  const falcW = afficherFalconix ? Math.ceil(Math.min(falcWDesired, availableForFalc)) : 0;
 
   await drawPillWithIcon(ctx, pillX1, pillY2, vocalW, pillH2, MIC_PNG,  vocalLabel, vocalValue, { divider: true });
   await drawPillWithIcon(ctx, pillX2, pillY2, msgW,   pillH2, MSG_PNG,  msgLabel,   msgValue,   { divider: true });

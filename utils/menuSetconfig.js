@@ -16,6 +16,7 @@ const OPTIONS = [
   { label: "丨𝐓icket", emoji: "🎫", value: "TICKET" },
   { label: "丨𝐁ingo", emoji: "🎱", value: "BINGO" },
   { label: "丨𝐁outique", emoji: "🛒", value: "BOUTIQUE" },
+  { label: "丨𝐅alconix", emoji: "🪙", value: "FALCONIX" },
 ];
 
 // mode « after » : texte affiché quand le menu revient après une modification.

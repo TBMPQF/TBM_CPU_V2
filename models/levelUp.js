@@ -1,6 +1,7 @@
 const { journaliserErreur } = require("../utils/erreurs");
 const mongoose = require("mongoose");
 const { configServeur } = require("../utils/configServeur");
+const { falconixActifServeur, incrementationPrestige } = require("../utils/falconixServeur");
 const ServerRole   = require("../models/serverRole");
 const User = mongoose.models.User || require("../models/experience");
 
@@ -138,7 +139,7 @@ async function levelUp(obj, userDoc, newXP, options = {}) {
         xp: { $gte: prestigeThreshold },
       },
       {
-        $inc: { prestige: 1, falconix: 1 },
+        $inc: incrementationPrestige(await falconixActifServeur(guild.id)),
         $set: { level: 1, xp: 0 },
       }
     );
