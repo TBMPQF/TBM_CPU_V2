@@ -13,6 +13,7 @@ const { expirerEffetsBoutique } = require("./boutique");
 const { journalActif } = require("./journal");
 const { uneConfigParServeur } = require("./configsServeur");
 const { nonceEnvoi } = require("./nonceEnvoi");
+const { envoyerVerifie } = require("./envoiVerifie");
 
 const HEURE_MS = 60 * 60 * 1000;
 const PERIODE_PASSAGE_MS = 10 * 60 * 1000; // le planificateur se réveille toutes les 10 minutes
@@ -53,13 +54,19 @@ async function envoyerRappelDaily(bot, conf, precedentID, maintenant) {
       iconURL: iconeServeur(salon.guild),
     })
     .setTimestamp();
-  // Nonce propre à ce rappel : une nouvelle tentative d'envoi ne publie pas un second rappel.
-  return salon.send({ embeds: [embed], nonce: nonceEnvoi("daily", conf.serverID, maintenant), enforceNonce: true });
+  // Nonce propre à ce rappel : une nouvelle tentative d'envoi ne publie pas un second rappel. Si l'envoi échoue alors que
+  // le rappel est publié, envoyerVerifie renvoie le rappel déjà publié : il n'y a pas de second envoi.
+  return envoyerVerifie(
+    salon,
+    { embeds: [embed], nonce: nonceEnvoi("daily", conf.serverID, maintenant), enforceNonce: true },
+    { botID: bot.user.id, correspond: (message) => message.embeds?.[0]?.description === embed.data.description }
+  );
 }
 
 // Rappel Daily : une fois par jour dans le salon Daily de chaque serveur. Le rappel précédent est supprimé.
 // La date du dernier rappel est réservée (écriture conditionnelle) avant l'envoi : deux passages qui se chevauchent
-// ne publient pas deux rappels. Un échec d'envoi annule la réservation ; un échec de sauvegarde après l'envoi, non.
+// ne publient pas deux rappels. Un échec d'envoi annule la réservation, sauf si le rappel est en fait publié (envoyerVerifie) ;
+// un échec de sauvegarde après l'envoi ne l'annule pas.
 async function rappelDaily(bot, maintenant = Date.now()) {
   const configs = uneConfigParServeur(
     await ServerConfig.find({ dailyChannelID: { $nin: [null, ""] } }).sort({ _id: 1 }).lean()
