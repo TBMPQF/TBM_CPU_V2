@@ -16,6 +16,7 @@ const { mentionsGlobalesDeclenchees } = require("../utils/detecteurs");
 const { muterSpamMentions } = require("../utils/moderation");
 const { configServeur } = require("../utils/configServeur");
 const { enregistrerMessage } = require("../utils/experience");
+const { traiterCommandePersonnalisee } = require("../utils/commandesPersonnalisees");
 
 // Historique des mentions @everyone / @here, par membre (détection du spam de mentions)
 const historiqueMentions = new Map();
@@ -135,6 +136,10 @@ module.exports = {
     if (resultat.utilisateur) {
       await levelUp(message, resultat.utilisateur, resultat.utilisateur.xp, { gainAtomique: true });
     }
+
+    // Commandes personnalisées : réponse automatique si le message correspond à un déclencheur du serveur.
+    // Sans commande configurée sur le serveur, rien n'est fait (voir utils/commandesPersonnalisees.js).
+    await traiterCommandePersonnalisee(message).catch((erreur) => console.error("[COMMANDES PERSO] Réponse impossible :", erreur));
 
     // Gestion des suggestions (configuration lue depuis le cache, voir utils/configServeur.js)
     const serverConfig = await configServeur(message.guild.id);
