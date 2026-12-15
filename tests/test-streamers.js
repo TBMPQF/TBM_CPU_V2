@@ -1,7 +1,9 @@
 "use strict";
-// Tests du délai sans live (Twitch) : le rôle streamer reste pendant le délai du serveur, puis il est retiré
-// avec le message de live. Lancement : node tests/test-streamers.js (depuis la racine du dépôt).
-// Aucun réseau : chaque requête Twitch échoue tout de suite, la base et Discord sont factices.
+// Tests du rôle streamer et du message de live (Twitch), deux règles distinctes :
+// - le rôle streamer part dès que le streamer n'est plus en live, à chaque passage hors ligne ;
+// - le message « Live terminé » reste dans le salon jusqu'au délai du serveur, puis il est supprimé.
+// Lancement : node tests/test-streamers.js (depuis la racine du dépôt).
+// Aucun réseau : les réponses Twitch sont fabriquées, la base et Discord sont factices.
 const assert = require("assert");
 const path = require("path");
 const Module = require("module");
@@ -10,9 +12,19 @@ const RACINE = path.join(__dirname, "..");
 const JOUR = 24 * 60 * 60 * 1000;
 const T0 = Date.parse("2026-01-01T12:00:00Z");
 
-// Twitch : aucun appel réseau. twitch.js reçoit une erreur et répond « inconnu » (null), sans inventer de statut.
-const horsLigne = async () => { throw new Error("réseau désactivé (test)"); };
-globalThis.fetch = horsLigne;
+// Réponses Twitch fabriquées, par point d'accès (streams, users, games). Sans réponse prévue, un point d'accès
+// répond une liste vide, c'est-à-dire « hors ligne ». Un statut 500 simule une API en panne.
+let reponsesTwitch = {};
+function reponseFactice(status, corps) {
+  return { ok: status >= 200 && status < 300, status, json: async () => corps };
+}
+globalThis.fetch = async (url) => {
+  const adresse = new URL(url);
+  if (adresse.hostname === "id.twitch.tv") return reponseFactice(200, { access_token: "jeton-test" });
+  const point = adresse.pathname.split("/").pop();
+  const prevue = reponsesTwitch[point] ?? { status: 200, corps: { data: [] } };
+  return reponseFactice(prevue.status ?? 200, prevue.corps ?? null);
+};
 
 // config.json est généré au démarrage du conteneur : on le remplace avant le chargement de twitch.js.
 const CONFIG = path.join(RACINE, "config.json");
@@ -26,27 +38,36 @@ require.cache[CONFIG] = {
   children: [], paths: [],
 };
 
-// Modèles factices : le passage périodique de twitch.js les lit, ces tests ne le lancent pas.
-const faux = { find: async () => [], findOne: async () => null, create: async () => null };
-for (const nom of ["TwitchStreamers", "serverConfig"]) {
+// Modèles factices : la base de test est une liste en mémoire, réglée par chaque test.
+let entreesBase = [];
+let configServeur = null;
+const modeleStreamers = {
+  find: async () => entreesBase,
+  findOne: async (filtre) => entreesBase.find((e) => e.twitchUsername === filtre.twitchUsername) ?? null,
+  create: async () => null,
+};
+const modeleConfig = { findOne: async () => configServeur, create: async () => null };
+for (const [nom, exports] of [["TwitchStreamers", modeleStreamers], ["serverConfig", modeleConfig]]) {
   const fichier = path.join(RACINE, "models", `${nom}.js`);
-  require.cache[fichier] = { id: fichier, filename: fichier, loaded: true, exports: faux, children: [], paths: [] };
+  require.cache[fichier] = { id: fichier, filename: fichier, loaded: true, exports, children: [], paths: [] };
 }
 
-const { verifierInactivite, handleStreamerOffline } = require(path.join(RACINE, "twitch.js"));
-const { doitExpirerRole, delaiInactiviteJours, DELAIS_INACTIVITE, construireSelectDelai } =
+const { verifierMessageLive, checkMultipleStreamers, handleStreamerOffline } = require(path.join(RACINE, "twitch.js"));
+const { doitExpirerAnnonce, delaiInactiviteJours, decrireDelai, DELAIS_INACTIVITE, construireSelectDelai } =
   require(path.join(RACINE, "utils", "twitchInactivite.js"));
 
-// Faux Discord : un rôle « Live », un membre (qui l'a ou non), un salon avec son message de live.
-function monde({ aLeRole = true, auteurMessage = "bot" } = {}) {
+const ROLE = { id: "r1", name: "Live" };
+
+// Faux Discord : le serveur (rôle, salon, membre) et le message de live du bot dans le salon.
+function monde({ aLeRole = true, auteurMessage = "bot", membrePresent = true } = {}) {
   const journal = [];
-  const roles = new Map(aLeRole ? [["r1", { id: "r1", name: "Live" }]] : []);
+  const rolesDuMembre = new Map(aLeRole ? [[ROLE.id, ROLE]] : []);
   const membre = {
     id: "m1",
     roles: {
-      cache: roles,
-      add: async (role) => { roles.set(role.id, role); journal.push(`ajout:${role.id}`); },
-      remove: async (role) => { roles.delete(role.id); journal.push(`retrait:${role.id}`); },
+      cache: rolesDuMembre,
+      add: async (role) => { rolesDuMembre.set(role.id, role); journal.push(`ajout:${role.id}`); },
+      remove: async (role) => { rolesDuMembre.delete(role.id); journal.push(`retrait:${role.id}`); },
     },
   };
   const messages = new Map([[
@@ -67,34 +88,72 @@ function monde({ aLeRole = true, auteurMessage = "bot" } = {}) {
       },
     },
   };
-  const guilde = { roles: { cache: new Map([["r1", { id: "r1", name: "Live" }]]), fetch: async () => null } };
-  return { journal, membre, salon, guilde, messages, bot: { user: { id: "bot" } } };
+  const guilde = {
+    roles: { cache: new Map([[ROLE.id, ROLE]]), fetch: async () => null },
+    channels: { cache: new Map([["c1", salon]]) },
+    members: {
+      cache: new Map(membrePresent ? [["m1", membre]] : []),
+      fetch: async () => { throw new Error("membre introuvable (test)"); },
+    },
+  };
+  const bot = { user: { id: "bot" }, guilds: { cache: new Map([["g1", guilde]]) } };
+  return { journal, membre, salon, guilde, messages, bot };
 }
 
-// Entrée streamer (document factice avec sa sauvegarde comptée).
+// Entrée streamer : document factice avec sa sauvegarde comptée.
 function entree({ isLive = false, lastLiveAt = new Date(T0), lastMessageId = "msg1" } = {}) {
-  const e = { twitchUsername: "tbm", isLive, lastLiveAt, lastMessageId, saves: 0 };
+  const e = {
+    twitchUsername: "tbm", discordUserID: "m1", serverID: "g1",
+    isLive, lastLiveAt, lastMessageId, startedAt: null,
+    currentTitle: null, currentGameName: null, peakViewersCount: 0,
+    saves: 0,
+  };
   e.save = async () => { e.saves++; };
   return e;
 }
 
-// Réglage du serveur : sans le champ, le délai par défaut s'applique.
+// Réglage du serveur : sans le champ, le délai par défaut (7 jours) s'applique.
 function configAvecDelai(jours) {
   return {
+    serverID: "g1",
+    TwitchChannelID: "c1",
     TwitchRoleID: "r1",
     TwitchRoleName: "Live",
     ...(jours === undefined ? {} : { TwitchDelaiInactiviteJours: jours }),
   };
 }
 
-async function passage(m, e, cfg, maintenant, data = { lastMessageId: e.lastMessageId }) {
-  await verifierInactivite({
-    streamerEntry: e, member: m.membre, bot: m.bot, guild: m.guilde, channel: m.salon, data, serverConfig: cfg, maintenant,
-  });
+// Un passage du message de live seul, à une date donnée.
+async function passageMessage(m, e, cfg, maintenant, data = { lastMessageId: e.lastMessageId }) {
+  await verifierMessageLive({ streamerEntry: e, bot: m.bot, channel: m.salon, data, serverConfig: cfg, maintenant });
+}
+
+// Un passage de la boucle de vérification (une fois par minute en production), avec l'horloge réelle.
+async function passageComplet(m, e, cfg) {
+  entreesBase = [e];
+  configServeur = cfg;
+  await checkMultipleStreamers(m.bot, "g1");
+}
+
+// Une date passée, en jours, par rapport à maintenant (la boucle lit l'horloge du système).
+function ilYA(jours) {
+  return new Date(Date.now() - jours * JOUR);
+}
+
+// Silence les erreurs écrites pendant un cas où l'erreur est attendue (API en panne).
+async function sansBruit(fn) {
+  const erreurOriginale = console.error;
+  console.error = () => {};
+  try {
+    return await fn();
+  } finally {
+    console.error = erreurOriginale;
+  }
 }
 
 let echecs = 0;
 async function test(nom, fn) {
+  reponsesTwitch = {};
   try {
     await fn();
     console.log(`✔ ${nom}`);
@@ -105,20 +164,20 @@ async function test(nom, fn) {
 }
 
 (async () => {
-  // Règle du délai (fonction pure)
-  await test("pas de retrait tant que le délai n'est pas écoulé", () => {
-    assert.strictEqual(doitExpirerRole({ enLive: false, dernierLive: T0, maintenant: T0 + 7 * JOUR - 1, jours: 7 }), false);
+  // Règle du délai du message (fonction pure)
+  await test("pas de suppression tant que le délai n'est pas écoulé", () => {
+    assert.strictEqual(doitExpirerAnnonce({ enLive: false, dernierLive: T0, maintenant: T0 + 7 * JOUR - 1, jours: 7 }), false);
   });
-  await test("retrait dès que le délai est écoulé", () => {
-    assert.strictEqual(doitExpirerRole({ enLive: false, dernierLive: T0, maintenant: T0 + 7 * JOUR, jours: 7 }), true);
+  await test("suppression dès que le délai est écoulé", () => {
+    assert.strictEqual(doitExpirerAnnonce({ enLive: false, dernierLive: T0, maintenant: T0 + 7 * JOUR, jours: 7 }), true);
   });
   await test("jamais pendant un live, jamais si le délai est désactivé, jamais sans date connue", () => {
-    assert.strictEqual(doitExpirerRole({ enLive: true, dernierLive: T0, maintenant: T0 + 99 * JOUR, jours: 7 }), false);
-    assert.strictEqual(doitExpirerRole({ enLive: false, dernierLive: T0, maintenant: T0 + 99 * JOUR, jours: 0 }), false);
-    assert.strictEqual(doitExpirerRole({ enLive: false, dernierLive: null, maintenant: T0 + 99 * JOUR, jours: 7 }), false);
+    assert.strictEqual(doitExpirerAnnonce({ enLive: true, dernierLive: T0, maintenant: T0 + 99 * JOUR, jours: 7 }), false);
+    assert.strictEqual(doitExpirerAnnonce({ enLive: false, dernierLive: T0, maintenant: T0 + 99 * JOUR, jours: 0 }), false);
+    assert.strictEqual(doitExpirerAnnonce({ enLive: false, dernierLive: null, maintenant: T0 + 99 * JOUR, jours: 7 }), false);
   });
 
-  // Réglage par serveur
+  // Réglage par serveur et textes affichés
   await test("sans réglage enregistré, le délai est de 7 jours", () => {
     assert.strictEqual(delaiInactiviteJours({}), 7);
     assert.strictEqual(delaiInactiviteJours({ TwitchDelaiInactiviteJours: null }), 7);
@@ -132,98 +191,150 @@ async function test(nom, fn) {
     assert.deepStrictEqual(menu.options.filter((o) => o.default).map((o) => o.value), ["14"]);
     assert.deepStrictEqual(DELAIS_INACTIVITE.map((d) => d.jours), [0, 1, 3, 7, 14, 30]);
   });
+  await test("/setconfig : le délai vise le message de live, le rôle part à la fin du live", () => {
+    assert.ok(decrireDelai(7).includes("suppression du message de live"));
+    assert.ok(decrireDelai(7).includes("Le rôle streamer part dès la fin du live"));
+    assert.ok(decrireDelai(0).includes("Le rôle streamer part dès la fin du live"));
+  });
 
-  // Passages successifs
-  await test("pendant le délai : le rôle et le message de live restent", async () => {
+  // Message de live : il suit le délai du serveur, et seulement lui
+  await test("pendant le délai : le message de live reste", async () => {
     const m = monde();
     const e = entree();
-    await passage(m, e, configAvecDelai(7), T0 + 3 * JOUR);
-    assert.ok(m.membre.roles.cache.has("r1"), "le rôle doit rester");
+    await passageMessage(m, e, configAvecDelai(7), T0 + 3 * JOUR);
     assert.ok(m.messages.has("msg1"), "le message de live doit rester");
     assert.deepStrictEqual(m.journal, []);
   });
-  await test("au bout du délai : rôle retiré, message supprimé, base mise à jour", async () => {
+  await test("au bout du délai : message supprimé, base mise à jour", async () => {
     const m = monde();
     const e = entree();
-    await passage(m, e, configAvecDelai(7), T0 + 7 * JOUR);
-    assert.ok(!m.membre.roles.cache.has("r1"));
+    await passageMessage(m, e, configAvecDelai(7), T0 + 7 * JOUR);
     assert.ok(!m.messages.has("msg1"));
     assert.strictEqual(e.lastMessageId, null);
     assert.ok(e.saves >= 1, "la base doit être enregistrée");
-    assert.deepStrictEqual(m.journal, ["retrait:r1", "suppression:msg1"]);
+    assert.deepStrictEqual(m.journal, ["suppression:msg1"]);
   });
   await test("un second passage après l'expiration ne refait rien", async () => {
     const m = monde();
     const e = entree();
-    await passage(m, e, configAvecDelai(7), T0 + 7 * JOUR);
+    await passageMessage(m, e, configAvecDelai(7), T0 + 7 * JOUR);
     const avant = m.journal.length;
     const sauvegardes = e.saves;
-    await passage(m, e, configAvecDelai(7), T0 + 8 * JOUR);
+    await passageMessage(m, e, configAvecDelai(7), T0 + 8 * JOUR);
     assert.strictEqual(m.journal.length, avant);
     assert.strictEqual(e.saves, sauvegardes);
   });
-  await test("délai « Jamais » : rien ne se retire, même après plus d'un an", async () => {
+  await test("délai « Jamais » : le message reste, même après plus d'un an", async () => {
     const m = monde();
     const e = entree();
-    await passage(m, e, configAvecDelai(0), T0 + 400 * JOUR);
+    await passageMessage(m, e, configAvecDelai(0), T0 + 400 * JOUR);
     assert.deepStrictEqual(m.journal, []);
-    assert.ok(m.membre.roles.cache.has("r1"));
+    assert.ok(m.messages.has("msg1"));
   });
-  await test("sans réglage enregistré : retrait au bout de 7 jours, pas avant", async () => {
+  await test("sans réglage enregistré : suppression au bout de 7 jours, pas avant", async () => {
     const m = monde();
     const e = entree();
-    await passage(m, e, configAvecDelai(undefined), T0 + 6 * JOUR);
+    await passageMessage(m, e, configAvecDelai(undefined), T0 + 6 * JOUR);
     assert.deepStrictEqual(m.journal, []);
-    await passage(m, e, configAvecDelai(undefined), T0 + 7 * JOUR);
-    assert.ok(!m.membre.roles.cache.has("r1"));
+    await passageMessage(m, e, configAvecDelai(undefined), T0 + 7 * JOUR);
+    assert.deepStrictEqual(m.journal, ["suppression:msg1"]);
   });
-  await test("streamer en live : rien ne se retire, même avec une date ancienne", async () => {
+  await test("streamer en live : le message n'est jamais supprimé, même avec une date ancienne", async () => {
     const m = monde();
     const e = entree({ isLive: true, lastLiveAt: new Date(T0 - 100 * JOUR) });
-    await passage(m, e, configAvecDelai(7), T0);
+    await passageMessage(m, e, configAvecDelai(7), T0);
     assert.deepStrictEqual(m.journal, []);
   });
   await test("données d'avant cette version (sans date) : le délai démarre au premier passage", async () => {
     const m = monde();
     const e = entree({ lastLiveAt: null });
-    await passage(m, e, configAvecDelai(7), T0);
+    await passageMessage(m, e, configAvecDelai(7), T0);
     assert.deepStrictEqual(m.journal, []);
     assert.strictEqual(e.lastLiveAt.getTime(), T0);
-    await passage(m, e, configAvecDelai(7), T0 + 7 * JOUR);
-    assert.ok(!m.membre.roles.cache.has("r1"));
+    await passageMessage(m, e, configAvecDelai(7), T0 + 7 * JOUR);
+    assert.deepStrictEqual(m.journal, ["suppression:msg1"]);
   });
   await test("un message écrit par quelqu'un d'autre n'est jamais supprimé", async () => {
     const m = monde({ auteurMessage: "humain" });
     const e = entree();
-    await passage(m, e, configAvecDelai(7), T0 + 7 * JOUR);
+    await passageMessage(m, e, configAvecDelai(7), T0 + 7 * JOUR);
     assert.ok(m.messages.has("msg1"));
     assert.strictEqual(e.lastMessageId, null);
   });
-  await test("membre absent du serveur : le message part quand même, sans erreur", async () => {
-    const m = monde();
-    const e = entree();
-    await verifierInactivite({
-      streamerEntry: e, member: null, bot: m.bot, guild: m.guilde, channel: m.salon,
-      data: { lastMessageId: "msg1" }, serverConfig: configAvecDelai(7), maintenant: T0 + 7 * JOUR,
-    });
-    assert.ok(!m.messages.has("msg1"));
-  });
 
-  // Fin de live
-  await test("fin de live : le rôle reste et le délai part de la fin du live", async () => {
+  // Rôle streamer : retiré dès que le streamer n'est plus en live, sans attendre le délai
+  await test("hors ligne : le rôle part au premier passage, le message reste pendant le délai", async () => {
+    const m = monde();
+    const e = entree({ lastLiveAt: ilYA(2) });
+    await passageComplet(m, e, configAvecDelai(7));
+    assert.ok(!m.membre.roles.cache.has("r1"), "le rôle doit être retiré");
+    assert.ok(m.messages.has("msg1"), "le message de live doit rester pendant le délai");
+    assert.deepStrictEqual(m.journal, ["retrait:r1"]);
+  });
+  await test("fin de live : le rôle part dans le même passage, la fin est datée", async () => {
     const m = monde();
     const e = entree({ isLive: true, lastLiveAt: null });
-    const donnees = { isLive: true, lastMessageId: "msg1", currentTitle: "Test", peakViewersCount: 3, startedAt: new Date(T0) };
-    await handleStreamerOffline(e, m.salon, donnees, m.bot);
-    assert.ok(m.membre.roles.cache.has("r1"), "le rôle ne doit pas être retiré à la fin du live");
+    await passageComplet(m, e, configAvecDelai(7));
+    assert.ok(!m.membre.roles.cache.has("r1"), "le rôle doit être retiré à la fin du live");
+    assert.ok(m.messages.has("msg1"), "le message de live reste pendant le délai");
+    assert.strictEqual(e.isLive, false);
+    assert.ok(Math.abs(Date.now() - e.lastLiveAt.getTime()) < 60 * 1000, "la fin du live doit être datée");
+    assert.deepStrictEqual(m.journal, ["edition:msg1", "retrait:r1"]);
+  });
+  await test("en live : le rôle reste", async () => {
+    const m = monde();
+    const e = entree({ isLive: true, lastLiveAt: null });
+    reponsesTwitch.streams = {
+      corps: { data: [{ user_login: "tbm", user_name: "Tbm", title: "Partie", game_id: "1", viewer_count: 5, started_at: new Date().toISOString() }] },
+    };
+    await passageComplet(m, e, configAvecDelai(7));
+    assert.ok(m.membre.roles.cache.has("r1"), "le rôle doit rester pendant le live");
     assert.deepStrictEqual(m.journal.filter((action) => action.startsWith("retrait")), []);
+  });
+  await test("API en panne : le rôle et le message restent, rien ne change", async () => {
+    const m = monde();
+    const e = entree({ lastLiveAt: ilYA(30) });
+    reponsesTwitch.streams = { status: 500, corps: null };
+    await sansBruit(() => passageComplet(m, e, configAvecDelai(7)));
+    assert.ok(m.membre.roles.cache.has("r1"), "sans réponse de Twitch, on ne retire rien");
+    assert.ok(m.messages.has("msg1"), "le message de live ne bouge pas non plus");
+    assert.deepStrictEqual(m.journal, []);
+  });
+  await test("hors ligne, rôle déjà absent : aucune action", async () => {
+    const m = monde({ aLeRole: false });
+    const e = entree({ lastLiveAt: ilYA(2) });
+    await passageComplet(m, e, configAvecDelai(7));
+    assert.deepStrictEqual(m.journal, []);
+  });
+  await test("délai « Jamais » : le rôle part quand même, le message reste", async () => {
+    const m = monde();
+    const e = entree({ lastLiveAt: ilYA(400) });
+    await passageComplet(m, e, configAvecDelai(0));
+    assert.ok(!m.membre.roles.cache.has("r1"));
+    assert.ok(m.messages.has("msg1"));
+    assert.deepStrictEqual(m.journal, ["retrait:r1"]);
+  });
+  await test("membre absent du serveur : pas d'erreur, le message suit son délai", async () => {
+    const m = monde({ membrePresent: false });
+    const e = entree({ lastLiveAt: ilYA(8) });
+    await passageComplet(m, e, configAvecDelai(7));
+    assert.ok(!m.messages.has("msg1"), "le message part une fois le délai écoulé");
+    assert.deepStrictEqual(m.journal, ["suppression:msg1"]);
+  });
+
+  // Fin de live (message de fin)
+  await test("handleStreamerOffline : la fin du live est datée et le message est mis à jour", async () => {
+    const m = monde();
+    const e = entree({ isLive: true, lastLiveAt: null });
+    await handleStreamerOffline(e, m.salon, { isLive: true, lastMessageId: "msg1", currentTitle: "Test", peakViewersCount: 3, startedAt: new Date(T0) }, m.bot);
     assert.strictEqual(e.isLive, false);
     assert.ok(Math.abs(Date.now() - e.lastLiveAt.getTime()) < 60 * 1000, "lastLiveAt doit être la fin du live");
+    assert.deepStrictEqual(m.journal, ["edition:msg1"]);
   });
 
   if (echecs > 0) {
     console.log(`\n${echecs} test(s) en échec`);
     process.exit(1);
   }
-  console.log("\nTous les tests du délai sans live passent.");
+  console.log("\nTous les tests du rôle streamer et du message de live passent.");
 })();
