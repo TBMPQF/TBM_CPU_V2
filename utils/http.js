@@ -19,12 +19,14 @@ function construireUrl(url, params) {
 /**
  * @returns {Promise<any>} le corps de la réponse, lu comme JSON
  */
-async function requeteJson(url, { methode = "GET", headers, params, timeoutMs = TIMEOUT_PAR_DEFAUT_MS } = {}) {
+async function requeteJson(url, { methode = "GET", headers, params, corps, timeoutMs = TIMEOUT_PAR_DEFAUT_MS } = {}) {
   let reponse;
   try {
+    // `corps` : texte déjà encodé (JSON, ou formulaire pour les POST). Absent pour les GET.
     reponse = await fetch(construireUrl(url, params), {
       method: methode,
       headers,
+      body: corps,
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (erreur) {

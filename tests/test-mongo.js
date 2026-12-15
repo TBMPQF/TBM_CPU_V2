@@ -42,9 +42,10 @@ const { libererMutesEchus, NOM_ROLE_MUTED } = require("../utils/mutes");
 const CommandePersonnalisee = require("../models/commandesPersonnalisees");
 const NotificationVideo = require("../models/notificationsVideo");
 const EquipeTwitch = require("../models/equipeTwitch");
+const JetonEventSubTwitch = require("../models/jetonEventSubTwitch");
 const { ajouterCommande, supprimerCommande } = require("../utils/commandesPersonnalisees");
 
-const MODELES = [User, Boutique, Warning, SessionPlanifiee, CommandePersonnalisee, NotificationVideo, EquipeTwitch];
+const MODELES = [User, Boutique, Warning, SessionPlanifiee, CommandePersonnalisee, NotificationVideo, EquipeTwitch, JetonEventSubTwitch];
 const tests = [];
 const test = (nom, fonction) => tests.push({ nom, fonction });
 
@@ -313,6 +314,12 @@ test("Équipes Twitch : une équipe n'est suivie qu'une fois par serveur", async
   // Une autre serveur peut suivre la même équipe.
   await EquipeTwitch.collection.insertOne({ ...equipe, serverID: `${SERVEUR}-autre` });
   assert.strictEqual(await EquipeTwitch.countDocuments({ equipe: "livecoders" }), 2);
+});
+
+test("Jeton EventSub Twitch : un seul document « principal » (index unique sur cle)", async () => {
+  await JetonEventSubTwitch.collection.insertOne({ cle: "principal", refreshToken: "r1", misAJourLe: new Date() });
+  await assert.rejects(JetonEventSubTwitch.collection.insertOne({ cle: "principal", refreshToken: "r2", misAJourLe: new Date() }));
+  assert.strictEqual(await JetonEventSubTwitch.countDocuments({}), 1);
 });
 
 // ---------------------------------------------------------------------------------------------------------------
