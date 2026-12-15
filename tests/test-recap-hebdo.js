@@ -242,6 +242,15 @@ async function test(nom, fonction) {
     assert.strictEqual(salonS1.envois.length, 1);
   });
 
+  await test("chaque bilan porte un nonce court et enforceNonce ; la semaine suivante, le nonce change", async () => {
+    await verifierRecaps(bot, DIMANCHE);
+    await verifierRecaps(bot, new Date(DIMANCHE.getTime() + 7 * 24 * 60 * 60 * 1000));
+    const [premier, suivant] = salonS1.envois;
+    assert.strictEqual(premier.enforceNonce, true);
+    assert.ok(typeof premier.nonce === "string" && premier.nonce.length <= 25, `nonce : ${premier.nonce}`);
+    assert.notStrictEqual(premier.nonce, suivant.nonce);
+  });
+
   process.stdout.write("Échecs\n");
 
   await test("échec d'envoi : semaine rendue à la valeur précédente, compteurs intacts, autres serveurs publiés", async () => {

@@ -184,6 +184,19 @@ async function test(nom, fonction) {
     assert.strictEqual(config("d3").dailyDernierEnvoi, null); // salon Daily non configuré : rien
   });
 
+  await test("chaque rappel porte un nonce court et enforceNonce, pour qu'une nouvelle tentative ne le duplique pas", async () => {
+    await rappelDaily(bot, T0);
+    const { nonce, enforceNonce } = salonS1.envois[0].contenu;
+    assert.strictEqual(enforceNonce, true);
+    assert.ok(typeof nonce === "string" && nonce.length > 0 && nonce.length <= 25, `nonce : ${nonce}`);
+  });
+
+  await test("le rappel du lendemain a un autre nonce", async () => {
+    await rappelDaily(bot, T0);
+    await rappelDaily(bot, T0 + 25 * HEURE);
+    assert.notStrictEqual(salonS1.envois[0].contenu.nonce, salonS1.envois[1].contenu.nonce);
+  });
+
   await test("pas de second rappel avant 24 h", async () => {
     await rappelDaily(bot, T0);
     await rappelDaily(bot, T0 + 23 * HEURE);
