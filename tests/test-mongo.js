@@ -40,9 +40,10 @@ const { enregistrerMessage, ajouterXp } = require("../utils/experience");
 const { gererBoutique } = require("../utils/boutique");
 const { libererMutesEchus, NOM_ROLE_MUTED } = require("../utils/mutes");
 const CommandePersonnalisee = require("../models/commandesPersonnalisees");
+const NotificationVideo = require("../models/notificationsVideo");
 const { ajouterCommande, supprimerCommande } = require("../utils/commandesPersonnalisees");
 
-const MODELES = [User, Boutique, Warning, SessionPlanifiee, CommandePersonnalisee];
+const MODELES = [User, Boutique, Warning, SessionPlanifiee, CommandePersonnalisee, NotificationVideo];
 const tests = [];
 const test = (nom, fonction) => tests.push({ nom, fonction });
 
@@ -290,6 +291,18 @@ test("Commandes personnalisées : un déclencheur n'existe qu'une fois par serve
 
   assert.strictEqual(await supprimerCommande(SERVEUR, "BONJOUR"), true);
   assert.strictEqual(await CommandePersonnalisee.countDocuments({ serverID: SERVEUR }), 0);
+});
+
+test("Notifications vidéo : un abonnement est unique par serveur, plateforme et identifiant", async () => {
+  const abonnement = (plateforme) => ({
+    serverID: SERVEUR, plateforme, identifiant: "streamer", salonID: "C1", initialisee: false, dejaVus: [], enDirect: false, debutAnnonce: null,
+  });
+  await NotificationVideo.collection.insertOne(abonnement("kick"));
+  // Même serveur, même plateforme, même identifiant : refusé par l'index unique.
+  await assert.rejects(NotificationVideo.collection.insertOne(abonnement("kick")));
+  // Même identifiant sur une autre plateforme : un autre abonnement.
+  await NotificationVideo.collection.insertOne(abonnement("youtube"));
+  assert.strictEqual(await NotificationVideo.countDocuments({ serverID: SERVEUR }), 2);
 });
 
 // ---------------------------------------------------------------------------------------------------------------

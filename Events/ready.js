@@ -17,6 +17,7 @@ const { restaurerSuiviVocal, initializeXpDistributionInterval } = require('../mo
 const { verifierEtLancerJeuxBingo } = require('../bingoFunctions');
 const fs = require('fs');
 const { startTwitchCheck } = require('../twitch');
+const { demarrerNotificationsVideo } = require("../utils/notificationsVideo");
 const { networkInterfaces, hostname } = require("os");
 const { startComplianceTicker } = require("../utils/complianceTicker");
 const ApexStats = require("../models/apexStats");
@@ -447,6 +448,8 @@ module.exports = {
       }
     });
     startTwitchCheck(bot);
+    // Notifications de vidéos YouTube et de directs Kick (Kick reste désactivé sans jeton d'accès dans config.json)
+    demarrerNotificationsVideo(bot, { jetonKick: config.kick?.accessToken ?? null });
   },
 };
 
