@@ -16,7 +16,6 @@ const SPECIAL_STREAMERS = {
 };
 
 let twitchHeaders = null;
-let isFirstScan   = true;
 
 async function getTwitchAccessToken() {
   try {
@@ -409,15 +408,19 @@ async function updateLiveStreamInfo(streamData, streamerEntry, channel, data) {
   }
 }
 
-async function checkMultipleStreamers(bot, serverID) {
+// Un passage pour un serveur. `demarrage` : un live déjà en cours est seulement noté, sans annonce (voir creerSuiviPassages).
+// Renvoie true si Twitch a répondu pour tous les streamers ; sinon, le passage suivant réessaie.
+async function checkMultipleStreamers(bot, serverID, { demarrage = false } = {}) {
   const streamers = await initializeStreamers(serverID);
-  if (!streamers?.length) return;
+  if (!streamers?.length) return true;
 
   const guild = bot.guilds.cache.get(serverID);
-  if (!guild) return;
+  if (!guild) return true;
 
   const serverConfig = await ServerConfig.findOne({ serverID });
-  if (!serverConfig || !serverConfig.TwitchChannelID) return;
+  if (!serverConfig || !serverConfig.TwitchChannelID) return true;
+
+  let complet = true;
 
   for (const streamerData of streamers) {
     const twitchUsername = (streamerData.twitchUsername || '').toLowerCase();
@@ -435,7 +438,10 @@ async function checkMultipleStreamers(bot, serverID) {
 
     // null : l'API n'a pas répondu. On ne conclut ni « hors ligne » ni « en live » : le passage suivant réessaiera.
     const streams = await twitchGet('streams', { user_login: twitchUsername }, 1);
-    if (streams === null) continue;
+    if (streams === null) {
+      complet = false;
+      continue;
+    }
 
     const streamData = streams[0];
 
@@ -450,7 +456,7 @@ async function checkMultipleStreamers(bot, serverID) {
     }
 
     if (!streamerData.isLive) {
-      if (!isFirstScan) {
+      if (!demarrage) {
         await handleStreamerLive(streamData, streamerEntry, member, channel, streamerData, bot, serverConfig);
       } else {
         // Démarrage : le live a commencé pendant que le bot était éteint. Pas d'annonce ; le rôle est donné au passage suivant.
@@ -471,24 +477,57 @@ async function checkMultipleStreamers(bot, serverID) {
       await updateLiveStreamInfo(streamData, streamerEntry, channel, streamerData);
     }
   }
+  return complet;
 }
 
+// Phase de démarrage : un live déjà en cours au démarrage est seulement noté, sans annonce. Elle prend fin au premier
+// passage où Twitch a répondu pour tous les streamers, et au plus tard 10 minutes après le démarrage : un streamer qui
+// ne répond jamais ne doit pas bloquer les annonces des autres.
+const FIN_DEMARRAGE_MAX_MS = 10 * 60 * 1000;
+
+// Suivi des passages : un passage ne se lance jamais pendant un autre (un passage plus long que l'intervalle attend le
+// suivant). La phase de démarrage est gérée ici, sans minuteur fixe : elle dépend de la réponse de Twitch.
+function creerSuiviPassages(debut = Date.now()) {
+  let passageEnCours = false;
+  let demarrageTermine = false;
+
+  return {
+    async passage(bot, maintenant = Date.now()) {
+      if (passageEnCours) return;
+      passageEnCours = true;
+      try {
+        const demarrage = !demarrageTermine && maintenant - debut < FIN_DEMARRAGE_MAX_MS;
+        let complet = true;
+        let verifies = 0;
+        for (const guild of bot.guilds.cache.values()) {
+          try {
+            complet = (await checkMultipleStreamers(bot, guild.id, { demarrage })) && complet;
+            verifies++;
+          } catch (erreur) {
+            complet = false;
+            console.error(`[TWITCH] Passage du serveur ${guild.id} :`, erreur);
+          }
+        }
+        if (verifies > 0 && complet) demarrageTermine = true;
+      } finally {
+        passageEnCours = false;
+      }
+    },
+  };
+}
+
+// Lancé depuis l'événement ready : un second appel ne crée pas un second suivi (donc pas de passages en parallèle).
+let suiviLance = false;
 async function startTwitchCheck(bot) {
+  if (suiviLance) return;
+  suiviLance = true;
   initializeTwitchHeaders().catch(journaliserErreur("twitch : initialisation des en-têtes"));
 
-  bot.guilds.cache.forEach(g => {
-    checkMultipleStreamers(bot, g.id);
-  });
-
-  setTimeout(() => {
-    isFirstScan = false;
-  }, 5000);
-
+  const suivi = creerSuiviPassages();
+  suivi.passage(bot).catch(journaliserErreur("twitch : passage"));
   setInterval(() => {
-    bot.guilds.cache.forEach(g => {
-      checkMultipleStreamers(bot, g.id);
-    });
+    suivi.passage(bot).catch(journaliserErreur("twitch : passage"));
   }, CHECK_INTERVAL);
 }
 
-module.exports = { startTwitchCheck, checkMultipleStreamers, handleStreamerOffline, verifierMessageLive };
+module.exports = { startTwitchCheck, checkMultipleStreamers, handleStreamerOffline, verifierMessageLive, creerSuiviPassages };
