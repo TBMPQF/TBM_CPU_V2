@@ -39,8 +39,10 @@ const SessionPlanifiee = require("../models/sessionPlanifiee");
 const { enregistrerMessage, ajouterXp } = require("../utils/experience");
 const { gererBoutique } = require("../utils/boutique");
 const { libererMutesEchus, NOM_ROLE_MUTED } = require("../utils/mutes");
+const CommandePersonnalisee = require("../models/commandesPersonnalisees");
+const { ajouterCommande, supprimerCommande } = require("../utils/commandesPersonnalisees");
 
-const MODELES = [User, Boutique, Warning, SessionPlanifiee];
+const MODELES = [User, Boutique, Warning, SessionPlanifiee, CommandePersonnalisee];
 const tests = [];
 const test = (nom, fonction) => tests.push({ nom, fonction });
 
@@ -266,6 +268,28 @@ test("Sauvegarde : l'export d'une vraie base relit le même document, identifian
   } finally {
     fs.rmSync(dossier, { recursive: true, force: true });
   }
+});
+
+test("Commandes personnalisées : un déclencheur n'existe qu'une fois par serveur, et une nouvelle réponse le remplace", async () => {
+  await CommandePersonnalisee.init();
+
+  const premiere = await ajouterCommande(SERVEUR, { declencheur: "Bonjour", reponse: "Salut", auteurID: "M1" });
+  assert.deepStrictEqual(premiere, { ok: true, remplacee: false });
+  const remplacee = await ajouterCommande(SERVEUR, { declencheur: "  bonjour ", reponse: "Coucou", auteurID: "M2" });
+  assert.deepStrictEqual(remplacee, { ok: true, remplacee: true });
+
+  const documents = await CommandePersonnalisee.find({ serverID: SERVEUR }).lean();
+  assert.strictEqual(documents.length, 1);
+  assert.strictEqual(documents[0].declencheur, "bonjour");
+  assert.strictEqual(documents[0].reponse, "Coucou");
+
+  // Un doublon écrit directement en base est refusé par l'index unique.
+  await assert.rejects(CommandePersonnalisee.collection.insertOne({
+    serverID: SERVEUR, declencheur: "bonjour", typeDeclenchement: "exact", reponse: "x", auteurID: "M3", creeLe: new Date(),
+  }));
+
+  assert.strictEqual(await supprimerCommande(SERVEUR, "BONJOUR"), true);
+  assert.strictEqual(await CommandePersonnalisee.countDocuments({ serverID: SERVEUR }), 0);
 });
 
 // ---------------------------------------------------------------------------------------------------------------
