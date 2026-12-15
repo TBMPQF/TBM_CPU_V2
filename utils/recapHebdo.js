@@ -8,6 +8,7 @@ const ServerConfig = require("../models/serverConfig");
 const User = require("../models/experience");
 const { journaliserErreur } = require("./erreurs");
 const { uneConfigParServeur } = require("./configsServeur");
+const { nonceEnvoi } = require("./nonceEnvoi");
 const { formaterVocal } = require("./journalBoutique");
 
 const FUSEAU = "Europe/Paris";
@@ -99,7 +100,12 @@ async function publierRecapServeur(bot, config, cle) {
     const salon = bot.guilds.cache.get(config.serverID)?.channels.cache.get(config.AnnoucementChannelID);
     if (!salon) throw new Error("salon des annonces introuvable");
     const bilan = await bilanDuServeur(config.serverID);
-    await salon.send({ embeds: [construireEmbedRecap(bilan, cle)] });
+    // Nonce propre à la semaine : une nouvelle tentative d'envoi ne publie pas le bilan une seconde fois.
+    await salon.send({
+      embeds: [construireEmbedRecap(bilan, cle)],
+      nonce: nonceEnvoi("recap", config.serverID, cle),
+      enforceNonce: true,
+    });
   } catch (erreur) {
     // Échec : la semaine est rendue et la prochaine vérification réessaie. Si Discord a reçu le message malgré l'erreur,
     // il peut alors être publié une seconde fois.

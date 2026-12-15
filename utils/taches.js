@@ -12,6 +12,7 @@ const { controlerTicketsInactifs, controlerTicketsVides } = require("./tickets")
 const { expirerEffetsBoutique } = require("./boutique");
 const { journalActif } = require("./journal");
 const { uneConfigParServeur } = require("./configsServeur");
+const { nonceEnvoi } = require("./nonceEnvoi");
 
 const HEURE_MS = 60 * 60 * 1000;
 const PERIODE_PASSAGE_MS = 10 * 60 * 1000; // le planificateur se réveille toutes les 10 minutes
@@ -35,7 +36,7 @@ async function trouverSalon(bot, id) {
 }
 
 // Envoie le rappel Daily dans le salon Daily du serveur, après avoir supprimé le précédent. Renvoie le message envoyé.
-async function envoyerRappelDaily(bot, conf, precedentID) {
+async function envoyerRappelDaily(bot, conf, precedentID, maintenant) {
   const salon = await trouverSalon(bot, conf.dailyChannelID);
   if (!salon) throw new Error(`salon Daily introuvable (${conf.dailyChannelID})`);
 
@@ -52,7 +53,8 @@ async function envoyerRappelDaily(bot, conf, precedentID) {
       iconURL: iconeServeur(salon.guild),
     })
     .setTimestamp();
-  return salon.send({ embeds: [embed] });
+  // Nonce propre à ce rappel : une nouvelle tentative d'envoi ne publie pas un second rappel.
+  return salon.send({ embeds: [embed], nonce: nonceEnvoi("daily", conf.serverID, maintenant), enforceNonce: true });
 }
 
 // Rappel Daily : une fois par jour dans le salon Daily de chaque serveur. Le rappel précédent est supprimé.
@@ -86,7 +88,7 @@ async function rappelDaily(bot, maintenant = Date.now()) {
 
     let envoye = null;
     try {
-      envoye = await envoyerRappelDaily(bot, conf, avant.dailyMessageID);
+      envoye = await envoyerRappelDaily(bot, conf, avant.dailyMessageID, maintenant);
     } catch (erreur) {
       // Échec d'envoi : la réservation est annulée, et la tentative reprendra après un délai.
       await ServerConfig.updateOne(
