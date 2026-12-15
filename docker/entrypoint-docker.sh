@@ -1,5 +1,17 @@
 #!/bin/sh
 
+# Le conteneur démarre en root uniquement pour corriger les droits de /data : un volume de logs créé par une ancienne
+# version de l'image appartient à root. Le script se relance ensuite sous l'utilisateur node, sans privilèges.
+if [ "$(id -u)" = "0" ]; then
+  mkdir -p /data/logs
+  chown node:node /data
+  chown -R node:node /data/logs
+  for fichier in /data/config.json /data/nombre_redemmarage.txt; do
+    if [ -e "$fichier" ]; then chown node:node "$fichier"; fi
+  done
+  exec su-exec node:node "$0" "$@"
+fi
+
 # Affichage de la version en cours, si le fichier est present
 if [ -f ./build-info.json ]; then
   echo INF - "Version du code en cours : $(cat ./build-info.json | jq -r .tag)"

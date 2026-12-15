@@ -25,6 +25,7 @@ RUN apk add --no-cache \
     gawk \
     jq \
     python3 \
+    su-exec \
     wget
 
 COPY --from=dependencies /data/node_modules ./node_modules
@@ -40,7 +41,9 @@ RUN mkdir -p /usr/share/fonts/truetype/noto && \
 # Rendre executable les scripts de démarrage
 RUN chmod +x ./docker/*.sh
 
-# Démarrer le code avec le script d'entrée
+# Démarrer le code avec le script d'entrée. Il démarre en root pour corriger les droits de /data, puis lance le bot
+# sous l'utilisateur node (voir docker/entrypoint-docker.sh). Ne pas ajouter de USER : sans root au départ, il ne peut
+# pas corriger les droits d'un volume créé par une ancienne version de l'image.
 ENTRYPOINT ["./docker/entrypoint-docker.sh"]
 
 # Expose le port pour le health check
