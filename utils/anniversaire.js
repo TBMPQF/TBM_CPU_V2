@@ -73,7 +73,7 @@ async function annoncerDuServeur(bot, config, jour) {
     const reclame = await Anniversaire.findOneAndUpdate(
       { _id: candidat._id, derniereAnnonce: { $ne: jour.cle } },
       { $set: { derniereAnnonce: jour.cle } },
-      { new: true }
+      { returnDocument: 'after' }
     );
     if (reclame) reclames.push(reclame);
   }

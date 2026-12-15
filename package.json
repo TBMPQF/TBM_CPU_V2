@@ -23,7 +23,7 @@
     "distube": "^5.2.3",
     "express": "^4.19.2",
     "genius-lyrics": "^4.4.7",
-    "mongoose": "^6.7.1",
+    "mongoose": "^9.13.6",
     "node-cron": "^4.6.0",
     "opusscript": "0.0.8"
   },

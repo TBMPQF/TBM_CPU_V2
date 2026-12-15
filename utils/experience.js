@@ -25,7 +25,7 @@ function calculerGain({ multiplicateur = 1, boostJusqua, boostMultiplicateur, ma
  * @returns le document après ajout, ou null si le membre n'existe pas
  */
 function ajouterXp(modele, { userID, serverID, xp }) {
-  return modele.findOneAndUpdate({ userID, serverID }, { $inc: { xp, careerXP: xp, semaineXP: xp } }, { new: true });
+  return modele.findOneAndUpdate({ userID, serverID }, { $inc: { xp, careerXP: xp, semaineXP: xp } }, { returnDocument: 'after' });
 }
 
 /**
@@ -57,7 +57,7 @@ async function enregistrerMessage(modele, { userID, serverID, username, serverNa
       $set: { lastMessageDate: maintenant, serverName },
       $setOnInsert: { username },
     },
-    { upsert: true, new: false, setDefaultsOnInsert: true }
+    { upsert: true, returnDocument: 'before', setDefaultsOnInsert: true }
   );
 
   if (!avant) {

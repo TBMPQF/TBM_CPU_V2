@@ -85,7 +85,7 @@ async function rappelDaily(bot, maintenant = Date.now()) {
           $or: [{ dailyDernierEnvoi: null }, { dailyDernierEnvoi: { $lte: new Date(maintenant - DELAI_DAILY_MS) } }],
         },
         { $set: { dailyDernierEnvoi: new Date(maintenant) } },
-        { new: false }
+        { returnDocument: 'before' }
       );
     } catch (erreur) {
       console.error(`[DAILY] Réservation impossible pour le serveur ${conf.serverID} :`, erreur);

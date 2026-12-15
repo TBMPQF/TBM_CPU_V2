@@ -70,7 +70,7 @@ function collectionFactice(documents) {
       if (!trouve) return null;
       const avant = { ...trouve };
       appliquerMaj(trouve, maj);
-      return options.new ? { ...trouve } : avant;
+      return options.returnDocument === 'after' ? { ...trouve } : avant;
     },
     async updateOne(filtre, maj) {
       const trouve = trouver(filtre);

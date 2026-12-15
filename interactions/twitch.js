@@ -28,7 +28,7 @@ async function enregistrerSalonTwitch(interaction) {
   await ServerConfig.findOneAndUpdate(
     { serverID: interaction.guild.id },
     { TwitchChannelID: salon.id, TwitchChannelName: salon.name },
-    { upsert: true, new: true }
+    { upsert: true, returnDocument: 'after' }
   );
   return interaction.update({ content: `🤘丨𝐋e salon \`𝐓witch\` a été mis à jour avec succès : **${salon.name}**.`, components: [] });
 }
@@ -177,7 +177,7 @@ async function enregistrerRoleTwitch(interaction) {
   await ServerConfig.findOneAndUpdate(
     { serverID: interaction.guild.id },
     { TwitchRoleID: role.id, TwitchRoleName: role.name },
-    { upsert: true, new: true }
+    { upsert: true, returnDocument: 'after' }
   );
   return interaction.update({ content: `🤘丨𝐋e rôle pour \`𝐓witch\` a été mis à jour avec succès : **${role.name}**.`, components: [] });
 }

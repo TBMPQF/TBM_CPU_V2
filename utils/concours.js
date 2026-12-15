@@ -113,7 +113,7 @@ async function terminerConcoursEchus(bot, maintenant = Date.now()) {
     const reclame = await Concours.findOneAndUpdate(
       { _id: concours._id, termine: false },
       { $set: { termine: true, gagnants } },
-      { new: true }
+      { returnDocument: 'after' }
     );
     if (!reclame) continue;
     await annoncerFin(bot, reclame).catch((erreur) => console.error("[CONCOURS] Annonce impossible :", erreur?.message ?? erreur));

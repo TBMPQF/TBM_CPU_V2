@@ -39,10 +39,8 @@ const { basculerFalconixServeur, demanderMembreFalconix, choisirMembreFalconix, 
 const { ouvrirChoixSalonLogs, reinitialiserSalonLogs, enregistrerSalonLogs, ouvrirChoixSalonReglement, enregistrerSalonReglement, reinitialiserSalonReglement, reinitialiserSalonAnnonces, reinitialiserSalonBienvenue, reinitialiserSalonImplications, enregistrerJournaux } = require("../interactions/setconfigEcrans");
 const { publierPanneauReglement, validerReglement } = require("../interactions/reglement");
 
-mongoose.connect(config.mongourl, {
-  useNewUrlParser: true,
-  useUnifiedTopology: true,
-});
+// Pas d'options de connexion : useNewUrlParser et useUnifiedTopology ne sont plus acceptés par le driver MongoDB 7 (Mongoose 9).
+mongoose.connect(config.mongourl);
 
 module.exports = {
   name: "interactionCreate",

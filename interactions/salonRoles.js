@@ -421,7 +421,7 @@ async function salonChoisi(interaction) {
   await ServerConfig.findOneAndUpdate(
     { serverID: guild.id },
     { roleChannelID: salonCible.id, roleChannelName: salonCible.name },
-    { upsert: true, new: true },
+    { upsert: true, returnDocument: 'after' },
   );
 
   // Changer de salon retire l'ancien panneau : il ne doit pas rester à deux endroits.

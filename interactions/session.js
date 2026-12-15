@@ -153,7 +153,7 @@ async function repondreSession(interaction) {
     if (reponse === "viens" && !session.viens.includes(identifiant)) {
       filtre.$or = [{ places: null }, { $expr: { $lt: [{ $size: "$viens" }, "$places"] } }];
     }
-    const mise = await SessionPlanifiee.findOneAndUpdate(filtre, modificationPour(reponse, identifiant), { new: true });
+    const mise = await SessionPlanifiee.findOneAndUpdate(filtre, modificationPour(reponse, identifiant), { returnDocument: 'after' });
     if (!mise) {
       const complete =
         reponse === "viens" && session.places && session.viens.length >= session.places && !session.viens.includes(identifiant);
@@ -180,7 +180,7 @@ async function annulerSession(interaction) {
     const annulee = await SessionPlanifiee.findOneAndUpdate(
       { _id: session._id, termine: false },
       { $set: { termine: true, annulee: true } },
-      { new: true }
+      { returnDocument: 'after' }
     );
     if (!annulee) return await refuser(interaction, "🏁丨Cette session est déjà terminée.");
     return await interaction.update({ embeds: [embedSession(annulee)], components: composantsSession(annulee) });

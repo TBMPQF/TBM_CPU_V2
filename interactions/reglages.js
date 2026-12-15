@@ -89,7 +89,7 @@ async function enregistrerSalon(interaction, reglage) {
   await ServerConfig.findOneAndUpdate(
     { serverID: interaction.guild.id },
     { [reglage.id]: salon.id, [reglage.nom]: salon.name },
-    { upsert: true, new: true }
+    { upsert: true, returnDocument: 'after' }
   );
   return interaction.update({ content: `${reglage.confirmation} : **${salon.name}**.`, components: [] });
 }
@@ -116,7 +116,7 @@ async function enregistrerRole(interaction, reglage) {
   await ServerConfig.findOneAndUpdate(
     { serverID: interaction.guild.id },
     { [reglage.id]: role.id, [reglage.nom]: role.name },
-    { upsert: true, new: true }
+    { upsert: true, returnDocument: 'after' }
   );
   return interaction.update({ content: `${reglage.confirmation} : **${role.name}**.`, components: [] });
 }

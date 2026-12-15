@@ -84,7 +84,7 @@ module.exports = {
     const user = await User.findOneAndUpdate(
       { userID: userId, serverID: serverId, xp: { $gte: mise } },
       { $inc: { xp: xpChange } },
-      { new: true }
+      { returnDocument: 'after' }
     );
     if (!user) return interaction.editReply("🚫 XP insuffisant");
 

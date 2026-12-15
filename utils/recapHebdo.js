@@ -94,7 +94,7 @@ async function publierRecapServeur(bot, config, cle) {
   const avant = await ServerConfig.findOneAndUpdate(
     { _id: config._id, dernierRecap: { $ne: cle } },
     { $set: { dernierRecap: cle } },
-    { new: false }
+    { returnDocument: 'before' }
   );
   if (!avant) return false;
 

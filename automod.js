@@ -156,7 +156,7 @@ async function muteMember(member, warning) {
   await User.findOneAndUpdate(
     { userID: member.id, serverID: member.guild.id },
     { $inc: { recidive: 1 } },
-    { new: true, upsert: true }
+    { returnDocument: 'after', upsert: true }
   );
 
   const muteEnd = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);

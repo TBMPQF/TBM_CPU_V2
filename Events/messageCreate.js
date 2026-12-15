@@ -47,7 +47,7 @@ module.exports = {
           {
             $inc: { xp: 25, careerXP: 25, bumps: 1 },
           },
-          { upsert: true, new: true }
+          { upsert: true, returnDocument: 'after' }
         );
     
         const serverConfig = await ServerConfig.findOne({ serverID });
