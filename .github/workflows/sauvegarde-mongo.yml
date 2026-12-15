@@ -1,0 +1,72 @@
+name: Sauvegarde MongoDB
+
+# Export de toutes les collections, en JSON compressé, publié comme artefact GitHub (conservé 14 jours).
+# Le workflow ne fait rien tant que le secret MONGO_URI_SAUVEGARDE n'existe pas. Sa valeur n'est jamais affichée.
+# Les sauvegardes contiennent les données des membres : elles sont lisibles par les personnes ayant accès en lecture au dépôt.
+
+on:
+  schedule:
+    # Chaque nuit à 03h17 UTC. Une minute décalée : les déclenchements à l'heure pleine sont souvent retardés.
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Une seule sauvegarde à la fois : une sauvegarde manuelle ne se superpose pas à celle de la nuit.
+concurrency:
+  group: sauvegarde-mongo
+  cancel-in-progress: false
+
+jobs:
+  verifier-secret:
+    name: Présence du secret
+    runs-on: ubuntu-latest
+    outputs:
+      presente: ${{ steps.verifier.outputs.presente }}
+
+    steps:
+      - name: Vérifier que le secret existe
+        id: verifier
+        env:
+          MONGO_URI_SAUVEGARDE: ${{ secrets.MONGO_URI_SAUVEGARDE }}
+        run: |
+          if [ -n "$MONGO_URI_SAUVEGARDE" ]; then
+            echo "presente=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "presente=false" >> "$GITHUB_OUTPUT"
+            echo "Secret MONGO_URI_SAUVEGARDE absent : aucune sauvegarde faite." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  sauvegarde:
+    name: Export MongoDB
+    needs: verifier-secret
+    if: needs.verifier-secret.outputs.presente == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Clone du repos GitHub
+        uses: actions/checkout@v4
+
+      - name: Installation de Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Installation des dépendances
+        run: npm ci --ignore-scripts --omit=dev --no-audit --no-fund
+
+      - name: Export de la base
+        env:
+          MONGO_URI_SAUVEGARDE: ${{ secrets.MONGO_URI_SAUVEGARDE }}
+        run: node scripts/sauvegarde-mongo.js sauvegarde
+
+      - name: Publication de la sauvegarde (14 jours)
+        uses: actions/upload-artifact@v4
+        with:
+          name: sauvegarde-mongo-${{ github.run_id }}
+          path: sauvegarde/
+          retention-days: 14
+          if-no-files-found: error
