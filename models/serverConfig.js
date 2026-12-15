@@ -32,7 +32,7 @@ const serverConfigSchema = new mongoose.Schema({
   TwitchChannelName : { type: String, default: null },
   TwitchRoleName : { type: String, default: null },
   TwitchRoleID : { type: String, default: null },
-  TwitchDelaiInactiviteJours : { type: Number, default: null }, // jours sans live avant retrait ; 0 = jamais ; null = 7 jours
+  TwitchDelaiInactiviteJours : { type: Number, default: null }, // jours sans live avant suppression du message de live ; 0 = jamais ; null = 7 jours
   AnnoucementChannelID : { type: String, default: null },
   AnnoucementChannelName : { type: String, default: null },
   dernierRecap: { type: String, default: null }, // date (AAAA-MM-JJ) du dimanche du dernier récapitulatif publié

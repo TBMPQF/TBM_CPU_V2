@@ -1,6 +1,6 @@
 "use strict";
-// Délai sans live avant de retirer le rôle streamer. Réglé par serveur dans /setconfig → Twitch.
-// Valeur 0 : jamais. Sans réglage enregistré, le délai est de 7 jours.
+// Délai sans live avant de supprimer le message de live (« Live terminé »). Réglé par serveur dans /setconfig → Twitch.
+// Valeur 0 : jamais. Sans réglage enregistré, le délai est de 7 jours. Le rôle streamer, lui, part dès la fin du live.
 const { ActionRowBuilder, StringSelectMenuBuilder } = require("discord.js");
 
 const JOUR_MS = 24 * 60 * 60 * 1000;
@@ -20,16 +20,16 @@ function delaiInactiviteJours(serverConfig) {
 }
 
 // Vrai quand le délai est écoulé depuis la fin du dernier live.
-// Un streamer en live, un délai désactivé ou une date inconnue ne déclenchent jamais le retrait.
-function doitExpirerRole({ enLive, dernierLive, maintenant = Date.now(), jours }) {
+// Un streamer en live, un délai désactivé ou une date inconnue ne déclenchent jamais la suppression du message.
+function doitExpirerAnnonce({ enLive, dernierLive, maintenant = Date.now(), jours }) {
   if (enLive || !jours || !dernierLive) return false;
   return maintenant - new Date(dernierLive).getTime() >= jours * JOUR_MS;
 }
 
 function decrireDelai(jours) {
-  if (!jours) return "`jamais` : le rôle reste en place.";
+  if (!jours) return "`jamais` : le message de live reste dans le salon. Le rôle streamer part dès la fin du live.";
   const libelle = DELAIS_INACTIVITE.find((d) => d.jours === jours)?.libelle ?? `${jours} jours`;
-  return `\`${libelle}\` sans live, puis retrait du rôle et du message de live.`;
+  return `\`${libelle}\` sans live, puis suppression du message de live. Le rôle streamer part dès la fin du live.`;
 }
 
 function construireSelectDelai(serverConfig) {
@@ -37,7 +37,7 @@ function construireSelectDelai(serverConfig) {
   return new ActionRowBuilder().addComponents(
     new StringSelectMenuBuilder()
       .setCustomId("TWITCH_DELAI")
-      .setPlaceholder("Délai sans live avant de retirer le rôle")
+      .setPlaceholder("Délai sans live avant de supprimer le message de live")
       .addOptions(
         DELAIS_INACTIVITE.map((d) => ({
           label: d.libelle,
@@ -53,7 +53,7 @@ module.exports = {
   DELAIS_INACTIVITE,
   JOUR_MS,
   delaiInactiviteJours,
-  doitExpirerRole,
+  doitExpirerAnnonce,
   decrireDelai,
   construireSelectDelai,
 };

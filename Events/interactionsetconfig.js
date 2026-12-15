@@ -63,12 +63,12 @@ function construireVueTwitch(serverConfig) {
         "🎥丨**𝐋e projecteur braqué sur tes streamers !**",
         "",
         "- **𝐔n live ?** 𝐓out le serveur est prévenu 🔔",
-        "- **𝐑ôle streamer ?** 𝐀ttribué automatiquement 🎮",
+        "- **𝐑ôle streamer ?** 𝐀ttribué pendant le live 🎮",
         "- **𝐏lus de viewers ?** 𝐂lairement oui 📈",
         "",
         `📌丨**𝐒alon actuel** : \`${serverConfig.TwitchChannelName}\``,
         `🎭丨**𝐑ôle streamer** : \`${serverConfig.TwitchRoleName}\``,
-        `⏳丨**𝐃élai sans live** : ${decrireDelai(delaiInactiviteJours(serverConfig))}`,
+        `⏳丨**𝐃élai du message de live** : ${decrireDelai(delaiInactiviteJours(serverConfig))}`,
       ].join("\n")
     )
     .setThumbnail("https://i.postimg.cc/63xsHQJW/image-2026-01-04-221014147.png")
