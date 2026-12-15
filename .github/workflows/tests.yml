@@ -13,6 +13,8 @@ jobs:
   tests:
     name: tests
     runs-on: ubuntu-latest
+    # Plafond : un téléchargement ou un test bloqué ne doit pas garder le job pendant six heures.
+    timeout-minutes: 20
 
     steps:
       - name: Clone du repos GitHub
@@ -43,5 +45,15 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      # Le binaire MongoDB (environ 87 Mo) est téléchargé pour les tests d'intégration. Le cache évite ce téléchargement
+      # à chaque exécution. La clé change avec tests/test-mongo.js, donc avec la version de MongoDB.
+      - name: Cache du binaire MongoDB
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/mongodb-binaries
+          key: mongodb-binaries-${{ runner.os }}-${{ hashFiles('tests/test-mongo.js') }}
+
       - name: Tests
+        env:
+          MONGOMS_DOWNLOAD_DIR: ${{ runner.temp }}/mongodb-binaries
         run: npm test

@@ -1,8 +1,9 @@
 "use strict";
 // Tests d'intégration sur une vraie base MongoDB (mongodb-memory-server) : index uniques, XP et débit simultanés,
 // achats de la boutique, une seule session ouverte par organisateur, levée des mutes.
-// Lancement : node tests/test-mongo.js (depuis la racine du dépôt). Le binaire MongoDB est téléchargé une fois,
-// sauf s'il est fourni par la variable MONGOMS_SYSTEM_BINARY. Les interactions Discord et le serveur sont factices.
+// Lancement : node tests/test-mongo.js (depuis la racine du dépôt). Le binaire MongoDB est téléchargé dans
+// MONGOMS_DOWNLOAD_DIR (la CI le garde en cache), sauf s'il est fourni par MONGOMS_SYSTEM_BINARY.
+// Les interactions Discord et le serveur sont factices.
 const assert = require("assert");
 const path = require("path");
 const mongoose = require("mongoose");
@@ -37,6 +38,16 @@ const { libererMutesEchus, NOM_ROLE_MUTED } = require("../utils/mutes");
 const MODELES = [User, Boutique, Warning, SessionPlanifiee];
 const tests = [];
 const test = (nom, fonction) => tests.push({ nom, fonction });
+
+// Un test bloqué (attente qui ne se termine jamais) échoue au bout de ce délai, au lieu de bloquer la CI.
+const DELAI_TEST_MS = 20_000;
+function avecDelai(promesse) {
+  let minuterie;
+  const delai = new Promise((_, rejet) => {
+    minuterie = setTimeout(() => rejet(new Error(`délai dépassé (${DELAI_TEST_MS / 1000} s)`)), DELAI_TEST_MS);
+  });
+  return Promise.race([promesse, delai]).finally(() => clearTimeout(minuterie));
+}
 
 async function reinitialiser() {
   await Promise.all(MODELES.map((modele) => modele.deleteMany({})));
@@ -245,7 +256,7 @@ test("Mutes : une nouvelle sanction posée pendant le passage n'est pas effacée
     for (const { nom, fonction } of tests) {
       await reinitialiser();
       try {
-        await fonction();
+        await avecDelai(fonction());
         console.log(`  ✔ ${nom}`);
       } catch (erreur) {
         echecs++;
