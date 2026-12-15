@@ -27,3 +27,28 @@ npm install
 npm test
 npm run lint
 ```
+
+## Sauvegarde MongoDB
+
+Le workflow `.github/workflows/sauvegarde-mongo.yml` exporte chaque nuit (03h17 UTC) toutes les collections de la base, au
+format JSON compressé. Les fichiers sont publiés comme artefact GitHub, conservé 14 jours. On peut aussi le lancer à la main :
+onglet **Actions**, « Sauvegarde MongoDB », **Run workflow**.
+
+Le workflow ne fait rien tant que le secret `MONGO_URI_SAUVEGARDE` n'existe pas (Settings, Secrets and variables, Actions).
+La base doit accepter les connexions depuis les runners GitHub. Les sauvegardes contiennent les données des membres : ne les
+laisser accessibles qu'aux personnes qui en ont besoin.
+
+Sauvegarde en local :
+
+```bash
+MONGO_URI_SAUVEGARDE="mongodb://..." node scripts/sauvegarde-mongo.js sauvegarde
+```
+
+Restauration d'une collection (`mongoimport` fait partie de MongoDB Database Tools) :
+
+```bash
+gunzip -c sauvegarde/<collection>.jsonl.gz | mongoimport --uri "$URI" --db <base> --collection <collection>
+```
+
+Sur une collection non vide, ajouter `--drop` pour la remplacer : sans cela, les documents déjà présents provoquent des erreurs
+de doublon.

@@ -8,6 +8,11 @@ const assert = require("assert");
 const path = require("path");
 const mongoose = require("mongoose");
 const { MongoMemoryServer } = require("mongodb-memory-server");
+const fs = require("fs");
+const os = require("os");
+const zlib = require("zlib");
+const { BSON, ObjectId } = require("mongoose").mongo;
+const { sauvegarderBase } = require("../scripts/sauvegarde-mongo");
 
 const RACINE = path.join(__dirname, "..");
 const VERSION_MONGODB = "8.3.7";
@@ -240,6 +245,27 @@ test("Mutes : une nouvelle sanction posée pendant le passage n'est pas effacée
   const restant = await Warning.findById(casier._id).lean();
   assert.ok(restant, "le casier a été effacé alors qu'une nouvelle sanction venait de le remplacer");
   assert.strictEqual(restant.muteEnd.getTime(), nouvelleFin.getTime());
+});
+
+test("Sauvegarde : l'export d'une vraie base relit le même document, identifiant et types compris", async () => {
+  const dossier = fs.mkdtempSync(path.join(os.tmpdir(), "sauvegarde-mongo-"));
+  try {
+    const cree = await User.create({ userID: "sauv1", username: "Sauv", serverID: SERVEUR, serverName: "S", xp: 42 });
+    const manifeste = await sauvegarderBase(mongoose.connection.db, dossier);
+    const collection = manifeste.collections.find((c) => c.nom === User.collection.collectionName);
+    assert.ok(collection, "la collection des utilisateurs doit être exportée");
+    assert.strictEqual(collection.documents, 1);
+
+    const contenu = zlib.gunzipSync(fs.readFileSync(path.join(dossier, `${collection.nom}.jsonl.gz`))).toString("utf8");
+    const [ligne] = contenu.trim().split("\n");
+    const relu = BSON.EJSON.parse(ligne, { relaxed: false });
+    assert.ok(relu._id instanceof ObjectId, "l'identifiant doit rester un ObjectId");
+    assert.strictEqual(relu._id.toHexString(), cree._id.toHexString());
+    assert.strictEqual(relu.userID, "sauv1");
+    assert.strictEqual(Number(relu.xp), 42);
+  } finally {
+    fs.rmSync(dossier, { recursive: true, force: true });
+  }
 });
 
 // ---------------------------------------------------------------------------------------------------------------
