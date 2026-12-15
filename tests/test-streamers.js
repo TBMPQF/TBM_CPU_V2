@@ -455,6 +455,83 @@ async function test(nom, fn) {
     assert.strictEqual(interrogations, 1, "le second passage ne se lance pas pendant le premier");
   });
 
+  await test("un passage interroge Twitch par lots de 100 logins, sans doublon", async () => {
+    const m = monde({ aLeRole: false });
+    entreesBase = [];
+    for (let i = 0; i < 150; i++) {
+      entreesBase.push({ ...entree({ lastMessageId: null }), twitchUsername: `streamer${i}`, discordUserID: null });
+    }
+    entreesBase.push({ ...entree({ lastMessageId: null }), twitchUsername: "streamer0", discordUserID: null });
+    configServeur = configAvecDelai(7);
+    reponsesTwitch.streams = { corps: { data: [] } };
+    const fetchOriginal = globalThis.fetch;
+    const lots = [];
+    globalThis.fetch = async (url, options) => {
+      const adresse = new URL(url);
+      if (adresse.pathname.endsWith("/streams")) lots.push(adresse.searchParams.getAll("user_login"));
+      return fetchOriginal(url, options);
+    };
+    try {
+      await creerSuiviPassages().passage(m.bot);
+    } finally {
+      globalThis.fetch = fetchOriginal;
+    }
+    assert.deepStrictEqual(lots.map((lot) => lot.length), [100, 50], "150 logins tiennent en deux requêtes");
+    assert.strictEqual(new Set(lots.flat()).size, 150, "chaque login n'est demandé qu'une fois");
+  });
+
+  await test("un lot en échec ne décide rien pour ses logins, l'autre lot est traité", async () => {
+    const m = monde({ aLeRole: false });
+    entreesBase = [];
+    for (let i = 0; i < 150; i++) {
+      entreesBase.push({ ...entree({ lastMessageId: null }), twitchUsername: `streamer${i}`, discordUserID: null });
+    }
+    configServeur = configAvecDelai(7);
+    const fetchOriginal = globalThis.fetch;
+    let requetes = 0;
+    globalThis.fetch = async (url, options) => {
+      const adresse = new URL(url);
+      if (!adresse.pathname.endsWith("/streams")) return fetchOriginal(url, options);
+      requetes++;
+      // Premier lot (streamer0 à streamer99) en panne ; second lot : streamer120 est en direct.
+      if (requetes === 1) return reponseFactice(500, null);
+      return reponseFactice(200, { data: [{ ...fluxEnLive(), user_login: "streamer120" }] });
+    };
+    let complet;
+    try {
+      complet = await sansBruit(() => checkMultipleStreamers(m.bot, "g1"));
+    } finally {
+      globalThis.fetch = fetchOriginal;
+    }
+    assert.strictEqual(complet, false, "un lot en échec : le passage suivant doit réessayer");
+    const enDirect = entreesBase.find((e) => e.twitchUsername === "streamer120");
+    const enPanne = entreesBase.find((e) => e.twitchUsername === "streamer0");
+    assert.strictEqual(enDirect.isLive, true, "le streamer du lot qui a répondu est annoncé");
+    assert.strictEqual(enPanne.isLive, false, "le streamer du lot en panne n'est pas traité");
+    assert.strictEqual(enPanne.saves, 0, "rien n'est enregistré pour le lot en panne");
+  });
+
+  await test("un même login suivi sur deux serveurs n'est demandé qu'une fois", async () => {
+    const m = monde({ aLeRole: false });
+    m.bot.guilds.cache.set("g2", { ...m.guilde, id: "g2" });
+    entreesBase = [entree({ isLive: false, lastMessageId: null }), { ...entree({ isLive: false, lastMessageId: null }), serverID: "g2" }];
+    configServeur = configAvecDelai(7);
+    reponsesTwitch.streams = { corps: { data: [] } };
+    const fetchOriginal = globalThis.fetch;
+    const lots = [];
+    globalThis.fetch = async (url, options) => {
+      const adresse = new URL(url);
+      if (adresse.pathname.endsWith("/streams")) lots.push(adresse.searchParams.getAll("user_login"));
+      return fetchOriginal(url, options);
+    };
+    try {
+      await creerSuiviPassages().passage(m.bot);
+    } finally {
+      globalThis.fetch = fetchOriginal;
+    }
+    assert.deepStrictEqual(lots, [["tbm"]], "une seule requête, avec le login une seule fois");
+  });
+
   if (echecs > 0) {
     console.log(`\n${echecs} test(s) en échec`);
     process.exit(1);
