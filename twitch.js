@@ -46,7 +46,10 @@ async function twitchGet(endpoint, params = {}, retries = 2) {
 
   try {
     const url = new URL(`${TWITCH_BASE_API}/${endpoint}`);
-    Object.entries(params).forEach(([k, v]) => url.searchParams.append(k, v));
+    // Un paramètre tableau devient une répétition (user_login=a&user_login=b), comme le veut l'API Twitch.
+    Object.entries(params).forEach(([k, v]) => {
+      for (const valeur of Array.isArray(v) ? v : [v]) url.searchParams.append(k, valeur);
+    });
     const corps = await requeteJson(url.toString(), { headers: twitchHeaders });
     return corps?.data || [];
   } catch (err) {
@@ -77,6 +80,30 @@ async function twitchGet(endpoint, params = {}, retries = 2) {
     // null : la requête a échoué. À ne pas confondre avec une liste vide, qui veut dire « hors ligne ».
     return null;
   }
+}
+
+// Twitch accepte jusqu'à 100 user_login par requête « streams ».
+const LOGINS_PAR_REQUETE = 100;
+
+// Interroge Twitch par lots de 100 logins. Renvoie une Map login → flux (null = hors ligne).
+// Un login absent de la Map n'a pas eu de réponse (lot en échec) : il n'est compté ni hors ligne ni en live.
+async function interrogerTwitchPourLogins(logins) {
+  const reponses = new Map();
+  const uniques = [...new Set(logins)];
+  for (let i = 0; i < uniques.length; i += LOGINS_PAR_REQUETE) {
+    const lot = uniques.slice(i, i + LOGINS_PAR_REQUETE);
+    const streams = await twitchGet('streams', { user_login: lot }, 1);
+    if (streams === null) continue;
+    const parLogin = new Map(streams.map((flux) => [String(flux.user_login).toLowerCase(), flux]));
+    for (const login of lot) reponses.set(login, parLogin.get(login) ?? null);
+  }
+  return reponses;
+}
+
+// Les streamers de tous les serveurs donnés, en une seule série d'appels : un login suivi sur plusieurs serveurs n'est demandé qu'une fois.
+async function interrogerTwitchPourServeurs(serverIDs) {
+  const entrees = await TwitchStreamers.find({ serverID: { $in: serverIDs } });
+  return interrogerTwitchPourLogins(entrees.map((entree) => (entree.twitchUsername || '').toLowerCase()).filter(Boolean));
 }
 
 /* ================= HELPERS ================= */
@@ -410,7 +437,7 @@ async function updateLiveStreamInfo(streamData, streamerEntry, channel, data) {
 
 // Un passage pour un serveur. `demarrage` : un live déjà en cours est seulement noté, sans annonce (voir creerSuiviPassages).
 // Renvoie true si Twitch a répondu pour tous les streamers ; sinon, le passage suivant réessaie.
-async function checkMultipleStreamers(bot, serverID, { demarrage = false } = {}) {
+async function checkMultipleStreamers(bot, serverID, { demarrage = false, reponses = null } = {}) {
   const streamers = await initializeStreamers(serverID);
   if (!streamers?.length) return true;
 
@@ -420,6 +447,8 @@ async function checkMultipleStreamers(bot, serverID, { demarrage = false } = {})
   const serverConfig = await ServerConfig.findOne({ serverID });
   if (!serverConfig || !serverConfig.TwitchChannelID) return true;
 
+  // Sans réponses fournies (appel direct), le serveur interroge Twitch lui-même, par lots de 100.
+  const fluxParLogin = reponses ?? await interrogerTwitchPourLogins(streamers.map((s) => (s.twitchUsername || '').toLowerCase()));
   let complet = true;
 
   for (const streamerData of streamers) {
@@ -436,14 +465,13 @@ async function checkMultipleStreamers(bot, serverID, { demarrage = false } = {})
         || await guild.members.fetch(streamerEntry.discordUserID).catch(() => null))
       : null;
 
-    // null : l'API n'a pas répondu. On ne conclut ni « hors ligne » ni « en live » : le passage suivant réessaiera.
-    const streams = await twitchGet('streams', { user_login: twitchUsername }, 1);
-    if (streams === null) {
+    // Pas de réponse pour ce login (lot en échec) : on ne conclut ni « hors ligne » ni « en live ». Le passage suivant réessaiera.
+    if (!fluxParLogin.has(twitchUsername)) {
       complet = false;
       continue;
     }
 
-    const streamData = streams[0];
+    const streamData = fluxParLogin.get(twitchUsername);
 
     if (!streamData) {
       if (streamerData.isLive) {
@@ -497,11 +525,20 @@ function creerSuiviPassages(debut = Date.now()) {
       passageEnCours = true;
       try {
         const demarrage = !demarrageTermine && maintenant - debut < FIN_DEMARRAGE_MAX_MS;
+        const serveurs = [...bot.guilds.cache.values()];
+        // Une seule série d'appels Twitch pour tous les serveurs : chaque login n'est demandé qu'une fois par passage.
+        let reponses;
+        try {
+          reponses = await interrogerTwitchPourServeurs(serveurs.map((guild) => guild.id));
+        } catch (erreur) {
+          console.error('[TWITCH] Interrogation groupée :', erreur);
+          return;
+        }
         let complet = true;
         let verifies = 0;
-        for (const guild of bot.guilds.cache.values()) {
+        for (const guild of serveurs) {
           try {
-            complet = (await checkMultipleStreamers(bot, guild.id, { demarrage })) && complet;
+            complet = (await checkMultipleStreamers(bot, guild.id, { demarrage, reponses })) && complet;
             verifies++;
           } catch (erreur) {
             complet = false;
