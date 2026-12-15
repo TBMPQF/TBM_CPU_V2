@@ -4,6 +4,7 @@
 // - le message « Live terminé » reste dans le salon jusqu'au délai du serveur, puis il est supprimé.
 // Lancement : node tests/test-streamers.js (depuis la racine du dépôt).
 // Aucun réseau : les réponses Twitch sont fabriquées, la base et Discord sont factices.
+// Démarrage : un live déjà en cours est noté sans annonce, jusqu'au premier passage où Twitch a répondu pour tous les streamers.
 const assert = require("assert");
 const path = require("path");
 const Module = require("module");
@@ -52,7 +53,9 @@ for (const [nom, exports] of [["TwitchStreamers", modeleStreamers], ["serverConf
   require.cache[fichier] = { id: fichier, filename: fichier, loaded: true, exports, children: [], paths: [] };
 }
 
-const { verifierMessageLive, checkMultipleStreamers, handleStreamerOffline } = require(path.join(RACINE, "twitch.js"));
+const { verifierMessageLive, checkMultipleStreamers, handleStreamerOffline, creerSuiviPassages } = require(
+  path.join(RACINE, "twitch.js")
+);
 const { doitExpirerAnnonce, delaiInactiviteJours, decrireDelai, DELAIS_INACTIVITE, construireSelectDelai } =
   require(path.join(RACINE, "utils", "twitchInactivite.js"));
 
@@ -79,7 +82,9 @@ function monde({ aLeRole = true, auteurMessage = "bot", membrePresent = true } =
       delete: async () => { messages.delete("msg1"); journal.push("suppression:msg1"); },
     },
   ]]);
+  const envois = [];
   const salon = {
+    envois,
     messages: {
       fetch: async (id) => {
         const message = messages.get(id);
@@ -87,8 +92,14 @@ function monde({ aLeRole = true, auteurMessage = "bot", membrePresent = true } =
         return message;
       },
     },
+    // Annonce de live : le message envoyé reçoit l'identifiant msg2.
+    send: async (contenu) => {
+      envois.push(contenu);
+      return { id: "msg2" };
+    },
   };
   const guilde = {
+    id: "g1",
     roles: { cache: new Map([[ROLE.id, ROLE]]), fetch: async () => null },
     channels: { cache: new Map([["c1", salon]]) },
     members: {
@@ -129,10 +140,10 @@ async function passageMessage(m, e, cfg, maintenant, data = { lastMessageId: e.l
 }
 
 // Un passage de la boucle de vérification (une fois par minute en production), avec l'horloge réelle.
-async function passageComplet(m, e, cfg) {
+async function passageComplet(m, e, cfg, options) {
   entreesBase = [e];
   configServeur = cfg;
-  await checkMultipleStreamers(m.bot, "g1");
+  await checkMultipleStreamers(m.bot, "g1", options);
 }
 
 // Une date passée, en jours, par rapport à maintenant (la boucle lit l'horloge du système).
@@ -342,7 +353,7 @@ async function test(nom, fn) {
     const m = monde({ aLeRole: false });
     const e = entree({ isLive: false, lastLiveAt: null });
     reponsesTwitch.streams = { corps: { data: [fluxEnLive()] } };
-    await passageComplet(m, e, configAvecDelai(7));
+    await passageComplet(m, e, configAvecDelai(7), { demarrage: true });
     assert.strictEqual(e.isLive, true, "le passage de démarrage marque le live");
     assert.ok(!m.membre.roles.cache.has("r1"), "pas de rôle au premier passage");
     assert.deepStrictEqual(m.journal, []);
@@ -364,6 +375,84 @@ async function test(nom, fn) {
     reponsesTwitch.streams = { corps: { data: [fluxEnLive()] } };
     await passageComplet(m, e, configAvecDelai(7));
     assert.ok(!m.journal.some((action) => action.startsWith("ajout")));
+  });
+
+  // Annonce des lives, et phase de démarrage (un live déjà en cours n'est pas annoncé)
+  await test("passage normal : un live qui commence est annoncé", async () => {
+    const m = monde({ aLeRole: false });
+    const e = entree({ isLive: false, lastLiveAt: null });
+    reponsesTwitch.streams = { corps: { data: [fluxEnLive()] } };
+    await passageComplet(m, e, configAvecDelai(7));
+    assert.strictEqual(m.salon.envois.length, 1, "une annonce");
+    assert.strictEqual(e.isLive, true);
+    assert.strictEqual(e.lastMessageId, "msg2", "le message de l'annonce est mémorisé");
+  });
+  await test("démarrage : un live déjà en cours est noté, sans annonce", async () => {
+    const m = monde({ aLeRole: false });
+    const e = entree({ isLive: false, lastLiveAt: null });
+    reponsesTwitch.streams = { corps: { data: [fluxEnLive()] } };
+    await passageComplet(m, e, configAvecDelai(7), { demarrage: true });
+    assert.strictEqual(m.salon.envois.length, 0, "pas d'annonce pour un live commencé avant le démarrage");
+    assert.strictEqual(e.isLive, true);
+  });
+  await test("premier passage sans réponse de Twitch : le live déjà en cours n'est pas annoncé au passage suivant", async () => {
+    const m = monde({ aLeRole: false });
+    const e = entree({ isLive: false, lastLiveAt: null });
+    entreesBase = [e];
+    configServeur = configAvecDelai(7);
+    const suivi = creerSuiviPassages();
+    reponsesTwitch.streams = { status: 500, corps: null };
+    await sansBruit(() => suivi.passage(m.bot));
+    reponsesTwitch.streams = { corps: { data: [fluxEnLive()] } };
+    await suivi.passage(m.bot);
+    assert.strictEqual(m.salon.envois.length, 0, "le live était déjà en cours au démarrage");
+    assert.strictEqual(e.isLive, true);
+  });
+  await test("passage complet : un live qui commence ensuite est annoncé", async () => {
+    const m = monde({ aLeRole: false });
+    const e = entree({ isLive: false, lastLiveAt: null });
+    entreesBase = [e];
+    configServeur = configAvecDelai(7);
+    const suivi = creerSuiviPassages();
+    await suivi.passage(m.bot); // tout le monde est hors ligne : réponse complète, la phase de démarrage prend fin
+    reponsesTwitch.streams = { corps: { data: [fluxEnLive()] } };
+    await suivi.passage(m.bot);
+    assert.strictEqual(m.salon.envois.length, 1);
+    assert.strictEqual(e.isLive, true);
+  });
+  await test("API muette au démarrage : après 10 minutes, les annonces reprennent", async () => {
+    const m = monde({ aLeRole: false });
+    const e = entree({ isLive: false, lastLiveAt: null });
+    entreesBase = [e];
+    configServeur = configAvecDelai(7);
+    const debut = Date.now();
+    const suivi = creerSuiviPassages(debut);
+    reponsesTwitch.streams = { status: 500, corps: null };
+    await sansBruit(() => suivi.passage(m.bot, debut));
+    reponsesTwitch.streams = { corps: { data: [fluxEnLive()] } };
+    await suivi.passage(m.bot, debut + 11 * 60 * 1000);
+    assert.strictEqual(m.salon.envois.length, 1);
+  });
+  await test("deux passages demandés en même temps : un seul s'exécute", async () => {
+    const m = monde({ aLeRole: false });
+    const e = entree({ isLive: true, lastLiveAt: null });
+    entreesBase = [e];
+    configServeur = configAvecDelai(7);
+    reponsesTwitch.streams = { corps: { data: [fluxEnLive()] } };
+    const fetchOriginal = globalThis.fetch;
+    let interrogations = 0;
+    globalThis.fetch = async (url, options) => {
+      if (new URL(url).searchParams.has("user_login")) interrogations++;
+      await new Promise((attente) => setTimeout(attente, 20));
+      return fetchOriginal(url, options);
+    };
+    try {
+      const suivi = creerSuiviPassages();
+      await Promise.all([suivi.passage(m.bot), suivi.passage(m.bot)]);
+    } finally {
+      globalThis.fetch = fetchOriginal;
+    }
+    assert.strictEqual(interrogations, 1, "le second passage ne se lance pas pendant le premier");
   });
 
   if (echecs > 0) {
