@@ -41,9 +41,10 @@ const { gererBoutique } = require("../utils/boutique");
 const { libererMutesEchus, NOM_ROLE_MUTED } = require("../utils/mutes");
 const CommandePersonnalisee = require("../models/commandesPersonnalisees");
 const NotificationVideo = require("../models/notificationsVideo");
+const EquipeTwitch = require("../models/equipeTwitch");
 const { ajouterCommande, supprimerCommande } = require("../utils/commandesPersonnalisees");
 
-const MODELES = [User, Boutique, Warning, SessionPlanifiee, CommandePersonnalisee, NotificationVideo];
+const MODELES = [User, Boutique, Warning, SessionPlanifiee, CommandePersonnalisee, NotificationVideo, EquipeTwitch];
 const tests = [];
 const test = (nom, fonction) => tests.push({ nom, fonction });
 
@@ -303,6 +304,15 @@ test("Notifications vidéo : un abonnement est unique par serveur, plateforme et
   // Même identifiant sur une autre plateforme : un autre abonnement.
   await NotificationVideo.collection.insertOne(abonnement("youtube"));
   assert.strictEqual(await NotificationVideo.countDocuments({ serverID: SERVEUR }), 2);
+});
+
+test("Équipes Twitch : une équipe n'est suivie qu'une fois par serveur", async () => {
+  const equipe = { equipe: "livecoders", salonID: "C1", membres: [], annonces: [], initialisee: false };
+  await EquipeTwitch.collection.insertOne({ ...equipe, serverID: SERVEUR });
+  await assert.rejects(EquipeTwitch.collection.insertOne({ ...equipe, serverID: SERVEUR }));
+  // Une autre serveur peut suivre la même équipe.
+  await EquipeTwitch.collection.insertOne({ ...equipe, serverID: `${SERVEUR}-autre` });
+  assert.strictEqual(await EquipeTwitch.countDocuments({ equipe: "livecoders" }), 2);
 });
 
 // ---------------------------------------------------------------------------------------------------------------
