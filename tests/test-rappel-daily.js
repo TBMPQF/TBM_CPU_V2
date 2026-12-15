@@ -1,7 +1,8 @@
 "use strict";
 // Tests du rappel Daily (utils/taches.js) : un rappel par serveur et par jour, même avec deux documents pour un même
 // serveur ou deux passages simultanés. Une erreur d'envoi annule la réservation et la tentative reprend une heure plus
-// tard ; une erreur d'enregistrement après l'envoi ne fait pas republier. Le démarrage ne crée qu'un jeu de minuteries.
+// tard, sauf si le rappel est publié malgré l'erreur : il est alors retrouvé dans le salon, sans second envoi. Une erreur
+// d'enregistrement après l'envoi ne fait pas republier. Le démarrage ne crée qu'un jeu de minuteries.
 // Lancement : node tests/test-rappel-daily.js (depuis la racine du dépôt). Aucune base de données ni réseau : le modèle,
 // les tâches voisines et le salon Discord sont remplacés par des faux.
 const assert = require("assert");
@@ -12,6 +13,7 @@ const MINUTE = 60 * 1000;
 const HEURE = 60 * MINUTE;
 const JOUR = 24 * HEURE;
 const T0 = Date.parse("2026-12-06T10:00:00Z");
+const BOT_ID = "BOT";
 
 // Erreurs de la console : notées, pour que les échecs attendus restent silencieux.
 let journal = [];
@@ -115,11 +117,15 @@ function salonFaux(nom) {
     envois: [],
     supprimes: [],
     presents: new Set(),
+    publies: [],
     echec: false,
+    publieMalgreErreur: false, // envoi publié côté Discord, mais la réponse n'arrive pas
     guild: { name: `Serveur ${nom}`, iconURL: () => null },
   };
   salon.messages = {
     fetch: async (id) => {
+      // Forme « messages récents » (après un échec d'envoi) : les messages du bot encore présents dans le salon.
+      if (typeof id === "object") return new Map(salon.publies.filter((m) => salon.presents.has(m.id)).map((m) => [m.id, m]));
       if (!salon.presents.has(id)) return null;
       return {
         id,
@@ -131,10 +137,19 @@ function salonFaux(nom) {
     },
   };
   salon.send = async (contenu) => {
-    if (salon.echec) throw new Error("Discord indisponible");
+    if (salon.echec && !salon.publieMalgreErreur) throw new Error("Discord indisponible");
     const id = `M${++messagesEnvoyes}`;
+    const message = {
+      id,
+      author: { id: BOT_ID },
+      nonce: contenu.nonce,
+      embeds: contenu.embeds.map((embed) => embed.toJSON()),
+      createdTimestamp: Date.now(),
+    };
     salon.envois.push({ id, contenu });
     salon.presents.add(id);
+    salon.publies.push(message);
+    if (salon.echec) throw new Error("Discord indisponible : réponse perdue");
     return { id };
   };
   return salon;
@@ -149,6 +164,7 @@ function preparer() {
   salonS1 = salonFaux("S1");
   salonS2 = salonFaux("S2");
   bot = {
+    user: { id: BOT_ID },
     channels: {
       cache: new Map([
         ["DAILY1", salonS1],
@@ -258,6 +274,36 @@ async function test(nom, fonction) {
     await rappelDaily(bot, T0 + 6 * JOUR + 2 * HEURE);
     assert.strictEqual(salonS1.envois.length, 1);
     assert.ok(journal.some((ligne) => ligne.includes("enregistrement du rappel Daily")), journal.join("\n"));
+  });
+
+  process.stdout.write("Envoi en erreur alors que le rappel est publié\n");
+
+  await test("salon illisible après une erreur d'envoi : réservation annulée, comme avant la vérification", async () => {
+    salonS1.echec = true;
+    const lire = salonS1.messages.fetch;
+    salonS1.messages.fetch = async (id) => {
+      if (typeof id === "object") throw new Error("accès refusé");
+      return lire(id);
+    };
+    await rappelDaily(bot, T0 + 7 * JOUR);
+    assert.strictEqual(config("d1").dailyDernierEnvoi, null);
+    assert.strictEqual(salonS1.envois.length, 0);
+    assert.ok(journal.some((ligne) => ligne.includes("[DAILY] Rappel impossible pour le serveur S1")), journal.join("\n"));
+  });
+
+  await test("erreur d'envoi (réponse perdue) : le rappel publié est retrouvé, pas de second rappel", async () => {
+    salonS1.echec = true;
+    salonS1.publieMalgreErreur = true;
+    await rappelDaily(bot, T0 + 8 * JOUR);
+    assert.strictEqual(salonS1.envois.length, 1);
+    assert.strictEqual(config("d1").dailyDernierEnvoi.getTime(), T0 + 8 * JOUR); // réservation gardée
+    assert.strictEqual(config("d1").dailyMessageID, salonS1.envois[0].id); // identifiant enregistré pour le prochain rappel
+    salonS1.echec = false;
+    salonS1.publieMalgreErreur = false;
+    await rappelDaily(bot, T0 + 8 * JOUR + 10 * MINUTE);
+    await rappelDaily(bot, T0 + 8 * JOUR + 2 * HEURE);
+    assert.strictEqual(salonS1.envois.length, 1);
+    assert.ok(journal.some((ligne) => ligne.includes("Erreur après publication")), journal.join("\n"));
   });
 
   process.stdout.write("Démarrage\n");

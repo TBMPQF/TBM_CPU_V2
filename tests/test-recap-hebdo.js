@@ -1,7 +1,8 @@
 "use strict";
 // Tests du récapitulatif hebdomadaire (utils/recapHebdo.js) : créneau du dimanche soir à Paris, calcul du bilan,
 // publication une seule fois par semaine (y compris si deux vérifications se chevauchent), remise à zéro des
-// compteurs, nouvelle tentative après un échec d'envoi. Lancement : node tests/test-recap-hebdo.js (depuis la racine
+// compteurs, nouvelle tentative après un échec d'envoi (sans second bilan si le message est publié malgré l'erreur).
+// Lancement : node tests/test-recap-hebdo.js (depuis la racine
 // du dépôt). Aucune base de données ni réseau : les modèles et le salon Discord sont remplacés par des faux.
 const assert = require("assert");
 const path = require("path");
@@ -100,6 +101,7 @@ const { formaterVocal } = require(path.join(RACINE, "utils", "journalBoutique.js
 
 const DIMANCHE = new Date("2026-12-13T18:30:00Z"); // dimanche 19 h 30 à Paris (heure d'hiver)
 const DIX_MINUTES = 10 * 60 * 1000;
+const BOT_ID = "BOT";
 
 const CONFIGURATIONS = [
   { _id: "c1", serverID: "S1", AnnoucementChannelID: "ANN1", dernierRecap: null },
@@ -121,13 +123,26 @@ let salonS1;
 let salonS2;
 let bot;
 
-// Salon factice : les messages envoyés sont notés ; `echec` fait échouer l'envoi, comme une panne de Discord.
+// Salon factice : les messages envoyés sont notés ; `echec` fait échouer l'envoi, comme une panne de Discord, et
+// `publieMalgreErreur` fait qu'il réussit quand même côté Discord (la réponse est perdue).
 function salonFaux() {
-  const salon = { envois: [], echec: false };
+  const salon = { envois: [], publies: [], echec: false, publieMalgreErreur: false };
   salon.send = async (contenu) => {
-    if (salon.echec) throw new Error("Discord indisponible");
+    if (salon.echec && !salon.publieMalgreErreur) throw new Error("Discord indisponible");
+    const message = {
+      id: `R${salon.publies.length + 1}`,
+      author: { id: BOT_ID },
+      nonce: contenu.nonce,
+      embeds: contenu.embeds.map((embed) => embed.toJSON()),
+      createdTimestamp: Date.now(),
+    };
     salon.envois.push(contenu);
+    salon.publies.push(message);
+    if (salon.echec) throw new Error("Discord indisponible : réponse perdue");
+    return message;
   };
+  // Forme « messages récents », utilisée après un échec d'envoi.
+  salon.messages = { fetch: async () => new Map(salon.publies.map((m) => [m.id, m])) };
   return salon;
 }
 
@@ -141,6 +156,7 @@ function preparer() {
   salonS1 = salonFaux();
   salonS2 = salonFaux();
   bot = {
+    user: { id: BOT_ID },
     guilds: {
       cache: new Map([
         ["S1", { channels: { cache: new Map([["ANN1", salonS1]]) } }],
@@ -279,6 +295,33 @@ async function test(nom, fonction) {
     await verifierRecaps(bot, DIMANCHE);
     assert.strictEqual(config("S6").dernierRecap, null);
     assert.ok(journal.some((ligne) => ligne.includes("recap hebdo : serveur S6")), journal.join("\n"));
+  });
+
+  process.stdout.write("Envoi en erreur alors que le bilan est publié\n");
+
+  await test("salon illisible après une erreur d'envoi : semaine rendue, compteurs intacts", async () => {
+    salonS1.echec = true;
+    salonS1.messages.fetch = async () => {
+      throw new Error("accès refusé");
+    };
+    await verifierRecaps(bot, DIMANCHE);
+    assert.strictEqual(config("S1").dernierRecap, null);
+    assert.strictEqual(membre("A").semaineMessages, 10);
+    assert.ok(journal.some((ligne) => ligne.includes("recap hebdo : serveur S1")), journal.join("\n"));
+  });
+
+  await test("erreur d'envoi (réponse perdue) : le bilan publié est retrouvé, pas de second bilan, compteurs remis à zéro", async () => {
+    salonS1.echec = true;
+    salonS1.publieMalgreErreur = true;
+    await verifierRecaps(bot, DIMANCHE);
+    assert.strictEqual(salonS1.envois.length, 1);
+    assert.strictEqual(config("S1").dernierRecap, "2026-12-13"); // semaine gardée
+    assert.strictEqual(membre("A").semaineMessages, 0);
+    salonS1.echec = false;
+    salonS1.publieMalgreErreur = false;
+    await verifierRecaps(bot, new Date(DIMANCHE.getTime() + DIX_MINUTES));
+    assert.strictEqual(salonS1.envois.length, 1);
+    assert.ok(journal.some((ligne) => ligne.includes("Erreur après publication")), journal.join("\n"));
   });
 
   process.stdout.write("Créneau fermé et minuteur\n");

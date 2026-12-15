@@ -2,13 +2,15 @@
 // reçoit le bilan de la semaine (messages, vocal, XP), puis les compteurs repartent de zéro.
 // Une seule publication par serveur et par semaine : la semaine est réservée dans ServerConfig.dernierRecap avant l'envoi,
 // par une écriture conditionnelle sur le document. Si l'envoi échoue, la réservation est annulée et la prochaine vérification
-// réessaie. Si un serveur a deux documents ServerConfig, seul le plus ancien sert : il n'est publié qu'une fois.
+// réessaie, sauf si le bilan est déjà dans le salon (envoyerVerifie). Si un serveur a deux documents ServerConfig,
+// seul le plus ancien sert : il n'est publié qu'une fois.
 const { EmbedBuilder } = require("discord.js");
 const ServerConfig = require("../models/serverConfig");
 const User = require("../models/experience");
 const { journaliserErreur } = require("./erreurs");
 const { uneConfigParServeur } = require("./configsServeur");
 const { nonceEnvoi } = require("./nonceEnvoi");
+const { envoyerVerifie } = require("./envoiVerifie");
 const { formaterVocal } = require("./journalBoutique");
 
 const FUSEAU = "Europe/Paris";
@@ -100,15 +102,16 @@ async function publierRecapServeur(bot, config, cle) {
     const salon = bot.guilds.cache.get(config.serverID)?.channels.cache.get(config.AnnoucementChannelID);
     if (!salon) throw new Error("salon des annonces introuvable");
     const bilan = await bilanDuServeur(config.serverID);
-    // Nonce propre à la semaine : une nouvelle tentative d'envoi ne publie pas le bilan une seconde fois.
-    await salon.send({
-      embeds: [construireEmbedRecap(bilan, cle)],
-      nonce: nonceEnvoi("recap", config.serverID, cle),
-      enforceNonce: true,
-    });
+    const embed = construireEmbedRecap(bilan, cle);
+    // Nonce propre à la semaine : une nouvelle tentative d'envoi ne publie pas le bilan une seconde fois. Si l'envoi échoue
+    // alors que le bilan est publié, envoyerVerifie le retrouve dans le salon : la semaine reste réservée.
+    await envoyerVerifie(
+      salon,
+      { embeds: [embed], nonce: nonceEnvoi("recap", config.serverID, cle), enforceNonce: true },
+      { botID: bot.user.id, correspond: (message) => message.embeds?.[0]?.title === embed.data.title }
+    );
   } catch (erreur) {
-    // Échec : la semaine est rendue et la prochaine vérification réessaie. Si Discord a reçu le message malgré l'erreur,
-    // il peut alors être publié une seconde fois.
+    // Échec, et bilan absent du salon : la semaine est rendue et la prochaine vérification réessaie.
     await ServerConfig.updateOne(
       { _id: config._id, dernierRecap: cle },
       { $set: { dernierRecap: avant.dernierRecap ?? null } }
