@@ -8,6 +8,7 @@ const TwitchStreamers = require('./models/TwitchStreamers');
 const ServerConfig    = require("./models/serverConfig");
 const { delaiInactiviteJours, doitExpirerAnnonce } = require("./utils/twitchInactivite");
 const { rafraichirMembresEquipes, loginsDesEquipes, passageEquipes, lireReponseEquipe } = require("./utils/equipesTwitch");
+const { creerGestionnaireEventSub } = require("./utils/eventsubTwitch");
 const TWITCH_TOKEN_URL = 'https://id.twitch.tv/oauth2/token';
 const TWITCH_BASE_API  = 'https://api.twitch.tv/helix';
 const CHECK_INTERVAL   = 60 * 1000;
@@ -600,6 +601,28 @@ function creerSuiviPassages(debut = Date.now()) {
   };
 }
 
+// EventSub WebSocket (utils/eventsubTwitch.js) : une notification de passage en direct appelle `signal`, qui lance un
+// passage tout de suite. Le jeton et l'état sont en base, le modèle est chargé ici pour que les tests n'en dépendent pas.
+function demarrerEventSubTwitch(signal) {
+  const JetonEventSub = require("./models/jetonEventSubTwitch");
+  const gestionnaire = creerGestionnaireEventSub({
+    clientId,
+    clientSecret,
+    requete: requeteJson,
+    jetons: {
+      lire: async () => (await JetonEventSub.findOne({ cle: "principal" }).lean())?.refreshToken ?? null,
+      enregistrer: (refreshToken) => JetonEventSub.updateOne(
+        { cle: "principal" },
+        { $set: { refreshToken, misAJourLe: new Date() } },
+        { upsert: true },
+      ),
+    },
+    loginsSuivis: () => TwitchStreamers.distinct("twitchUsername"),
+    signal,
+  });
+  gestionnaire.demarrer().catch(journaliserErreur("twitch : EventSub"));
+}
+
 // Lancé depuis l'événement ready : un second appel ne crée pas un second suivi (donc pas de passages en parallèle).
 let suiviLance = false;
 async function startTwitchCheck(bot) {
@@ -612,6 +635,11 @@ async function startTwitchCheck(bot) {
   setInterval(() => {
     suivi.passage(bot).catch(journaliserErreur("twitch : passage"));
   }, CHECK_INTERVAL);
+
+  // Désactivé tant que config.twitch.eventsub n'est pas true (voir README, section EventSub).
+  if (config.twitch.eventsub === true) {
+    demarrerEventSubTwitch(() => suivi.passage(bot).catch(journaliserErreur("twitch : passage (EventSub)")));
+  }
 }
 
 module.exports = { startTwitchCheck, checkMultipleStreamers, handleStreamerOffline, verifierMessageLive, creerSuiviPassages, lireEquipeTwitch };

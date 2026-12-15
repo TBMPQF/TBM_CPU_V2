@@ -19,6 +19,24 @@ Si les logs affichent `[MUSIC] … pas un robot`, YouTube refuse les requêtes d
 - Dans Portainer, ajouter la variable `YTDLP_COOKIES` avec le chemin du fichier dans le conteneur, puis cocher « Re-pull image and redeploy ».
 - Au démarrage, les logs affichent `[MUSIC] Test de recherche ytsearch : OK` quand la recherche répond.
 
+## EventSub Twitch (désactivé par défaut)
+
+Twitch peut prévenir le bot par WebSocket (EventSub) dès qu'un streamer passe en direct : le bot lance alors un passage tout de suite, au lieu d'attendre le suivant (60 s). Le polling reste en place et couvre tous les streamers.
+
+Limites Twitch : le WebSocket exige un jeton utilisateur, et le coût des abonnements `stream.online` est plafonné à 10 pour un compte qui n'a pas autorisé l'app. Au-delà, les streamers restent suivis par le polling seul.
+
+Activation :
+
+1. Autoriser le compte Twitch du bot (une fois) :
+
+   ```bash
+   docker exec -it <conteneur> node scripts/autoriser-twitch-eventsub.js
+   ```
+
+2. Ajouter `"eventsub": true` dans le bloc `twitch` de `config.json`, puis redémarrer le bot.
+
+Le refresh_token est gardé dans la collection `Jeton EventSub Twitch`. Twitch le laisse expirer après 30 jours sans usage : si l'activation tarde, relance le script avant de passer le réglage à `true`.
+
 ## Tests
 Les tests simulent yt-dlp, Discord et MongoDB : ils ne demandent ni connexion ni `config.json`. Ils ont besoin de `ffmpeg` dans le PATH.
 
