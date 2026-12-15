@@ -1,4 +1,4 @@
-FROM node:24.12.0-alpine AS dependencies
+FROM node:24.24.0-alpine AS dependencies
 
 WORKDIR /data
 
@@ -8,7 +8,7 @@ COPY package.json package-lock.json ./
 RUN apk add --no-cache build-base python3 && \
     npm ci --omit=dev --no-audit --no-fund
 
-FROM node:24.12.0-alpine
+FROM node:24.24.0-alpine
 
 # Etiquette de l'image
 LABEL maintainer="TBMPQF"
