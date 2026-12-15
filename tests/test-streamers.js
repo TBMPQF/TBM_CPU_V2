@@ -140,6 +140,11 @@ function ilYA(jours) {
   return new Date(Date.now() - jours * JOUR);
 }
 
+// Un flux Twitch en direct, tel que l'API le renvoie.
+function fluxEnLive() {
+  return { user_login: "tbm", user_name: "Tbm", title: "Partie", game_id: "1", viewer_count: 5, started_at: new Date().toISOString() };
+}
+
 // Silence les erreurs écrites pendant un cas où l'erreur est attendue (API en panne).
 async function sansBruit(fn) {
   const erreurOriginale = console.error;
@@ -330,6 +335,35 @@ async function test(nom, fn) {
     assert.strictEqual(e.isLive, false);
     assert.ok(Math.abs(Date.now() - e.lastLiveAt.getTime()) < 60 * 1000, "lastLiveAt doit être la fin du live");
     assert.deepStrictEqual(m.journal, ["edition:msg1"]);
+  });
+
+  // Démarrage pendant un live, et rôle absent pendant le live
+  await test("démarrage : streamer déjà en live (bot éteint) → le rôle est donné au passage suivant", async () => {
+    const m = monde({ aLeRole: false });
+    const e = entree({ isLive: false, lastLiveAt: null });
+    reponsesTwitch.streams = { corps: { data: [fluxEnLive()] } };
+    await passageComplet(m, e, configAvecDelai(7));
+    assert.strictEqual(e.isLive, true, "le passage de démarrage marque le live");
+    assert.ok(!m.membre.roles.cache.has("r1"), "pas de rôle au premier passage");
+    assert.deepStrictEqual(m.journal, []);
+    await passageComplet(m, e, configAvecDelai(7));
+    assert.ok(m.membre.roles.cache.has("r1"), "le rôle doit être donné pendant le live");
+    assert.ok(m.journal.includes("ajout:r1"));
+  });
+  await test("en live, membre sans rôle (absent au moment de l'annonce) : le rôle est rétabli", async () => {
+    const m = monde({ aLeRole: false });
+    const e = entree({ isLive: true, lastLiveAt: null });
+    reponsesTwitch.streams = { corps: { data: [fluxEnLive()] } };
+    await passageComplet(m, e, configAvecDelai(7));
+    assert.ok(m.membre.roles.cache.has("r1"));
+    assert.ok(m.journal.includes("ajout:r1"));
+  });
+  await test("en live, membre absent du serveur : pas d'erreur, pas de rôle ajouté", async () => {
+    const m = monde({ membrePresent: false });
+    const e = entree({ isLive: true, lastLiveAt: null });
+    reponsesTwitch.streams = { corps: { data: [fluxEnLive()] } };
+    await passageComplet(m, e, configAvecDelai(7));
+    assert.ok(!m.journal.some((action) => action.startsWith("ajout")));
   });
 
   if (echecs > 0) {

@@ -165,6 +165,13 @@ async function retirerRoleLive(member, guild, serverConfig) {
   await setLiveRole(member, liveRole, false);
 }
 
+// Le rôle streamer est donné tant que le streamer est en live. Sans effet si le membre l'a déjà.
+async function donnerRoleLive(member, guild, serverConfig) {
+  if (!member) return;
+  const liveRole = await resolveLiveRole(guild, serverConfig);
+  await setLiveRole(member, liveRole, true);
+}
+
 async function initializeStreamers(serverID) {
   const streamersFromDB = await TwitchStreamers.find({ serverID });
   return streamersFromDB.map(s => ({
@@ -446,12 +453,15 @@ async function checkMultipleStreamers(bot, serverID) {
       if (!isFirstScan) {
         await handleStreamerLive(streamData, streamerEntry, member, channel, streamerData, bot, serverConfig);
       } else {
+        // Démarrage : le live a commencé pendant que le bot était éteint. Pas d'annonce ; le rôle est donné au passage suivant.
         streamerEntry.isLive = true;
         streamerEntry.startedAt = new Date(streamData.started_at);
         streamerEntry.peakViewersCount = streamData.viewer_count || 0; // un nouveau live repart du nombre de spectateurs actuel
         await streamerEntry.save();
       }
     } else {
+      // Le rôle est donné à chaque passage pendant le live : ça couvre le démarrage et un membre absent du cache à l'annonce.
+      await donnerRoleLive(member, guild, serverConfig);
       // Le début du live est celui annoncé par Twitch : si la date manque en base, on la complète.
       if (!streamerEntry.startedAt) {
         streamerEntry.startedAt = new Date(streamData.started_at || Date.now());
