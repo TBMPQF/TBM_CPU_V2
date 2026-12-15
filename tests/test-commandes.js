@@ -1,18 +1,35 @@
-// Descriptions des commandes slash : Discord refuse une description de plus de 100 caractères. Le chargeur
-// (handlers/loaders/loadSlashCommands.js) s'arrête alors et ne republie plus aucune commande au démarrage.
-// Ce test lit les descriptions des fichiers de commandes et les fait valider par discord.js, comme le fait le chargeur.
+// Commandes slash et démarrage. Chaque commande de commands/ doit être acceptée par discord.js (nom, description,
+// options), comme le fait le chargeur au démarrage. Les fichiers sont évalués sans les dépendances du dépôt (base,
+// configuration, utilitaires) : seuls discord.js et path sont réels.
 const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
-const { SlashCommandBuilder } = require("discord.js");
+const vm = require("vm");
+const { Collection } = require("discord.js");
+const chargerCommandes = require("../handlers/loaders/loadSlashCommands");
+const { enregistrerCommandesRepubliees, enregistrerEchecCommandes } = require("../utils/demarrage");
+const { reponseSante } = require("../utils/sante");
 
 const RACINE = path.join(__dirname, "..");
+const { construireCommande } = chargerCommandes;
 
-// `description: "…"` (commandes et options) et `setDescription("…")`, avec guillemets doubles ou simples.
-const MOTIFS = [
-  /description:\s*(["'])((?:(?!\1)[^\\]|\\.)*)\1/g,
-  /setDescription\(\s*(["'])((?:(?!\1)[^\\]|\\.)*)\1/g,
-];
+// Dépendance remplacée par un faux qui accepte tout : une définition de commande ne s'en sert qu'à l'exécution.
+const faux = new Proxy(function () {}, { get: () => faux, apply: () => faux, construct: () => faux });
+
+function dependance(nom) {
+  return nom === "discord.js" || nom === "path" ? require(nom) : faux;
+}
+
+// Évalue un fichier de commande comme Node le ferait, avec les dépendances ci-dessus.
+function definitionDe(fichier) {
+  const module = { exports: {} };
+  const enveloppe = vm.runInThisContext(
+    `(function (exports, require, module, __filename, __dirname) {${fs.readFileSync(fichier, "utf8")}\n})`,
+    { filename: fichier }
+  );
+  enveloppe(module.exports, dependance, module, fichier, path.dirname(fichier));
+  return module.exports;
+}
 
 function fichiersJs(dossier) {
   return fs.readdirSync(dossier, { withFileTypes: true }).flatMap((entree) => {
@@ -22,23 +39,19 @@ function fichiersJs(dossier) {
   });
 }
 
-function descriptionsDesCommandes() {
-  const trouvees = [];
-  for (const fichier of fichiersJs(path.join(RACINE, "commands"))) {
-    const texte = fs.readFileSync(fichier, "utf8");
-    for (const motif of MOTIFS) {
-      for (const m of texte.matchAll(motif)) {
-        trouvees.push({ fichier: path.relative(RACINE, fichier), valeur: m[2].replace(/\\(.)/g, "$1") });
-      }
-    }
-  }
-  return trouvees;
-}
+const commandeValide = (surcharge = {}) => ({
+  name: "essai",
+  description: "Une commande d'essai",
+  dm: false,
+  permission: "Aucune",
+  options: [],
+  ...surcharge,
+});
 
 let echecs = 0;
-function test(nom, fonction) {
+async function test(nom, fonction) {
   try {
-    fonction();
+    await fonction();
     process.stdout.write(`  ✔ ${nom}\n`);
   } catch (erreur) {
     echecs++;
@@ -46,38 +59,83 @@ function test(nom, fonction) {
   }
 }
 
-process.stdout.write("Descriptions des commandes\n");
+(async () => {
+  process.stdout.write("Commandes de commands/\n");
 
-test("le validateur de discord.js refuse 101 caractères et accepte 100", () => {
-  assert.throws(() => new SlashCommandBuilder().setDescription("x".repeat(101)));
-  assert.doesNotThrow(() => new SlashCommandBuilder().setDescription("x".repeat(100)));
-});
-
-const trouvees = descriptionsDesCommandes();
-
-test("les descriptions des commandes sont lues (sinon le test ne vérifie rien)", () => {
-  assert.ok(trouvees.length > 0, "aucune description trouvée dans commands/");
-});
-
-test("chaque description est acceptée par discord.js (100 caractères au plus)", () => {
-  const refusees = trouvees.filter(({ valeur }) => {
+  const charges = [];
+  const erreursDeChargement = [];
+  for (const fichier of fichiersJs(path.join(RACINE, "commands"))) {
     try {
-      new SlashCommandBuilder().setDescription(valeur);
-      return false;
-    } catch {
-      return true;
+      const definition = definitionDe(fichier);
+      if (definition && typeof definition.name === "string") {
+        charges.push({ fichier: path.relative(RACINE, fichier), definition });
+      }
+    } catch (erreur) {
+      erreursDeChargement.push(`${path.relative(RACINE, fichier)} : ${erreur.message}`);
     }
-  });
-  assert.deepStrictEqual(
-    refusees.map(({ fichier, valeur }) => `${fichier} : ${valeur.length} caractères`),
-    [],
-    "descriptions refusées par discord.js"
-  );
-});
+  }
 
-if (echecs) {
-  process.stderr.write(`\n${echecs} test(s) en échec\n`);
-  process.exitCode = 1;
-} else {
-  process.stdout.write("\nTous les tests des commandes passent\n");
-}
+  await test("les fichiers de commands/ se chargent sans leurs dépendances, et il y en a", () => {
+    assert.deepStrictEqual(erreursDeChargement, []);
+    assert.ok(charges.length > 0, "aucune commande trouvée dans commands/");
+  });
+
+  await test("chaque commande est acceptée par discord.js : nom, description et options", () => {
+    const refusees = [];
+    for (const { fichier, definition } of charges) {
+      try {
+        construireCommande(definition);
+      } catch (erreur) {
+        refusees.push(`${fichier} (« ${definition.name} ») : ${erreur.message}`);
+      }
+    }
+    assert.deepStrictEqual(refusees, [], "commandes refusées par discord.js");
+  });
+
+  process.stdout.write("Chargeur\n");
+
+  await test("le validateur refuse une description de 101 caractères, y compris celle d'une option", () => {
+    assert.throws(() => construireCommande(commandeValide({ description: "x".repeat(101) })));
+    assert.throws(() =>
+      construireCommande(commandeValide({ options: [{ type: 3, name: "texte", description: "x".repeat(101), required: false }] }))
+    );
+    assert.doesNotThrow(() => construireCommande(commandeValide({ description: "x".repeat(100) })));
+  });
+
+  await test("une commande invalide : rien n'est republié, et l'erreur nomme la commande", async () => {
+    const bot = {
+      commands: new Collection([
+        ["ok", commandeValide()],
+        ["trop-longue", commandeValide({ name: "trop-longue", description: "x".repeat(101) })],
+      ]),
+      token: "jeton-factice",
+      user: { id: "1" },
+    };
+    await assert.rejects(
+      chargerCommandes(bot),
+      (erreur) => erreur.message.includes("« trop-longue »") && erreur.message.includes("aucune republiée")
+    );
+  });
+
+  process.stdout.write("Health check\n");
+
+  await test("/health : 503 si les commandes n'ont pas été republiées, 200 une fois republiées", () => {
+    const bot = { isReady: () => true };
+    enregistrerEchecCommandes(new Error("commande refusée"));
+    assert.strictEqual(reponseSante(bot).code, 503);
+    enregistrerCommandesRepubliees(12);
+    assert.strictEqual(reponseSante(bot).code, 200);
+  });
+
+  await test("/health : 503 tant que le bot n'est pas connecté à Discord", () => {
+    enregistrerCommandesRepubliees(12);
+    assert.strictEqual(reponseSante({ isReady: () => false }).code, 503);
+  });
+
+  if (echecs) {
+    process.stderr.write(`\n${echecs} test(s) en échec\n`);
+    process.exitCode = 1;
+  } else {
+    process.stdout.write("\nTous les tests des commandes passent\n");
+  }
+})();

@@ -18,7 +18,8 @@ const { startTwitchCheck } = require('../twitch');
 const { networkInterfaces, hostname } = require("os");
 const { startComplianceTicker } = require("../utils/complianceTicker");
 const ApexStats = require("../models/apexStats");
-const { demarrerTaches } = require("../utils/taches");
+const { demarrerTaches, publierRapportErreursMaintenant } = require("../utils/taches");
+const { enregistrerCommandesRepubliees, enregistrerEchecCommandes } = require("../utils/demarrage");
 const { demarrerEcheances } = require("../utils/echeances");
 const { demarrerActivite } = require("../utils/activite");
 const { demarrerSuiviMinecraft } = require("../utils/minecraft");
@@ -214,7 +215,14 @@ module.exports = {
     }
 
     await resetMusicMessage(serverId);
-    loadSlashCommands(bot);
+    loadSlashCommands(bot)
+      .then((nombre) => enregistrerCommandesRepubliees(nombre))
+      .catch((erreur) => {
+        // Les commandes ne sont pas republiées : /health le signale, et le rapport d'erreurs part tout de suite.
+        enregistrerEchecCommandes(erreur);
+        console.error("[COMMANDES] Republication impossible au démarrage :", erreur);
+        publierRapportErreursMaintenant(bot).catch(journaliserErreur("commandes : rapport d'erreurs immédiat"));
+      });
     //Donne l'heure Française
     function formatTwoDigits(num) {
       return num < 10 ? `0${num}` : num.toString();

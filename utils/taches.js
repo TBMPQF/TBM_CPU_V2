@@ -133,8 +133,9 @@ async function faitSaviezVous(bot, maintenant = Date.now()) {
 }
 
 // Rapport d'erreurs toutes les 5 heures, dans le fil ERROR du salon Log de chaque serveur configuré.
-async function rapportErreurs(bot, maintenant = Date.now()) {
-  if (maintenant - dernierRapportErreurs < DELAI_RAPPORT_ERREURS_MS) return;
+// `forcer` : publie sans attendre les 5 heures (utilisé quand le démarrage échoue).
+async function rapportErreurs(bot, maintenant = Date.now(), forcer = false) {
+  if (!forcer && maintenant - dernierRapportErreurs < DELAI_RAPPORT_ERREURS_MS) return;
   dernierRapportErreurs = maintenant;
 
   // Les erreurs sont vidées une seule fois : chaque serveur reçoit le même rapport.
@@ -226,4 +227,9 @@ function demarrerTaches(bot) {
   return minuterie;
 }
 
-module.exports = { demarrerTaches, rappelDaily, faitSaviezVous, rapportErreurs };
+// Publie le rapport d'erreurs tout de suite, dans le fil ERROR de chaque serveur configuré (au démarrage, en cas d'échec).
+function publierRapportErreursMaintenant(bot) {
+  return rapportErreurs(bot, Date.now(), true);
+}
+
+module.exports = { demarrerTaches, rappelDaily, faitSaviezVous, rapportErreurs, publierRapportErreursMaintenant };
