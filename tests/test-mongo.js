@@ -252,6 +252,29 @@ test("Mutes : une nouvelle sanction posée pendant le passage n'est pas effacée
   assert.strictEqual(restant.muteEnd.getTime(), nouvelleFin.getTime());
 });
 
+// returnDocument remplace l'option new (dépréciée depuis Mongoose 9.2) : vérifié sur une vraie base.
+test("Atomique : returnDocument 'after' renvoie le document mis à jour, 'before' l'ancien", async () => {
+  await User.create({ userID: "u1", username: "Un", serverID: SERVEUR, serverName: "Serveur", xp: 5 });
+  const filtre = { userID: "u1", serverID: SERVEUR };
+  const apres = await User.findOneAndUpdate(filtre, { $inc: { xp: 10 } }, { returnDocument: "after" });
+  assert.strictEqual(apres.xp, 15, "after : la valeur après la mise à jour");
+  const avant = await User.findOneAndUpdate(filtre, { $inc: { xp: 10 } }, { returnDocument: "before" });
+  assert.strictEqual(avant.xp, 15, "before : la valeur avant la mise à jour");
+  const relu = await User.findOne(filtre).lean();
+  assert.strictEqual(relu.xp, 25);
+});
+
+test("Atomique : upsert avec returnDocument 'after' renvoie le document créé", async () => {
+  const cree = await User.findOneAndUpdate(
+    { userID: "u2", serverID: SERVEUR },
+    { $set: { username: "Deux", serverName: "Serveur" } },
+    { upsert: true, returnDocument: "after", setDefaultsOnInsert: true },
+  );
+  assert.ok(cree, "le document créé est renvoyé");
+  assert.strictEqual(cree.userID, "u2");
+  assert.strictEqual(cree.xp, 0, "la valeur par défaut est appliquée à la création");
+});
+
 test("Sauvegarde : l'export d'une vraie base relit le même document, identifiant et types compris", async () => {
   const dossier = fs.mkdtempSync(path.join(os.tmpdir(), "sauvegarde-mongo-"));
   try {

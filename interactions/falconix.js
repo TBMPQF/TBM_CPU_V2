@@ -73,7 +73,7 @@ async function basculerFalconixServeur(interaction) {
   const miseAJour = await ServerConfig.findOneAndUpdate(
     { serverID },
     { $set: { falconixActif: !falconixActifPour(actuel) } },
-    { upsert: true, new: true }
+    { upsert: true, returnDocument: 'after' }
   );
   // Écrit d'abord, puis oublie la valeur gardée : boutique, gains et /rank tiennent compte du nouveau réglage tout de suite.
   invaliderConfigServeur(serverID);
@@ -150,7 +150,7 @@ async function enregistrerMontantFalconix(interaction) {
   const ajout = sens === "ajouter";
   const filtre = ajout ? { serverID, userID: membreID } : { serverID, userID: membreID, falconix: { $gte: montant } };
   const variation = ajout ? montant : -montant;
-  const apres = await User.findOneAndUpdate(filtre, { $inc: { falconix: variation } }, { new: true });
+  const apres = await User.findOneAndUpdate(filtre, { $inc: { falconix: variation } }, { returnDocument: 'after' });
   if (!apres) {
     return interaction.reply({
       content: ajout

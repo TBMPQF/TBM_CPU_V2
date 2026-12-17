@@ -289,7 +289,7 @@ async function acheter(interaction, bot) {
   const debite = await User.findOneAndUpdate(
     { userID: membreID, serverID, falconix: { $gte: prix }, ...conditionAchat(article, maintenant) },
     miseAJourAchat(article, { achatLe: maintenant, expireLe, prix }),
-    { new: true }
+    { returnDocument: 'after' }
   );
   if (!debite) {
     await restituerStock(article, serverID);

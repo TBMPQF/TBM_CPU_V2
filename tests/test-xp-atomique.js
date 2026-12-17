@@ -163,7 +163,7 @@ function collectionFactice() {
       if (trouve) {
         const avant = cloner(trouve);
         appliquerMaj(trouve, maj);
-        resultat = options.new ? cloner(trouve) : avant;
+        resultat = options.returnDocument === 'after' ? cloner(trouve) : avant;
       }
       apresLecture();
       return resultat;

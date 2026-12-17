@@ -15,7 +15,7 @@ async function enregistrerEntree({ userId, guildId, userName, guildName }, entre
   if (compte) modification.$inc = { warnings: compte };
   return Warning.findOneAndUpdate({ userId, guildId }, modification, {
     upsert: true,
-    new: true,
+    returnDocument: 'after',
     setDefaultsOnInsert: true,
   });
 }

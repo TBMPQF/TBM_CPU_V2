@@ -32,7 +32,7 @@ function intervalleAleatoire(min, max) {
 async function ajouterXPUtilisateur(userId, guildId, xpAjouter, bot) {
   let user;
   try {
-    user = await User.findOneAndUpdate({ userID: userId, serverID: guildId }, { $inc: { xp: xpAjouter } }, { new: true });
+    user = await User.findOneAndUpdate({ userID: userId, serverID: guildId }, { $inc: { xp: xpAjouter } }, { returnDocument: 'after' });
   } catch (error) {
     console.error("[XP BINGO] Erreur lors de l'ajout des XP :", error);
     return false;
@@ -62,7 +62,7 @@ async function ajouterFalconixUtilisateur(userId, guildId, elapsedSeconds = 0, t
     const user = await User.findOneAndUpdate(
       { userID: userId, serverID: guildId },
       { $inc: { falconix: finalFalconix } },
-      { new: true }
+      { returnDocument: 'after' }
     );
     return user ? finalFalconix : null;
   } catch (error) {

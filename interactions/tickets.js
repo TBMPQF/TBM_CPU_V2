@@ -68,7 +68,7 @@ async function enregistrerSalonTickets(interaction) {
   await ServerConfig.findOneAndUpdate(
     { serverID: interaction.guild.id },
     { ticketChannelID: salon.id, ticketChannelName: salon.name },
-    { upsert: true, new: true }
+    { upsert: true, returnDocument: 'after' }
   );
   return interaction.update({ content: `🤘丨𝐋e salon pour les \`𝐓ickets\` a été mis à jour avec succès : **${salon.name}**.`, components: [] });
 }
@@ -100,7 +100,7 @@ async function enregistrerRoleTickets(interaction) {
   await ServerConfig.findOneAndUpdate(
     { serverID: interaction.guild.id },
     { ticketAdminRoleID: role.id, ticketAdminRoleName: role.name },
-    { upsert: true, new: true }
+    { upsert: true, returnDocument: 'after' }
   );
   return interaction.update({ content: `🤘丨𝐋e rôle \`𝐀dministrateur\` a été mis à jour avec succès : **${role.name}**.`, components: [] });
 }

@@ -161,7 +161,7 @@ async function rappelerSessions(bot, maintenant = Date.now()) {
     const reclamee = await SessionPlanifiee.findOneAndUpdate(
       { _id: session._id, rappelEnvoye: false, termine: false, "viens.0": { $exists: true } },
       { $set: { rappelEnvoye: true } },
-      { new: true }
+      { returnDocument: 'after' }
     );
     if (!reclamee) continue;
     await envoyerRappel(bot, reclamee).catch((erreur) => libererRappel(reclamee, erreur));
@@ -176,7 +176,7 @@ async function rappelerSessions(bot, maintenant = Date.now()) {
     const cloturee = await SessionPlanifiee.findOneAndUpdate(
       { _id: session._id, termine: false },
       { $set: { termine: true } },
-      { new: true }
+      { returnDocument: 'after' }
     );
     if (!cloturee) continue;
     await mettreAJourMessage(bot, cloturee).catch((erreur) => console.error("[SESSION] Clôture impossible :", erreur?.message ?? erreur));

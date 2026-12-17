@@ -66,11 +66,11 @@ function creerModeleFactice() {
         const cree = { ...DEFAUTS, userID: filtre.userID, serverID: filtre.serverID };
         docs.push(cree);
         appliquer(cree, maj, true);
-        return options.new ? { ...cree } : null;
+        return options.returnDocument === 'after' ? { ...cree } : null;
       }
       const avant = { ...doc };
       appliquer(doc, maj, false);
-      return options.new ? { ...doc } : avant;
+      return options.returnDocument === 'after' ? { ...doc } : avant;
     },
   };
 }

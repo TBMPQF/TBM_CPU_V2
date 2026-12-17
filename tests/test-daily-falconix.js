@@ -63,7 +63,7 @@ User.findOneAndUpdate = async (filtre, maj, options = {}) => {
   if (!fiche || !correspond(fiche, filtre)) return null;
   const avant = copie(fiche);
   appliquer(fiche, maj);
-  return options.new ? copie(fiche) : avant;
+  return options.returnDocument === 'after' ? copie(fiche) : avant;
 };
 ServerConfig.findOne = async () => (configuration ? { ...configuration } : null);
 ServerConfig.findOneAndUpdate = async (filtre, maj, options = {}) => {

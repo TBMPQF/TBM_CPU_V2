@@ -214,7 +214,7 @@ async function gererApexStats(interaction) {
           gameUsername: interaction.fields.getTextInputValue(INPUT_USERNAME)
         }
       },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: 'after' }
     );
     await fetchAndReplyApexStats(interaction, user);
     return true;

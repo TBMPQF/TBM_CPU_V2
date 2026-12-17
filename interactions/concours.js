@@ -128,7 +128,7 @@ async function participerConcours(interaction) {
     const mise = await Concours.findOneAndUpdate(
       { _id: concours._id, termine: false, finAt: { $gt: new Date() } },
       dejaInscrit ? { $pull: { participants: interaction.user.id } } : { $addToSet: { participants: interaction.user.id } },
-      { new: true }
+      { returnDocument: 'after' }
     );
     if (!mise) return await refuser(interaction, "🏁丨Ce concours est terminé.");
 
@@ -155,7 +155,7 @@ async function relancerTirage(interaction) {
     const mise = await Concours.findOneAndUpdate(
       { _id: concours._id },
       { $set: { gagnants: nouveaux }, $inc: { tirages: 1 } },
-      { new: true }
+      { returnDocument: 'after' }
     );
 
     await interaction.reply({

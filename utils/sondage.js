@@ -115,7 +115,7 @@ async function terminerSondagesEchus(bot, maintenant = Date.now()) {
   const echus = await Sondage.find({ termine: false, finAt: { $lte: new Date(maintenant) } }).limit(LIMITE_SONDAGES_ECHUS);
 
   for (const sondage of echus) {
-    const cloture = await Sondage.findOneAndUpdate({ _id: sondage._id, termine: false }, { $set: { termine: true } }, { new: true });
+    const cloture = await Sondage.findOneAndUpdate({ _id: sondage._id, termine: false }, { $set: { termine: true } }, { returnDocument: 'after' });
     if (!cloture) continue;
     await annoncerResultat(bot, cloture).catch((erreur) => console.error("[SONDAGE] Annonce impossible :", erreur?.message ?? erreur));
   }

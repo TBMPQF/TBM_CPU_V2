@@ -39,7 +39,7 @@ async function enregistrerAnniversaire(interaction) {
     await Anniversaire.findOneAndUpdate(
       { guildId: interaction.guildId, userId: interaction.user.id },
       { $set: { jour: date.jour, mois: date.mois } },
-      { upsert: true, new: true, setDefaultsOnInsert: true }
+      { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
     );
 
     const config = await ServerConfig.findOne({ serverID: interaction.guildId });

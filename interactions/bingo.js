@@ -183,7 +183,7 @@ async function activerBingo(interaction) {
       },
       $setOnInsert: { lastBingoTime: null, nextBingoTime: null }
     },
-    { upsert: true, new: true, setDefaultsOnInsert: true }
+    { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
   );
 
   const now = Date.now();
@@ -222,7 +222,7 @@ async function desactiverBingo(interaction) {
   await Bingo.findOneAndUpdate(
     { serverID: interaction.guild.id },
     { $set: { etat: ETAT_DB.INACTIF, nextBingoTime: null, serverName: interaction.guild.name } },
-    { upsert: true, new: true, setDefaultsOnInsert: true }
+    { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
   );
 
   const baseEmbed = interaction.message.embeds?.[0];
@@ -249,7 +249,7 @@ async function reinitialiserBingo(interaction) {
       etat: 'INACTIF', 
       nextBingoTime: null,
       bingoChannelName: null
-  }, { new: true }).then(updatedBingoConfig => {
+  }, { returnDocument: 'after' }).then(updatedBingoConfig => {
       if (updatedBingoConfig) {
           interaction.reply({content: '丨𝐋e \`𝐁ingo\` a été désactivé et le prochain temps de bingo enlevé.',  flags: MessageFlags.Ephemeral });
       } else {
@@ -264,7 +264,7 @@ async function reinitialiserBingo(interaction) {
   ServerConfig.findOneAndUpdate({ serverID: interaction.guild.id }, { 
       bingoChannelID: null, 
       bingoChannelName: null 
-  }, { new: true }).catch(error => {
+  }, { returnDocument: 'after' }).catch(error => {
       console.error('Erreur lors de la mise à jour de la configuration du serveur:', error);
   });
 }

@@ -117,7 +117,7 @@ async function voterSondage(interaction) {
     const mise = await Sondage.findOneAndUpdate(
       { _id: sondage._id, termine: false, finAt: { $gt: new Date() } },
       modification,
-      { new: true }
+      { returnDocument: 'after' }
     );
     if (!mise) return await refuser(interaction, "🏁丨Ce sondage est terminé.");
 

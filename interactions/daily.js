@@ -495,7 +495,7 @@ async function reclamerDailyXP(interaction, bot) {
   const reclame = await User.findOneAndUpdate(
     { serverID: interaction.guild.id, userID: interaction.user.id, lastDaily: lastClaim ?? null },
     { $set: miseAJour, $inc: incrementations },
-    { new: true }
+    { returnDocument: 'after' }
   );
   if (!reclame) {
     return interaction.reply({
@@ -688,7 +688,7 @@ async function payerRecuperationCarriere(interaction) {
         lastDaily: new Date(),
       },
     },
-    { new: true }
+    { returnDocument: 'after' }
   );
   if (!recuperee) {
     return interaction.editReply({ content: "𝐓on Daily a déjà été récupéré.", files: [], components: [] });
@@ -784,7 +784,7 @@ async function payerRecuperationFalconix(interaction) {
       $set: { consecutiveDaily: streakMiss, lostConsecutiveDaily: 0, malusDaily: malus, malusDuration, lastDaily: new Date() },
       $inc: debit,
     },
-    { new: true }
+    { returnDocument: 'after' }
   );
   if (!recuperee) {
     return interaction.editReply({ content: "𝐓on Daily a déjà été récupéré.", files: [], components: [] });
@@ -846,7 +846,7 @@ async function payerRecuperationFalconix(interaction) {
 
 async function annulerRecuperationDaily(interaction) {
   const filter = { userID: interaction.user.id, serverID: interaction.guild.id };
-  const updated = await User.findOneAndUpdate(filter, { $set: { lostConsecutiveDaily: 0 } }, { new: true });
+  const updated = await User.findOneAndUpdate(filter, { $set: { lostConsecutiveDaily: 0 } }, { returnDocument: 'after' });
   if (!updated) {
     console.error("Utilisateur non trouvé pour CANCEL_RECUPDAILY_BUTTON", filter);
     return interaction.reply({ content: "Utilisateur introuvable.", flags: MessageFlags.Ephemeral });
@@ -873,7 +873,7 @@ async function enregistrerSalonDaily(interaction) {
   await ServerConfig.findOneAndUpdate(
     { serverID: interaction.guild.id },
     { dailyChannelID: salon.id, dailyChannelName: salon.name },
-    { upsert: true, new: true }
+    { upsert: true, returnDocument: 'after' }
   );
   return interaction.update({ content: `🤘丨𝐋e salon pour le \`𝐃aily\` a été mis à jour avec succès : **${salon.name}**.`, components: [] });
 }
@@ -1002,7 +1002,7 @@ async function basculerFalconixDaily(interaction) {
   const miseAJour = await ServerConfig.findOneAndUpdate(
     { serverID: interaction.guild.id },
     { $set: { dailyFalconixActif: !actif } },
-    { upsert: true, new: true }
+    { upsert: true, returnDocument: 'after' }
   );
   return interaction.update(construireVueDaily(miseAJour));
 }
@@ -1047,7 +1047,7 @@ async function enregistrerTauxDaily(interaction) {
   const miseAJour = await ServerConfig.findOneAndUpdate(
     { serverID: interaction.guild.id },
     { $set: { dailyFalconixTaux: taux } },
-    { upsert: true, new: true }
+    { upsert: true, returnDocument: 'after' }
   );
   const vue = construireVueDaily(miseAJour);
   if (interaction.isFromMessage()) return interaction.update(vue);
