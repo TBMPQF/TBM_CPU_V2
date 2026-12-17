@@ -43,6 +43,7 @@ const CommandePersonnalisee = require("../models/commandesPersonnalisees");
 const NotificationVideo = require("../models/notificationsVideo");
 const EquipeTwitch = require("../models/equipeTwitch");
 const JetonEventSubTwitch = require("../models/jetonEventSubTwitch");
+const SearchMateMessage = require("../models/searchMate");
 const { ajouterCommande, supprimerCommande } = require("../utils/commandesPersonnalisees");
 
 const MODELES = [User, Boutique, Warning, SessionPlanifiee, CommandePersonnalisee, NotificationVideo, EquipeTwitch, JetonEventSubTwitch];
@@ -343,6 +344,17 @@ test("Jeton EventSub Twitch : un seul document « principal » (index unique sur
   await JetonEventSubTwitch.collection.insertOne({ cle: "principal", refreshToken: "r1", misAJourLe: new Date() });
   await assert.rejects(JetonEventSubTwitch.collection.insertOne({ cle: "principal", refreshToken: "r2", misAJourLe: new Date() }));
   assert.strictEqual(await JetonEventSubTwitch.countDocuments({}), 1);
+});
+
+test("Recherche Mate : une seule définition d'index sur createdAt, et c'est un TTL de 35 minutes", async () => {
+  const definitions = SearchMateMessage.schema.indexes().filter(([champs]) => "createdAt" in champs);
+  assert.strictEqual(definitions.length, 1, "une seule définition : un doublon empêche le TTL d'être créé");
+  assert.strictEqual(definitions[0][1].expireAfterSeconds, 35 * 60);
+
+  await SearchMateMessage.init();
+  const surCreatedAt = (await SearchMateMessage.collection.indexes()).filter((i) => i.key && i.key.createdAt === 1);
+  assert.strictEqual(surCreatedAt.length, 1);
+  assert.strictEqual(surCreatedAt[0].expireAfterSeconds, 35 * 60, "l'index en base expire après 35 minutes");
 });
 
 // ---------------------------------------------------------------------------------------------------------------
