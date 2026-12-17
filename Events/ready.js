@@ -2,9 +2,11 @@ const { journaliserErreur } = require("../utils/erreurs");
 const { EmbedBuilder, ChannelType, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require("discord.js");
 const Discord = require("discord.js");
 const loadSlashCommands = require("../handlers/loaders/loadSlashCommands");
+const { chargerCommandesPourServeur } = loadSlashCommands;
 const config = require("../config.json");
 const ServerConfig = require("../models/serverConfig");
 const ServerRole = require("../models/serverRole");
+const CommandesServeur = require("../models/commandesServeur");
 const User = require("../models/experience");
 const Music = require("../models/music")
 const SearchMateMessage = require('../models/searchMate');
@@ -15,11 +17,12 @@ const { restaurerSuiviVocal, initializeXpDistributionInterval } = require('../mo
 const { verifierEtLancerJeuxBingo } = require('../bingoFunctions');
 const fs = require('fs');
 const { startTwitchCheck } = require('../twitch');
+const { demarrerNotificationsVideo } = require("../utils/notificationsVideo");
 const { networkInterfaces, hostname } = require("os");
 const { startComplianceTicker } = require("../utils/complianceTicker");
 const ApexStats = require("../models/apexStats");
 const { demarrerTaches, publierRapportErreursMaintenant } = require("../utils/taches");
-const { enregistrerCommandesRepubliees, enregistrerEchecCommandes } = require("../utils/demarrage");
+const { enregistrerCommandesRepubliees, enregistrerEchecCommandes, enregistrerServeurCommandes } = require("../utils/demarrage");
 const { demarrerEcheances } = require("../utils/echeances");
 const { demarrerActivite } = require("../utils/activite");
 const { demarrerSuiviMinecraft } = require("../utils/minecraft");
@@ -216,9 +219,9 @@ module.exports = {
 
     await resetMusicMessage(serverId);
     loadSlashCommands(bot)
-      .then((nombre) => enregistrerCommandesRepubliees(nombre))
+      .then((bilan) => enregistrerCommandesRepubliees(bilan))
       .catch((erreur) => {
-        // Les commandes ne sont pas republiées : /health le signale, et le rapport d'erreurs part tout de suite.
+        // Erreur globale (liste refusée, retrait des commandes globales impossible) : /health le signale, et le rapport d'erreurs part tout de suite.
         enregistrerEchecCommandes(erreur);
         console.error("[COMMANDES] Republication impossible au démarrage :", erreur);
         publierRapportErreursMaintenant(bot).catch(journaliserErreur("commandes : rapport d'erreurs immédiat"));
@@ -259,10 +262,12 @@ module.exports = {
 
     // Message lors de la suppression du bot d'un serveur
     bot.on("guildDelete", async (guild) => {
+      enregistrerServeurCommandes(guild.id, null);
       try {
         await ServerRole.deleteMany({ serverID: guild.id });
         await ServerConfig.deleteMany({ serverID: guild.id });
         await User.deleteMany({ serverID: guild.id });
+        await CommandesServeur.deleteMany({ serverID: guild.id });
       } catch (error) {
         console.error(
           "Erreur lors de la suppression de la configuration du serveur :",
@@ -273,6 +278,13 @@ module.exports = {
 
     // Message lors d'un ajout du bot sur un nouveau serveur
     bot.on("guildCreate", async (guild) => {
+      // Les commandes du nouveau serveur partent sans attendre le message d'accueil ni le DM au propriétaire.
+      chargerCommandesPourServeur(bot, guild)
+        .then(() => enregistrerServeurCommandes(guild.id, null))
+        .catch((erreur) => {
+          enregistrerServeurCommandes(guild.id, erreur);
+          console.error(`[COMMANDES] Serveur « ${guild.name} » (${guild.id}) : publication impossible : ${erreur?.message ?? erreur}`);
+        });
       try {
         const owner = await guild.fetchOwner();
 
@@ -436,6 +448,8 @@ module.exports = {
       }
     });
     startTwitchCheck(bot);
+    // Notifications de vidéos YouTube et de directs Kick (Kick reste désactivé sans jeton d'accès dans config.json)
+    demarrerNotificationsVideo(bot, { jetonKick: config.kick?.accessToken ?? null });
   },
 };
 

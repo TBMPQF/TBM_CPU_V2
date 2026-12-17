@@ -29,10 +29,13 @@ jobs:
       - name: Installation de ffmpeg (utilisé par la sonde des flux)
         run: |
           if ! command -v ffmpeg >/dev/null 2>&1; then
+            # Téléchargements bornés : un miroir qui ralentit a bloqué ce job pendant plus de deux minutes, sans jamais
+            # finir. Trois essais, un délai de vingt secondes, et un plafond sur chaque commande.
+            OPTIONS_APT="-o Acquire::Retries=3 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20"
             # apt-get update rend une erreur si un dépôt tiers de l'image est indisponible (packages.microsoft.com
             # renvoie 403). Les listes Ubuntu sont tout de même mises à jour : on continue, l'installation dira le reste.
-            sudo apt-get update || echo "::warning::apt-get update incomplet (dépôt tiers indisponible)"
-            sudo apt-get install -y ffmpeg
+            sudo timeout 300 apt-get $OPTIONS_APT update || echo "::warning::apt-get update incomplet (dépôt tiers indisponible)"
+            sudo timeout 600 apt-get $OPTIONS_APT install -y ffmpeg
           fi
           ffmpeg -version | head -n 1
 
@@ -57,3 +60,20 @@ jobs:
         env:
           MONGOMS_DOWNLOAD_DIR: ${{ runner.temp }}/mongodb-binaries
         run: npm test
+
+  # Test de fumée de l'image : elle doit démarrer sans root et écrire dans /data et dans le volume de logs, y compris
+  # un volume créé par une ancienne version (appartenant à root). Un échec empêche la publication de l'image.
+  smoke-docker:
+    name: image Docker (test de fumée)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Clone du repos GitHub
+        uses: actions/checkout@v4
+
+      - name: Construction de l'image
+        run: docker build -f docker/Dockerfile -t tbm-cpu-smoke .
+
+      - name: Test de fumée
+        run: sh tests/docker/smoke.sh tbm-cpu-smoke

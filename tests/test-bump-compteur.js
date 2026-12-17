@@ -25,7 +25,11 @@ require("mongoose").connect = async () => {};
 const User = require(path.join(RACINE, "models", "experience.js"));
 const ServerConfig = require(path.join(RACINE, "models", "serverConfig.js"));
 const messagesRandom = require(path.join(RACINE, "models", "messageRandom.js"));
+const CommandePersonnalisee = require(path.join(RACINE, "models", "commandesPersonnalisees.js"));
 const messageCreate = require(path.join(RACINE, "Events", "messageCreate.js"));
+
+// Aucune commande personnalisée sur les serveurs de ce test : la base n'est pas interrogée.
+CommandePersonnalisee.find = () => ({ lean: async () => [] });
 
 const ID_DISBOARD = "302050872383242240";
 const ID_SERVEUR = "G1";

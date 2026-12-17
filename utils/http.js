@@ -19,12 +19,14 @@ function construireUrl(url, params) {
 /**
  * @returns {Promise<any>} le corps de la réponse, lu comme JSON
  */
-async function requeteJson(url, { methode = "GET", headers, params, timeoutMs = TIMEOUT_PAR_DEFAUT_MS } = {}) {
+async function requeteJson(url, { methode = "GET", headers, params, corps, timeoutMs = TIMEOUT_PAR_DEFAUT_MS } = {}) {
   let reponse;
   try {
+    // `corps` : texte déjà encodé (JSON, ou formulaire pour les POST). Absent pour les GET.
     reponse = await fetch(construireUrl(url, params), {
       method: methode,
       headers,
+      body: corps,
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (erreur) {
@@ -47,4 +49,30 @@ async function requeteJson(url, { methode = "GET", headers, params, timeoutMs = 
   return donnees;
 }
 
-module.exports = { requeteJson, construireUrl, TIMEOUT_PAR_DEFAUT_MS };
+/**
+ * Même contrat que requeteJson, pour une réponse texte (flux XML, par exemple).
+ * @returns {Promise<string>} le corps de la réponse
+ */
+async function requeteTexte(url, { headers, params, timeoutMs = TIMEOUT_PAR_DEFAUT_MS } = {}) {
+  let reponse;
+  try {
+    reponse = await fetch(construireUrl(url, params), {
+      headers,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (erreur) {
+    const erreurReseau = new Error(erreur.message, { cause: erreur });
+    erreurReseau.code = erreur.cause?.code ?? erreur.name;
+    throw erreurReseau;
+  }
+
+  const corps = await reponse.text();
+  if (!reponse.ok) {
+    throw Object.assign(new Error(`HTTP ${reponse.status}`), {
+      response: { status: reponse.status, data: corps },
+    });
+  }
+  return corps;
+}
+
+module.exports = { requeteJson, requeteTexte, construireUrl, TIMEOUT_PAR_DEFAUT_MS };

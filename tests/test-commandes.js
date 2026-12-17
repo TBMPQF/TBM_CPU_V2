@@ -1,17 +1,17 @@
 // Commandes slash et démarrage. Chaque commande de commands/ doit être acceptée par discord.js (nom, description,
 // options), comme le fait le chargeur au démarrage. Les fichiers sont évalués sans les dépendances du dépôt (base,
-// configuration, utilitaires) : seuls discord.js et path sont réels.
+// configuration, utilitaires) : seuls discord.js et path sont réels. Discord et la base sont remplacés par des faux.
 const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
-const { Collection } = require("discord.js");
+const { Collection, Routes } = require("discord.js");
 const chargerCommandes = require("../handlers/loaders/loadSlashCommands");
-const { enregistrerCommandesRepubliees, enregistrerEchecCommandes } = require("../utils/demarrage");
+const { enregistrerCommandesRepubliees, enregistrerEchecCommandes, enregistrerServeurCommandes } = require("../utils/demarrage");
 const { reponseSante } = require("../utils/sante");
 
 const RACINE = path.join(__dirname, "..");
-const { construireCommande } = chargerCommandes;
+const { construireCommande, chargerCommandesPourServeur } = chargerCommandes;
 
 // Dépendance remplacée par un faux qui accepte tout : une définition de commande ne s'en sert qu'à l'exécution.
 const faux = new Proxy(function () {}, { get: () => faux, apply: () => faux, construct: () => faux });
@@ -47,6 +47,50 @@ const commandeValide = (surcharge = {}) => ({
   options: [],
   ...surcharge,
 });
+
+const routeServeur = (serveurID) => Routes.applicationGuildCommands("1", serveurID);
+const routeGlobale = Routes.applicationCommands("1");
+
+// Bot factice : des commandes, et les serveurs où il est présent ([identifiant, nom]).
+function botAvec(serveurs, commandes = [["essai", commandeValide()], ["autre", commandeValide({ name: "autre" })]]) {
+  return {
+    commands: new Collection(commandes),
+    token: "jeton-factice",
+    user: { id: "1" },
+    guilds: { cache: new Collection(serveurs.map(([id, nom]) => [id, { id, name: nom }])) },
+  };
+}
+
+// Discord factice : note chaque envoi ; les routes de `refuses` répondent par une erreur.
+function discordFactice({ refuses = [] } = {}) {
+  const envois = [];
+  return {
+    envois,
+    rest: {
+      async put(route, { body }) {
+        envois.push({ route, body });
+        if (refuses.includes(route)) throw new Error("Missing Access");
+        return body;
+      },
+    },
+  };
+}
+
+// Base factice : l'empreinte publiée pour chaque serveur.
+function stockageFactice() {
+  const empreintes = new Map();
+  return {
+    empreintes,
+    async lire(serveurID) {
+      return empreintes.get(serveurID) ?? null;
+    },
+    async ecrire(serveurID, empreinte) {
+      empreintes.set(serveurID, empreinte);
+    },
+  };
+}
+
+const bilanSansEchec = { nombreCommandes: 12, misesAJour: 12, inchangees: 0, echecs: [] };
 
 let echecs = 0;
 async function test(nom, fonction) {
@@ -92,6 +136,11 @@ async function test(nom, fonction) {
     assert.deepStrictEqual(refusees, [], "commandes refusées par discord.js");
   });
 
+  await test("aucune commande n'est ouverte aux messages privés, que les commandes par serveur ne permettent pas", () => {
+    const enDM = charges.filter(({ definition }) => definition.dm !== false).map(({ definition }) => definition.name);
+    assert.deepStrictEqual(enDM, [], "ces commandes ne seraient plus disponibles en message privé avec des commandes par serveur");
+  });
+
   process.stdout.write("Chargeur\n");
 
   await test("le validateur refuse une description de 101 caractères, y compris celle d'une option", () => {
@@ -102,34 +151,128 @@ async function test(nom, fonction) {
     assert.doesNotThrow(() => construireCommande(commandeValide({ description: "x".repeat(100) })));
   });
 
-  await test("une commande invalide : rien n'est republié, et l'erreur nomme la commande", async () => {
-    const bot = {
-      commands: new Collection([
-        ["ok", commandeValide()],
-        ["trop-longue", commandeValide({ name: "trop-longue", description: "x".repeat(101) })],
-      ]),
-      token: "jeton-factice",
-      user: { id: "1" },
-    };
+  await test("une commande invalide : rien n'est envoyé, ni aux serveurs ni au retrait global, et l'erreur nomme la commande", async () => {
+    const discord = discordFactice();
+    const bot = botAvec(
+      [["10", "Alpha"]],
+      [["ok", commandeValide()], ["trop-longue", commandeValide({ name: "trop-longue", description: "x".repeat(101) })]]
+    );
     await assert.rejects(
-      chargerCommandes(bot),
+      chargerCommandes(bot, { rest: discord.rest, stockage: stockageFactice() }),
       (erreur) => erreur.message.includes("« trop-longue »") && erreur.message.includes("aucune republiée")
     );
+    assert.deepStrictEqual(discord.envois, []);
+  });
+
+  process.stdout.write("Publication par serveur\n");
+
+  await test("chaque serveur reçoit la liste, puis les commandes globales sont retirées", async () => {
+    const discord = discordFactice();
+    const bilan = await chargerCommandes(botAvec([["10", "Alpha"], ["20", "Beta"]]), {
+      rest: discord.rest,
+      stockage: stockageFactice(),
+    });
+    assert.deepStrictEqual(discord.envois.map((envoi) => envoi.route), [routeServeur("10"), routeServeur("20"), routeGlobale]);
+    assert.deepStrictEqual(discord.envois[0].body.map((commande) => commande.name), ["autre", "essai"]);
+    assert.deepStrictEqual(discord.envois[2].body, []);
+    assert.deepStrictEqual(bilan, { nombreCommandes: 2, misesAJour: 2, inchangees: 0, echecs: [] });
+  });
+
+  await test("un serveur dont la liste est déjà à jour n'est pas republié", async () => {
+    const stockage = stockageFactice();
+    const bot = botAvec([["10", "Alpha"], ["20", "Beta"]]);
+    await chargerCommandes(bot, { rest: discordFactice().rest, stockage });
+
+    const discord = discordFactice();
+    const bilan = await chargerCommandes(bot, { rest: discord.rest, stockage });
+    assert.deepStrictEqual(discord.envois.map((envoi) => envoi.route), [routeGlobale]);
+    assert.deepStrictEqual(bilan, { nombreCommandes: 2, misesAJour: 0, inchangees: 2, echecs: [] });
+  });
+
+  await test("une commande modifiée : la liste est republiée sur chaque serveur", async () => {
+    const stockage = stockageFactice();
+    await chargerCommandes(botAvec([["10", "Alpha"]]), { rest: discordFactice().rest, stockage });
+
+    const discord = discordFactice();
+    const modifie = botAvec([["10", "Alpha"]], [
+      ["essai", commandeValide({ description: "Une autre description" })],
+      ["autre", commandeValide({ name: "autre" })],
+    ]);
+    await chargerCommandes(modifie, { rest: discord.rest, stockage });
+    assert.deepStrictEqual(discord.envois.map((envoi) => envoi.route), [routeServeur("10"), routeGlobale]);
+  });
+
+  await test("l'ordre de chargement des commandes ne change pas l'empreinte", async () => {
+    const stockage = stockageFactice();
+    await chargerCommandes(botAvec([["10", "Alpha"]]), { rest: discordFactice().rest, stockage });
+
+    const discord = discordFactice();
+    const inverse = botAvec([["10", "Alpha"]], [
+      ["autre", commandeValide({ name: "autre" })],
+      ["essai", commandeValide()],
+    ]);
+    await chargerCommandes(inverse, { rest: discord.rest, stockage });
+    assert.deepStrictEqual(discord.envois.map((envoi) => envoi.route), [routeGlobale]);
+  });
+
+  await test("une erreur sur un serveur n'arrête pas les autres : elle est notée, et les commandes globales sont retirées", async () => {
+    const stockage = stockageFactice();
+    const discord = discordFactice({ refuses: [routeServeur("10")] });
+    const bilan = await chargerCommandes(botAvec([["10", "Alpha"], ["20", "Beta"]]), { rest: discord.rest, stockage });
+    assert.deepStrictEqual(discord.envois.map((envoi) => envoi.route), [routeServeur("10"), routeServeur("20"), routeGlobale]);
+    assert.deepStrictEqual(bilan.echecs, [{ serveurID: "10", erreur: "Missing Access" }]);
+    assert.strictEqual(bilan.misesAJour, 1);
+    assert.strictEqual(stockage.empreintes.has("10"), false, "un serveur en échec ne doit pas être marqué à jour");
+    assert.strictEqual(stockage.empreintes.has("20"), true);
+  });
+
+  await test("un serveur en échec est republié au démarrage suivant, sans toucher aux autres", async () => {
+    const stockage = stockageFactice();
+    const bot = botAvec([["10", "Alpha"], ["20", "Beta"]]);
+    await chargerCommandes(bot, { rest: discordFactice({ refuses: [routeServeur("10")] }).rest, stockage });
+
+    const discord = discordFactice();
+    await chargerCommandes(bot, { rest: discord.rest, stockage });
+    assert.deepStrictEqual(discord.envois.map((envoi) => envoi.route), [routeServeur("10"), routeGlobale]);
+  });
+
+  await test("nouveau serveur (guildCreate) : seul ce serveur reçoit la liste", async () => {
+    const discord = discordFactice();
+    const bot = botAvec([["10", "Alpha"], ["30", "Gamma"]]);
+    const statut = await chargerCommandesPourServeur(bot, { id: "30", name: "Gamma" }, {
+      rest: discord.rest,
+      stockage: stockageFactice(),
+    });
+    assert.strictEqual(statut, "publiee");
+    assert.deepStrictEqual(discord.envois.map((envoi) => envoi.route), [routeServeur("30")]);
   });
 
   process.stdout.write("Health check\n");
 
-  await test("/health : 503 si les commandes n'ont pas été republiées, 200 une fois republiées", () => {
+  await test("/health : 503 si les commandes n'ont pas été publiées, 200 une fois publiées", () => {
     const bot = { isReady: () => true };
     enregistrerEchecCommandes(new Error("commande refusée"));
     assert.strictEqual(reponseSante(bot).code, 503);
-    enregistrerCommandesRepubliees(12);
+    enregistrerCommandesRepubliees(bilanSansEchec);
     assert.strictEqual(reponseSante(bot).code, 200);
   });
 
   await test("/health : 503 tant que le bot n'est pas connecté à Discord", () => {
-    enregistrerCommandesRepubliees(12);
+    enregistrerCommandesRepubliees(bilanSansEchec);
     assert.strictEqual(reponseSante({ isReady: () => false }).code, 503);
+  });
+
+  await test("/health : un serveur sans commandes à jour ne fait pas passer le bot au rouge, le texte en donne le nombre", () => {
+    const bot = { isReady: () => true };
+    enregistrerCommandesRepubliees({ ...bilanSansEchec, echecs: [{ serveurID: "10", erreur: "Missing Access" }] });
+    enregistrerServeurCommandes("20", new Error("Unknown Guild"));
+    const reponse = reponseSante(bot);
+    assert.strictEqual(reponse.code, 200);
+    assert.ok(reponse.texte.includes("sur 2 serveurs"), reponse.texte);
+
+    enregistrerServeurCommandes("20", null);
+    enregistrerServeurCommandes("10", null);
+    assert.deepStrictEqual(reponseSante(bot), { code: 200, texte: "Le bot est fonctionnel" });
   });
 
   if (echecs) {

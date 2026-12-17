@@ -86,6 +86,7 @@ remplacer("models/serverConfig.js", { findOne: async () => null });
 remplacer("utils/boost.js", { estMessageBoost: () => false, repondreBoost: () => {} });
 remplacer("utils/detecteurs.js", { mentionsGlobalesDeclenchees: () => false });
 remplacer("utils/moderation.js", { muterSpamMentions: async () => {} });
+remplacer("utils/commandesPersonnalisees.js", { traiterCommandePersonnalisee: async () => false });
 
 const { calculerGain, ajouterXp, ajouterTempsVocal, enregistrerMessage } = require(path.join(RACINE, "utils", "experience.js"));
 const levelUp = require(path.join(RACINE, "models", "levelUp.js"));

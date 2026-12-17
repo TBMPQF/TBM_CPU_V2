@@ -7,6 +7,8 @@ const { clientId, clientSecret } = config.twitch;
 const TwitchStreamers = require('./models/TwitchStreamers');
 const ServerConfig    = require("./models/serverConfig");
 const { delaiInactiviteJours, doitExpirerAnnonce } = require("./utils/twitchInactivite");
+const { rafraichirMembresEquipes, loginsDesEquipes, passageEquipes, lireReponseEquipe } = require("./utils/equipesTwitch");
+const { creerGestionnaireEventSub } = require("./utils/eventsubTwitch");
 const TWITCH_TOKEN_URL = 'https://id.twitch.tv/oauth2/token';
 const TWITCH_BASE_API  = 'https://api.twitch.tv/helix';
 const CHECK_INTERVAL   = 60 * 1000;
@@ -104,6 +106,51 @@ async function interrogerTwitchPourLogins(logins) {
 async function interrogerTwitchPourServeurs(serverIDs) {
   const entrees = await TwitchStreamers.find({ serverID: { $in: serverIDs } });
   return interrogerTwitchPourLogins(entrees.map((entree) => (entree.twitchUsername || '').toLowerCase()).filter(Boolean));
+}
+
+// --- Équipes Twitch (utils/equipesTwitch.js) ---
+
+// Une équipe par son nom, membres inclus (API Teams). Statut : 'ok', 'introuvable' (404) ou 'indisponible'.
+async function lireEquipeTwitch(nom) {
+  if (!twitchHeaders) await initializeTwitchHeaders();
+  if (!twitchHeaders) return { statut: 'indisponible' };
+  const url = new URL(`${TWITCH_BASE_API}/teams`);
+  url.searchParams.set('name', nom);
+  try {
+    return lireReponseEquipe(await requeteJson(url.toString(), { headers: twitchHeaders }), nom);
+  } catch (erreur) {
+    const status = erreur?.response?.status;
+    if (status === 404) return { statut: 'introuvable' };
+    if (status === 401) twitchHeaders = null; // le prochain appel renouvelle le jeton
+    console.error('[TWITCH] Équipe', nom, ':', status ?? erreur?.code ?? erreur.message);
+    return { statut: 'indisponible' };
+  }
+}
+
+// Logins des streamers suivis, par serveur : un membre déjà suivi comme streamer n'est pas annoncé deux fois.
+async function streamersParServeur(serverIDs) {
+  const entrees = await TwitchStreamers.find({ serverID: { $in: serverIDs } });
+  const parServeur = new Map();
+  for (const entree of entrees) {
+    if (!parServeur.has(entree.serverID)) parServeur.set(entree.serverID, new Set());
+    parServeur.get(entree.serverID).add((entree.twitchUsername || '').toLowerCase());
+  }
+  return parServeur;
+}
+
+// Membres des équipes relus si besoin, puis une série d'appels dédiée à leurs logins. Un échec est journalisé : il
+// n'empêche ni les streamers, ni les passages suivants.
+async function passerEquipes(bot, serverIDs, maintenant) {
+  try {
+    await rafraichirMembresEquipes({ serverIDs, lire: lireEquipeTwitch, maintenant });
+    const logins = await loginsDesEquipes(serverIDs);
+    if (logins.length === 0) return;
+    const reponses = await interrogerTwitchPourLogins(logins);
+    const exclusParServeur = await streamersParServeur(serverIDs);
+    await passageEquipes({ bot, serverIDs, reponses, exclusParServeur });
+  } catch (erreur) {
+    console.error('[TWITCH] Équipes :', erreur);
+  }
 }
 
 /* ================= HELPERS ================= */
@@ -545,12 +592,35 @@ function creerSuiviPassages(debut = Date.now()) {
             console.error(`[TWITCH] Passage du serveur ${guild.id} :`, erreur);
           }
         }
+        await passerEquipes(bot, serveurs.map((guild) => guild.id), maintenant);
         if (verifies > 0 && complet) demarrageTermine = true;
       } finally {
         passageEnCours = false;
       }
     },
   };
+}
+
+// EventSub WebSocket (utils/eventsubTwitch.js) : une notification de passage en direct appelle `signal`, qui lance un
+// passage tout de suite. Le jeton et l'état sont en base, le modèle est chargé ici pour que les tests n'en dépendent pas.
+function demarrerEventSubTwitch(signal) {
+  const JetonEventSub = require("./models/jetonEventSubTwitch");
+  const gestionnaire = creerGestionnaireEventSub({
+    clientId,
+    clientSecret,
+    requete: requeteJson,
+    jetons: {
+      lire: async () => (await JetonEventSub.findOne({ cle: "principal" }).lean())?.refreshToken ?? null,
+      enregistrer: (refreshToken) => JetonEventSub.updateOne(
+        { cle: "principal" },
+        { $set: { refreshToken, misAJourLe: new Date() } },
+        { upsert: true },
+      ),
+    },
+    loginsSuivis: () => TwitchStreamers.distinct("twitchUsername"),
+    signal,
+  });
+  gestionnaire.demarrer().catch(journaliserErreur("twitch : EventSub"));
 }
 
 // Lancé depuis l'événement ready : un second appel ne crée pas un second suivi (donc pas de passages en parallèle).
@@ -565,6 +635,11 @@ async function startTwitchCheck(bot) {
   setInterval(() => {
     suivi.passage(bot).catch(journaliserErreur("twitch : passage"));
   }, CHECK_INTERVAL);
+
+  // Désactivé tant que config.twitch.eventsub n'est pas true (voir README, section EventSub).
+  if (config.twitch.eventsub === true) {
+    demarrerEventSubTwitch(() => suivi.passage(bot).catch(journaliserErreur("twitch : passage (EventSub)")));
+  }
 }
 
-module.exports = { startTwitchCheck, checkMultipleStreamers, handleStreamerOffline, verifierMessageLive, creerSuiviPassages };
+module.exports = { startTwitchCheck, checkMultipleStreamers, handleStreamerOffline, verifierMessageLive, creerSuiviPassages, lireEquipeTwitch };

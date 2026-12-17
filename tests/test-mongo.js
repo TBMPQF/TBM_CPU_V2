@@ -8,6 +8,11 @@ const assert = require("assert");
 const path = require("path");
 const mongoose = require("mongoose");
 const { MongoMemoryServer } = require("mongodb-memory-server");
+const fs = require("fs");
+const os = require("os");
+const zlib = require("zlib");
+const { BSON, ObjectId } = require("mongoose").mongo;
+const { sauvegarderBase } = require("../scripts/sauvegarde-mongo");
 
 const RACINE = path.join(__dirname, "..");
 const VERSION_MONGODB = "8.3.7";
@@ -34,8 +39,13 @@ const SessionPlanifiee = require("../models/sessionPlanifiee");
 const { enregistrerMessage, ajouterXp } = require("../utils/experience");
 const { gererBoutique } = require("../utils/boutique");
 const { libererMutesEchus, NOM_ROLE_MUTED } = require("../utils/mutes");
+const CommandePersonnalisee = require("../models/commandesPersonnalisees");
+const NotificationVideo = require("../models/notificationsVideo");
+const EquipeTwitch = require("../models/equipeTwitch");
+const JetonEventSubTwitch = require("../models/jetonEventSubTwitch");
+const { ajouterCommande, supprimerCommande } = require("../utils/commandesPersonnalisees");
 
-const MODELES = [User, Boutique, Warning, SessionPlanifiee];
+const MODELES = [User, Boutique, Warning, SessionPlanifiee, CommandePersonnalisee, NotificationVideo, EquipeTwitch, JetonEventSubTwitch];
 const tests = [];
 const test = (nom, fonction) => tests.push({ nom, fonction });
 
@@ -263,6 +273,76 @@ test("Atomique : upsert avec returnDocument 'after' renvoie le document créé",
   assert.ok(cree, "le document créé est renvoyé");
   assert.strictEqual(cree.userID, "u2");
   assert.strictEqual(cree.xp, 0, "la valeur par défaut est appliquée à la création");
+});
+
+test("Sauvegarde : l'export d'une vraie base relit le même document, identifiant et types compris", async () => {
+  const dossier = fs.mkdtempSync(path.join(os.tmpdir(), "sauvegarde-mongo-"));
+  try {
+    const cree = await User.create({ userID: "sauv1", username: "Sauv", serverID: SERVEUR, serverName: "S", xp: 42 });
+    const manifeste = await sauvegarderBase(mongoose.connection.db, dossier);
+    const collection = manifeste.collections.find((c) => c.nom === User.collection.collectionName);
+    assert.ok(collection, "la collection des utilisateurs doit être exportée");
+    assert.strictEqual(collection.documents, 1);
+
+    const contenu = zlib.gunzipSync(fs.readFileSync(path.join(dossier, `${collection.nom}.jsonl.gz`))).toString("utf8");
+    const [ligne] = contenu.trim().split("\n");
+    const relu = BSON.EJSON.parse(ligne, { relaxed: false });
+    assert.ok(relu._id instanceof ObjectId, "l'identifiant doit rester un ObjectId");
+    assert.strictEqual(relu._id.toHexString(), cree._id.toHexString());
+    assert.strictEqual(relu.userID, "sauv1");
+    assert.strictEqual(Number(relu.xp), 42);
+  } finally {
+    fs.rmSync(dossier, { recursive: true, force: true });
+  }
+});
+
+test("Commandes personnalisées : un déclencheur n'existe qu'une fois par serveur, et une nouvelle réponse le remplace", async () => {
+  await CommandePersonnalisee.init();
+
+  const premiere = await ajouterCommande(SERVEUR, { declencheur: "Bonjour", reponse: "Salut", auteurID: "M1" });
+  assert.deepStrictEqual(premiere, { ok: true, remplacee: false });
+  const remplacee = await ajouterCommande(SERVEUR, { declencheur: "  bonjour ", reponse: "Coucou", auteurID: "M2" });
+  assert.deepStrictEqual(remplacee, { ok: true, remplacee: true });
+
+  const documents = await CommandePersonnalisee.find({ serverID: SERVEUR }).lean();
+  assert.strictEqual(documents.length, 1);
+  assert.strictEqual(documents[0].declencheur, "bonjour");
+  assert.strictEqual(documents[0].reponse, "Coucou");
+
+  // Un doublon écrit directement en base est refusé par l'index unique.
+  await assert.rejects(CommandePersonnalisee.collection.insertOne({
+    serverID: SERVEUR, declencheur: "bonjour", typeDeclenchement: "exact", reponse: "x", auteurID: "M3", creeLe: new Date(),
+  }));
+
+  assert.strictEqual(await supprimerCommande(SERVEUR, "BONJOUR"), true);
+  assert.strictEqual(await CommandePersonnalisee.countDocuments({ serverID: SERVEUR }), 0);
+});
+
+test("Notifications vidéo : un abonnement est unique par serveur, plateforme et identifiant", async () => {
+  const abonnement = (plateforme) => ({
+    serverID: SERVEUR, plateforme, identifiant: "streamer", salonID: "C1", initialisee: false, dejaVus: [], enDirect: false, debutAnnonce: null,
+  });
+  await NotificationVideo.collection.insertOne(abonnement("kick"));
+  // Même serveur, même plateforme, même identifiant : refusé par l'index unique.
+  await assert.rejects(NotificationVideo.collection.insertOne(abonnement("kick")));
+  // Même identifiant sur une autre plateforme : un autre abonnement.
+  await NotificationVideo.collection.insertOne(abonnement("youtube"));
+  assert.strictEqual(await NotificationVideo.countDocuments({ serverID: SERVEUR }), 2);
+});
+
+test("Équipes Twitch : une équipe n'est suivie qu'une fois par serveur", async () => {
+  const equipe = { equipe: "livecoders", salonID: "C1", membres: [], annonces: [], initialisee: false };
+  await EquipeTwitch.collection.insertOne({ ...equipe, serverID: SERVEUR });
+  await assert.rejects(EquipeTwitch.collection.insertOne({ ...equipe, serverID: SERVEUR }));
+  // Une autre serveur peut suivre la même équipe.
+  await EquipeTwitch.collection.insertOne({ ...equipe, serverID: `${SERVEUR}-autre` });
+  assert.strictEqual(await EquipeTwitch.countDocuments({ equipe: "livecoders" }), 2);
+});
+
+test("Jeton EventSub Twitch : un seul document « principal » (index unique sur cle)", async () => {
+  await JetonEventSubTwitch.collection.insertOne({ cle: "principal", refreshToken: "r1", misAJourLe: new Date() });
+  await assert.rejects(JetonEventSubTwitch.collection.insertOne({ cle: "principal", refreshToken: "r2", misAJourLe: new Date() }));
+  assert.strictEqual(await JetonEventSubTwitch.countDocuments({}), 1);
 });
 
 // ---------------------------------------------------------------------------------------------------------------

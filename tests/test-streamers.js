@@ -48,7 +48,21 @@ const modeleStreamers = {
   create: async () => null,
 };
 const modeleConfig = { findOne: async () => configServeur, create: async () => null };
-for (const [nom, exports] of [["TwitchStreamers", modeleStreamers], ["serverConfig", modeleConfig]]) {
+// Équipes suivies : liste en mémoire, réglée par les tests « équipes Twitch » (vide ailleurs, donc sans effet).
+let equipesBase = [];
+const modeleEquipes = {
+  find: (filtre) => ({
+    lean: async () => equipesBase
+      .filter((e) => !filtre?.serverID?.$in || filtre.serverID.$in.includes(e.serverID))
+      .map((e) => ({ ...e, membres: [...(e.membres ?? [])], annonces: (e.annonces ?? []).map((a) => ({ ...a })) })),
+  }),
+  updateOne: async (filtre, maj) => {
+    const ligne = equipesBase.find((e) => e._id === filtre._id);
+    if (ligne) Object.assign(ligne, maj.$set ?? {});
+    return { acknowledged: true, matchedCount: ligne ? 1 : 0 };
+  },
+};
+for (const [nom, exports] of [["TwitchStreamers", modeleStreamers], ["serverConfig", modeleConfig], ["equipeTwitch", modeleEquipes]]) {
   const fichier = path.join(RACINE, "models", `${nom}.js`);
   require.cache[fichier] = { id: fichier, filename: fichier, loaded: true, exports, children: [], paths: [] };
 }
@@ -530,6 +544,59 @@ async function test(nom, fn) {
       globalThis.fetch = fetchOriginal;
     }
     assert.deepStrictEqual(lots, [["tbm"]], "une seule requête, avec le login une seule fois");
+  });
+
+  await test("équipes Twitch : un membre qui passe en direct est annoncé une fois, dans le salon de l'équipe", async () => {
+    const m = monde({ aLeRole: false });
+    m.bot.channels = { cache: new Map([["c1", m.salon]]) };
+    entreesBase = [];
+    configServeur = configAvecDelai(7);
+    equipesBase = [{
+      _id: "eq1", serverID: "g1", equipe: "livecoders", nomAffiche: "Live Coders", salonID: "c1",
+      membres: ["alice", "bob"], membresLe: new Date(), initialisee: true, annonces: [],
+    }];
+    reponsesTwitch.streams = {
+      corps: { data: [{ user_login: "alice", user_name: "Alice", title: "Partie", game_name: "Jeu", started_at: "2026-12-15T12:00:00Z" }] },
+    };
+    const suivi = creerSuiviPassages();
+    await suivi.passage(m.bot);
+    assert.strictEqual(m.salon.envois.length, 1, "une annonce");
+    assert.match(m.salon.envois[0].content, /\*\*Alice\*\* est en direct sur Twitch \(équipe Live Coders\)/);
+    assert.deepStrictEqual(equipesBase[0].annonces, [{ login: "alice", debut: "2026-12-15T12:00:00Z" }]);
+    await suivi.passage(m.bot);
+    assert.strictEqual(m.salon.envois.length, 1, "le même direct n'est pas annoncé deux fois");
+  });
+
+  await test("équipes Twitch : la liste des membres est relue auprès de l'API Teams, avec le nom affiché de l'équipe", async () => {
+    const m = monde({ aLeRole: false });
+    m.bot.channels = { cache: new Map([["c1", m.salon]]) };
+    entreesBase = [];
+    configServeur = configAvecDelai(7);
+    equipesBase = [{
+      _id: "eq2", serverID: "g1", equipe: "livecoders", nomAffiche: "Ancien nom", salonID: "c1",
+      membres: ["alice"], membresLe: new Date(Date.now() - 60 * 60 * 1000), initialisee: true, annonces: [],
+    }];
+    reponsesTwitch.teams = {
+      corps: { data: [{ team_name: "livecoders", team_display_name: "Live Coders", users: [{ user_id: "1", user_name: "Carole", user_login: "carole" }] }] },
+    };
+    await creerSuiviPassages().passage(m.bot);
+    assert.deepStrictEqual(equipesBase[0].membres, ["carole"]);
+    assert.strictEqual(equipesBase[0].nomAffiche, "Live Coders");
+  });
+
+  await test("équipes Twitch : Twitch muet, aucune annonce et aucun état changé", async () => {
+    const m = monde({ aLeRole: false });
+    m.bot.channels = { cache: new Map([["c1", m.salon]]) };
+    entreesBase = [];
+    configServeur = configAvecDelai(7);
+    equipesBase = [{
+      _id: "eq3", serverID: "g1", equipe: "livecoders", nomAffiche: "Live Coders", salonID: "c1",
+      membres: ["alice"], membresLe: new Date(), initialisee: true, annonces: [],
+    }];
+    reponsesTwitch.streams = { status: 500, corps: null };
+    await sansBruit(() => creerSuiviPassages().passage(m.bot));
+    assert.strictEqual(m.salon.envois.length, 0);
+    assert.deepStrictEqual(equipesBase[0].annonces, []);
   });
 
   if (echecs > 0) {
