@@ -11,6 +11,7 @@ const {
 } = require("discord.js");
 const ServerRole = require("../models/serverRole");
 const { buildBaseSelectMenuRow } = require("./menuSetconfig");
+const { COULEUR_SETCONFIG, ligneStatut, boutonReinitialiser } = require("./ecranSetconfig");
 
 const LEVELS = [1, 2, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50];
 const BADGES = { 1: "🥉", 2: "🥈", 3: "🥇", 4: "🏅", 5: "🎖️", 6: "🔰", 7: "💎", 8: "👑", 9: "⚜️", 10: "💠" };
@@ -228,6 +229,101 @@ async function enregistrerRoleNiveau(interaction) {
   return interaction.editReply(construireVue(guild, cle, rolesPrestige, contenu));
 }
 
+// Écran « Rôles pour niveaux » de /setconfig, et sa réinitialisation.
+// « Réinitialiser » demande confirmation : rien n'est effacé avant « Oui ». Les rôles des membres ne sont jamais retirés.
+
+// Nombre de niveaux qui ont un rôle, tous prestiges confondus. Attend un document lu en « lean » : les Map deviennent des objets.
+function compterNiveauxConfigures(doc) {
+  if (!doc) return 0;
+  return Object.keys(doc)
+    .filter((cle) => /^prestige\d+Roles$/.test(cle))
+    .reduce((total, cle) => total + Object.values(doc[cle] ?? {}).filter((val) => normalizeValue(val).id).length, 0);
+}
+
+async function nombreNiveauxConfigures(guildID) {
+  return compterNiveauxConfigures(await ServerRole.findOne({ serverID: guildID }).lean());
+}
+
+// Écran de /setconfig. Le contenu est vide, pour effacer le texte d'un autre écran ; une note s'affiche dans l'embed.
+function construireEcranRoles(nombre, note = null) {
+  const embed = new EmbedBuilder()
+    .setTitle("`丨𝐂onfiguration des 𝐑ôles pour niveaux丨`")
+    .setDescription(
+      [
+        ...(note ? [note, ""] : []),
+        "🧪丨**𝐋a progression visible, niveau par niveau !**",
+        "",
+        "- **𝐌ontée en niveau ?** 𝐑ôle automatique 👑",
+        "- **𝐏aliers clés ?** 1, 2, 5, 10… 15… jusqu’à 50 !",
+        "- **𝐏restige ?** 𝐎ui -> 10, on aime quand ça brille ✨",
+        "",
+        ligneStatut("📊", "𝐍iveaux configurés", String(nombre)),
+        "",
+        "◟ 𝐔tilise **Liste** pour voir ou modifier les rôles de chaque prestige",
+      ].join("\n")
+    )
+    .setThumbnail("https://i.postimg.cc/XqTYxb8N/dddqq.png")
+    .setColor(COULEUR_SETCONFIG);
+
+  return {
+    content: "",
+    embeds: [embed],
+    components: [
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId("ROLE_LISTE").setEmoji("📅").setLabel("𝐋iste").setStyle(ButtonStyle.Secondary),
+        boutonReinitialiser("ROLES_DESAC", nombre === 0),
+      ),
+      buildBaseSelectMenuRow("after"),
+    ],
+  };
+}
+
+// Demande de confirmation : elle dit ce qui sera oublié, et ce qui ne bouge pas.
+function construireConfirmationRoles(nombre) {
+  const embed = new EmbedBuilder()
+    .setTitle("`丨𝐂onfiguration des 𝐑ôles pour niveaux丨`")
+    .setDescription(
+      [
+        "⚠️丨**𝐑éinitialiser les rôles pour niveaux ?**",
+        "",
+        `- **𝐂e qui est oublié ?** 𝐋es rôles de \`${nombre}\` ${nombre > 1 ? "niveaux" : "niveau"}, tous prestiges confondus 🗑️`,
+        "- **𝐋es membres ?** 𝐈ls gardent les rôles qu’ils ont déjà 🛡️",
+      ].join("\n")
+    )
+    .setColor(COULEUR_SETCONFIG);
+
+  return {
+    content: "",
+    embeds: [embed],
+    components: [
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId("ROLES_DESAC_OUI").setEmoji("❌").setLabel("𝐎ui, réinitialiser").setStyle(ButtonStyle.Danger),
+        new ButtonBuilder().setCustomId("ROLES_ANNULER").setLabel("𝐀nnuler").setStyle(ButtonStyle.Secondary),
+      ),
+      buildBaseSelectMenuRow("after"),
+    ],
+  };
+}
+
+// « Réinitialiser » : sans niveau, on le dit ; sinon on demande confirmation.
+async function demanderReinitialisationRoles(interaction) {
+  const nombre = await nombreNiveauxConfigures(interaction.guild.id);
+  if (nombre === 0) return interaction.update(construireEcranRoles(0, "ℹ️丨Aucun rôle pour niveaux à réinitialiser."));
+  return interaction.update(construireConfirmationRoles(nombre));
+}
+
+// « Oui » : les niveaux de tous les prestiges sont oubliés. Les membres gardent leurs rôles.
+async function reinitialiserRolesNiveaux(interaction) {
+  await interaction.deferUpdate();
+  await ServerRole.deleteOne({ serverID: interaction.guild.id });
+  return interaction.editReply(construireEcranRoles(0, "✅丨Les rôles pour niveaux sont réinitialisés. Les membres gardent ceux qu’ils ont déjà."));
+}
+
+// « Annuler » : retour à l'écran, sans rien effacer.
+async function revenirEcranRoles(interaction) {
+  return interaction.update(construireEcranRoles(await nombreNiveauxConfigures(interaction.guild.id)));
+}
+
 module.exports = {
   LEVELS,
   libellePrestige,
@@ -239,4 +335,11 @@ module.exports = {
   ouvrirVueRoles,
   choisirNiveauRoles,
   enregistrerRoleNiveau,
+  compterNiveauxConfigures,
+  nombreNiveauxConfigures,
+  construireEcranRoles,
+  construireConfirmationRoles,
+  demanderReinitialisationRoles,
+  reinitialiserRolesNiveaux,
+  revenirEcranRoles,
 };

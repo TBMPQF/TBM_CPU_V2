@@ -14,6 +14,7 @@ const { construireConfigSaviezVous } = require("../utils/saviezVous");
 const { chargerBoutique } = require("../utils/boutique");
 const { vuePanneauBoutique } = require("../utils/boutiqueAdmin");
 const { vueSalonRoles } = require("../interactions/salonRoles");
+const { construireEcranRoles, nombreNiveauxConfigures } = require("../utils/menuRoles");
 const { construireVueDaily } = require("../interactions/daily");
 const { construireVueFalconix } = require("../interactions/falconix");
 const { falconixActifPour } = require("../utils/falconixServeur");
@@ -185,28 +186,7 @@ module.exports = {
       }
 
       case "ROLES": {
-        const embedRoles = new EmbedBuilder()
-          .setTitle("`丨𝐂onfiguration des 𝐑ôles pour niveaux丨`")
-          .setDescription(
-            [
-              "🧪丨**𝐋a progression visible, niveau par niveau !**",
-              "",
-              "- **𝐌ontée en niveau ?** 𝐑ôle automatique 👑",
-              "- **𝐏aliers clés ?** 1, 2, 5, 10… 15… jusqu’à 50 !",
-              "- **𝐏restige ?** 𝐎ui -> 10, on aime quand ça brille ✨",
-              "",
-              "◟ 𝐔tilise **Liste** pour voir ou modifier les rôles de chaque prestige",
-            ].join("\n")
-          )
-          .setThumbnail("https://i.postimg.cc/XqTYxb8N/dddqq.png")
-          .setColor(COULEUR_SETCONFIG);
-
-        // Pas de « Réinitialiser » ici : aucun gestionnaire ne le traitait, et les rôles se gèrent dans « Liste ».
-        const rowRoles = new ActionRowBuilder().addComponents(
-          new ButtonBuilder().setCustomId("ROLE_LISTE").setEmoji("📅").setLabel("𝐋iste").setStyle(ButtonStyle.Secondary),
-        );
-
-        return interaction.update({ embeds: [embedRoles], components: [rowRoles, buildBaseSelectMenuRow("after")] });
+        return interaction.update(construireEcranRoles(await nombreNiveauxConfigures(interaction.guild.id)));
       }
 
       case "DAILY": {

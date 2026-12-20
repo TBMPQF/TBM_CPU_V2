@@ -13,6 +13,9 @@ const {
   ouvrirVueRoles,
   choisirNiveauRoles,
   enregistrerRoleNiveau,
+  demanderReinitialisationRoles,
+  reinitialiserRolesNiveaux,
+  revenirEcranRoles,
 } = require("../utils/menuRoles");
 const {
   ouvrirChoixSalonSaviezVous,
@@ -163,6 +166,9 @@ const ROUTES = [
   poursuivre(parId("REGL_DESAC", (i) => reinitialiserSalonReglement(i))),
   // Rôles, panneaux publics et réglages de /setconfig
   parId("ROLE_LISTE", (i) => ouvrirChoixPrestige(i)),
+  parId("ROLES_DESAC", (i) => demanderReinitialisationRoles(i)),
+  parId("ROLES_DESAC_OUI", (i) => reinitialiserRolesNiveaux(i)),
+  parId("ROLES_ANNULER", (i) => revenirEcranRoles(i)),
   parIdType("isStringSelectMenu", "SELECT_PRESTIGE_ROLE", (i) => afficherPrestige(i)),
   parId("WELCOME_BUTTON", (i) => demanderSalonBienvenue(i)),
   parId("REGL_ROLE", (i) => demanderRoleReglement(i)),
