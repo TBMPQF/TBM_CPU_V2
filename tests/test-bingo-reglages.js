@@ -176,7 +176,7 @@ test("écran actif : cinq lignes au plus, identifiants uniques, réglages et his
   assert.deepStrictEqual(lignes[1].components[0].options.filter((option) => option.default).map((option) => option.value), ["parite"]);
   assert.deepStrictEqual(
     lignes[2].components.map((composant) => composant.label),
-    ["Fréquence : chaque semaine", "Durée : 10 min", "Plage : 1 à 1000", "XP participants : aucune", "Retirer le rôle"],
+    ["𝐅réquence : chaque semaine", "𝐃urée : 10 min", "𝐏lage : 1 à 1000", "𝐗P participants : aucune", "𝐑etirer le rôle"],
   );
   assert.ok(!lignes[2].components[4].disabled, "un rôle est réglé : on peut le retirer");
   assert.strictEqual(lignes[3].components[0].type, ComponentType.RoleSelect);

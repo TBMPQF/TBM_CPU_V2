@@ -16,6 +16,7 @@ const {
   TextInputStyle,
 } = require("discord.js");
 const { buildBaseSelectMenuRow } = require("./menuSetconfig");
+const { ligneStatut, boutonSalon } = require("./ecranSetconfig");
 
 const MAX_CATEGORIES = 5;
 const MAX_ROLES_PAR_CATEGORIE = 25;
@@ -241,7 +242,7 @@ function ligneRole(role) {
 
 function statutPanneau(config, doc) {
   if (!config?.roleChannelID) return "❌ Aucun salon choisi.";
-  if (!doc?.panneauMessageID) return "📭 Pas encore publié : clique sur « Publier le panneau ».";
+  if (!doc?.panneauMessageID) return "📭 Pas encore publié : clique sur « Envoyer le panneau ».";
   if (!doc.panneauAJour) return "⚠️ Modifié depuis la dernière publication : publie-le pour mettre le salon à jour.";
   return "✅ À jour dans le salon des rôles.";
 }
@@ -451,17 +452,23 @@ function vueEcranReset() {
 // Écran principal de /setconfig → Rôles Menu.
 function construireVueAdmin({ salonDefini, salonNom, menus, statut, avertissements, note }) {
   const nbRoles = menus.reduce((total, menu) => total + menu.roles.length, 0);
-  const intro = "Le **panneau** est le message du salon des rôles : les membres cliquent sur **Choisir mes rôles** et cochent eux-mêmes leurs rôles. Il se met à jour sur place, sans spam.";
-  const etapes = "**1.** Ajoute les rôles  ·  **2.** Vérifie les avertissements  ·  **3.** Publie le panneau";
   const embed = new EmbedBuilder()
     .setColor(COULEUR)
-    .setTitle("🎭 Salon des rôles")
-    .setDescription([note, intro, etapes].filter(Boolean).join("\n\n"))
-    .addFields(
-      { name: "📍 Salon", value: salonDefini ? `#${salonNom}` : "Non défini", inline: true },
-      { name: "📌 Panneau", value: statut, inline: true },
-      { name: "🗂️ Rôles proposés", value: resumeContenu(menus) },
-    );
+    .setTitle("`丨𝐂onfiguration 𝐑ôles 𝐌enu丨`")
+    .setDescription(
+      [
+        ...(note ? [note, ""] : []),
+        "🎭丨**𝐋e panneau des rôles, à cocher en un clic !**",
+        "",
+        "- **𝐋e panneau ?** 𝐋es membres y cochent eux-mêmes leurs rôles 🖱️",
+        "- **𝐒ans spam ?** 𝐈l se met à jour sur place 🧹",
+        "- **𝐄tapes ?** 𝐀joute les rôles, vérifie les avertissements, puis envoie le panneau 📤",
+        "",
+        ligneStatut("📌", "𝐒alon actuel", salonDefini ? `#${salonNom}` : null),
+        `📤 **𝐏anneau** : ${statut}`,
+      ].join("\n")
+    )
+    .addFields({ name: "🗂️ Rôles proposés", value: resumeContenu(menus) });
   if (avertissements.length) {
     embed.addFields({ name: "⚠️ À vérifier", value: assemblerLignes(avertissements, 1000) });
   }
@@ -469,14 +476,14 @@ function construireVueAdmin({ salonDefini, salonNom, menus, statut, avertissemen
     embeds: [embed],
     components: [
       rangee(
-        bouton("ROLECHANNEL_AJOUTER", "Ajouter un rôle", "➕", ButtonStyle.Success),
-        bouton("ROLECHANNEL_MODIFIER", "Modifier", "✏️", ButtonStyle.Primary, nbRoles === 0),
-        bouton("ROLECHANNEL_RETIRER", "Retirer", "🗑️", ButtonStyle.Secondary, nbRoles === 0),
-        bouton("ROLECHANNEL_SALON", "Changer de salon", "📍", ButtonStyle.Secondary),
+        bouton("ROLECHANNEL_AJOUTER", "𝐀jouter un rôle", "➕", ButtonStyle.Success),
+        bouton("ROLECHANNEL_MODIFIER", "𝐌odifier", "✏️", ButtonStyle.Primary, nbRoles === 0),
+        bouton("ROLECHANNEL_RETIRER", "𝐑etirer", "🗑️", ButtonStyle.Secondary, nbRoles === 0),
+        boutonSalon("ROLECHANNEL_SALON", salonDefini),
       ),
       rangee(
-        bouton("ROLECHANNEL_PUBLIER", "Publier le panneau", "📤", ButtonStyle.Success, !salonDefini || nbRoles === 0),
-        bouton("ROLECHANNEL_RESET", "Réinitialiser", "❌", ButtonStyle.Danger),
+        bouton("ROLECHANNEL_PUBLIER", "𝐄nvoyer le panneau", "✔️", ButtonStyle.Success, !salonDefini || nbRoles === 0),
+        bouton("ROLECHANNEL_RESET", "𝐑éinitialiser", "❌", ButtonStyle.Danger, !salonDefini && nbRoles === 0),
       ),
       buildBaseSelectMenuRow("after"),
     ],

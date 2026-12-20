@@ -16,6 +16,7 @@ const {
 } = require("discord.js");
 const Boutique = require("../models/boutique");
 const { buildBaseSelectMenuRow } = require("./menuSetconfig");
+const { ligneStatut } = require("./ecranSetconfig");
 const { chargerBoutique } = require("./boutique");
 const {
   HEURE_MS,
@@ -81,16 +82,16 @@ function vuePanneauBoutique(boutique, { note = null } = {}) {
       : null);
 
   const texte = [
-    "🛒丨**Gère la boutique : articles, prix, rôles et visuel.**",
+    "🛒丨**𝐆ère la boutique : articles, prix, rôles et visuel.**",
     "",
-    "• **Ajouter / modifier** : type, prix, description, rôle et réglage.",
-    "• **Activer / pause** : un article en pause n'apparaît plus pour les membres.",
-    "• **Titre / image** : l'en-tête et la photo de la boutique.",
-    "• **Stock / promo** : quantité limitée et réduction pour une durée donnée.",
+    "- **𝐀jouter / modifier** : type, prix, description, rôle et réglage.",
+    "- **𝐀ctiver / pause** : un article en pause n'apparaît plus pour les membres.",
+    "- **𝐓itre / image** : l'en-tête et la photo de la boutique.",
+    "- **𝐒tock / promo** : quantité limitée et réduction pour une durée donnée.",
     "",
-    `📌 **Titre** : \`${boutique.titre || TITRE_PAR_DEFAUT}\``,
-    `🖼️ **Image** : ${boutique.imageURL ? "définie" : "non définie"}`,
-    `📦 **Articles** : ${articles.length}/${LIMITES.articles}`,
+    ligneStatut("📌", "𝐓itre", boutique.titre || TITRE_PAR_DEFAUT),
+    ligneStatut("🖼️", "𝐈mage", boutique.imageURL ? "définie" : "non définie"),
+    `📦 **𝐀rticles** : \`${articles.length} sur ${LIMITES.articles}\``,
     ...(avis ? ["", avis] : []),
     "",
     lignes.length ? lignes.join("\n") : "*Aucun article pour le moment.*",
@@ -107,15 +108,15 @@ function vuePanneauBoutique(boutique, { note = null } = {}) {
     embeds: [embed],
     components: [
       new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId("BOUTIQUE_ADMIN_AJOUTER").setLabel("Ajouter").setEmoji("➕").setStyle(ButtonStyle.Success).setDisabled(pleine),
-        new ButtonBuilder().setCustomId("BOUTIQUE_ADMIN_MODIFIER").setLabel("Modifier").setEmoji("✏️").setStyle(ButtonStyle.Primary).setDisabled(vide),
-        new ButtonBuilder().setCustomId("BOUTIQUE_ADMIN_ACTIVER").setLabel("Activer / pause").setEmoji("⏯️").setStyle(ButtonStyle.Secondary).setDisabled(vide),
-        new ButtonBuilder().setCustomId("BOUTIQUE_ADMIN_SUPPRIMER").setLabel("Supprimer").setEmoji("🗑️").setStyle(ButtonStyle.Danger).setDisabled(vide)
+        new ButtonBuilder().setCustomId("BOUTIQUE_ADMIN_AJOUTER").setLabel("𝐀jouter").setEmoji("➕").setStyle(ButtonStyle.Success).setDisabled(pleine),
+        new ButtonBuilder().setCustomId("BOUTIQUE_ADMIN_MODIFIER").setLabel("𝐌odifier").setEmoji("✏️").setStyle(ButtonStyle.Primary).setDisabled(vide),
+        new ButtonBuilder().setCustomId("BOUTIQUE_ADMIN_ACTIVER").setLabel("𝐀ctiver / pause").setEmoji("⏯️").setStyle(ButtonStyle.Secondary).setDisabled(vide),
+        new ButtonBuilder().setCustomId("BOUTIQUE_ADMIN_SUPPRIMER").setLabel("𝐒upprimer").setEmoji("🗑️").setStyle(ButtonStyle.Danger).setDisabled(vide)
       ),
       new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId("BOUTIQUE_ADMIN_PROMO").setLabel("Stock / promo").setEmoji("🏷️").setStyle(ButtonStyle.Secondary).setDisabled(vide),
-        new ButtonBuilder().setCustomId("BOUTIQUE_ADMIN_TITRE").setLabel("Titre").setEmoji("🏷️").setStyle(ButtonStyle.Secondary),
-        new ButtonBuilder().setCustomId("BOUTIQUE_ADMIN_IMAGE").setLabel("Image").setEmoji("🖼️").setStyle(ButtonStyle.Secondary)
+        new ButtonBuilder().setCustomId("BOUTIQUE_ADMIN_PROMO").setLabel("𝐒tock / promo").setEmoji("🏷️").setStyle(ButtonStyle.Secondary).setDisabled(vide),
+        new ButtonBuilder().setCustomId("BOUTIQUE_ADMIN_TITRE").setLabel("𝐓itre").setEmoji("🏷️").setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId("BOUTIQUE_ADMIN_IMAGE").setLabel("𝐈mage").setEmoji("🖼️").setStyle(ButtonStyle.Secondary)
       ),
       buildBaseSelectMenuRow("after"),
     ],
@@ -125,7 +126,7 @@ function vuePanneauBoutique(boutique, { note = null } = {}) {
 // Écran intermédiaire : un texte, des menus, et un bouton « Retour » vers le panneau.
 function vueSimple(titre, texte, rangees) {
   const retour = new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId("BOUTIQUE_ADMIN_RETOUR").setLabel("Retour").setEmoji("↩️").setStyle(ButtonStyle.Secondary)
+    new ButtonBuilder().setCustomId("BOUTIQUE_ADMIN_RETOUR").setLabel("𝐑etour").setEmoji("↩️").setStyle(ButtonStyle.Secondary)
   );
   return {
     embeds: [new EmbedBuilder().setTitle(titre).setDescription(texte).setColor(COULEUR)],

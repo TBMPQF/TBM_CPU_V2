@@ -37,7 +37,7 @@ function construireSelectDelai(serverConfig) {
   return new ActionRowBuilder().addComponents(
     new StringSelectMenuBuilder()
       .setCustomId("TWITCH_DELAI")
-      .setPlaceholder("Délai sans live avant de supprimer le message de live")
+      .setPlaceholder("丨𝐃élai sans live avant de supprimer le message")
       .addOptions(
         DELAIS_INACTIVITE.map((d) => ({
           label: d.libelle,

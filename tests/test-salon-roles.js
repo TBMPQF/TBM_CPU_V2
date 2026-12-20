@@ -565,7 +565,7 @@ test("navigation admin : chaque écran s'affiche, du choix de catégorie à la f
   });
   const titre = (i) => i.trace.mises[0].embeds[0].data.title;
   const ecrans = [
-    ["ROLECHANNEL_ACCUEIL", "🎭 Salon des rôles"],
+    ["ROLECHANNEL_ACCUEIL", "`丨𝐂onfiguration 𝐑ôles 𝐌enu丨`"],
     ["ROLECHANNEL_AJOUTER", "➕ Ajouter un rôle"],
     ["ROLECHANNEL_MODIFIER", "✏️ Modifier un rôle"],
     ["ROLECHANNEL_RETIRER", "🗑️ Retirer des rôles du panneau"],
