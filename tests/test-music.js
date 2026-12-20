@@ -20,7 +20,7 @@ const SERVEUR_ID = "900000000000000001";
 // Identifiant d'un membre du serveur : DisTube ne garde le demandeur que pour un vrai GuildMember (identifiants Discord).
 const MEMBRE_ID = "900000000000000003";
 
-// Mongoose, Genius et config.json ne sont pas installés ici : on les remplace par des faux.
+// Mongoose n'est pas chargé ici : les modèles de la musique sont remplacés par des faux.
 const documents = new Map(); // serverId -> document
 const fauxModele = {
   findOne: async (filtre) => (documents.has(filtre.serverId) ? { ...documents.get(filtre.serverId) } : null),
@@ -39,12 +39,38 @@ const fauxModele = {
     .filter((doc) => Object.entries(filtre).every(([champ, valeur]) => doc[champ] === valeur))
     .map((doc) => ({ ...doc })),
 };
-const fauxGenius = { Client: class { constructor() { this.songs = { search: async () => [] }; } } };
+// Favoris (❤️ et « -playlist ») : même contrat que le modèle musiqueFavori, dans l'ordre où ils ont été ajoutés.
+const favoris = [];
+const correspond = (filtre) => (f) => Object.entries(filtre).every(([champ, valeur]) => f[champ] === valeur);
+const fauxFavori = {
+  find: (filtre) => {
+    let resultats = favoris.filter(correspond(filtre)).map((f) => ({ ...f }));
+    const curseur = {
+      sort: (ordre) => {
+        const [champ, sens] = Object.entries(ordre)[0];
+        resultats = resultats.sort((a, b) => (a[champ] - b[champ]) * sens);
+        return curseur;
+      },
+      lean: async () => resultats,
+    };
+    return curseur;
+  },
+  findOneAndDelete: async (filtre) => {
+    const index = favoris.findIndex(correspond(filtre));
+    return index === -1 ? null : favoris.splice(index, 1)[0];
+  },
+  // Comme l'index unique de Mongoose : une seule musique par personne et par serveur.
+  create: async (doc) => {
+    const doublon = favoris.some((f) => f.serverId === doc.serverId && f.userId === doc.userId && f.songKey === doc.songKey);
+    if (doublon) throw Object.assign(new Error("E11000 duplicate key"), { code: 11000 });
+    favoris.push({ ...doc });
+    return { ...doc };
+  },
+};
 const chargementOrigine = Module._load;
 Module._load = function (requete) {
   if (requete === "./models/music") return fauxModele;
-  if (requete === "genius-lyrics") return fauxGenius;
-  if (requete === "./config.json") return { genius_api: "test" };
+  if (requete === "./models/musiqueFavori") return fauxFavori;
   return chargementOrigine.apply(this, arguments);
 };
 
@@ -71,6 +97,7 @@ const VARIABLES_FAUSSES = ["FAKE_YT_JSON", "FAKE_YT_ERREUR", "FAKE_SC_JSON", "FA
 function reinitialiser() {
   for (const variable of VARIABLES_FAUSSES) delete process.env[variable];
   documents.clear();
+  favoris.length = 0;
   fs.rmSync(LOG, { force: true });
 }
 const lireAppels = () => (fs.existsSync(LOG) ? fs.readFileSync(LOG, "utf8").trim().split("\n").filter(Boolean) : []);
@@ -584,6 +611,151 @@ test("message vide : effacé sans recherche", async () => {
   await gestionnaireMessage(message);
   assert.equal(message.supprime, true);
   assert.equal(lireAppels().length, 0);
+});
+
+// ❤️ et « -playlist » : favoris de la personne MEMBRE_ID (auteur des messages et cliqueur des boutons).
+function ajouterFavori(serveurId, utilisateurId, titre, identifiant) {
+  favoris.push({
+    serverId: serveurId,
+    userId: utilisateurId,
+    songKey: identifiant,
+    songId: identifiant,
+    title: titre,
+    url: `https://www.youtube.com/watch?v=${identifiant}`,
+    duration: 200,
+    thumbnail: null,
+    uploader: "Artiste",
+    addedAt: new Date(Date.UTC(2024, 0, 1) + favoris.length * 1000),
+  });
+}
+
+const cliqueFavori = (serveur, salon, reponses) => ({
+  ...interactionBouton("FAVORI_MUSIC", serveur, salon, vocalA),
+  user: { id: MEMBRE_ID },
+  deferReply: async () => { },
+  editReply: async (contenu) => { reponses.push(contenu.content); },
+});
+
+test("❤️ : la musique en cours rejoint les favoris de la personne, puis en sort au clic suivant", async () => {
+  reinitialiser();
+  const { gestionnaireInteraction, distube, salon, serveur } = nouvelleInstance({ vocalBot: vocalA });
+  distube.file = creerVraieFile(salon).file;
+  const reponses = [];
+  await gestionnaireInteraction(cliqueFavori(serveur, salon, reponses));
+  assert.equal(favoris.length, 1);
+  assert.equal(favoris[0].songKey, "CURRENT0001");
+  assert.equal(favoris[0].serverId, SERVEUR_ID);
+  assert.equal(favoris[0].userId, MEMBRE_ID);
+  assert.match(reponses[0], /ajoutée à tes favoris/);
+  await gestionnaireInteraction(cliqueFavori(serveur, salon, reponses));
+  assert.equal(favoris.length, 0);
+  assert.match(reponses[1], /retirée de tes favoris/);
+});
+
+test("❤️ sans musique en cours : message clair, rien n'est enregistré", async () => {
+  reinitialiser();
+  const { gestionnaireInteraction, salon, serveur } = nouvelleInstance({ vocalBot: vocalA });
+  const reponses = [];
+  await gestionnaireInteraction(cliqueFavori(serveur, salon, reponses));
+  assert.match(reponses[0], /n'est en cours de lecture/);
+  assert.equal(favoris.length, 0);
+});
+
+test("-playlist sans favori : une notice, aucune recherche ni lecture", async () => {
+  reinitialiser();
+  const { gestionnaireMessage, distube, salon, serveur } = nouvelleInstance({ vocalBot: null });
+  const message = creerMessageUtilisateur(salon, serveur, "-playlist", vocalA);
+  await gestionnaireMessage(message);
+  assert.equal(distube.appels.length, 0);
+  assert.equal(lireAppels().length, 0, "« -playlist » est une commande, pas une recherche");
+  assert.ok(descriptionDuDernierEnvoi(salon).includes("encore aucune musique"), descriptionDuDernierEnvoi(salon));
+  assert.equal(message.supprime, true);
+});
+
+test("-playlist : lance les favoris dans l'ordre où ils ont été aimés, sans ceux des autres", async () => {
+  reinitialiser();
+  ajouterFavori(SERVEUR_ID, MEMBRE_ID, "Premiere", "FAVPREM0001");
+  ajouterFavori(SERVEUR_ID, MEMBRE_ID, "Deuxieme", "FAVDEUX0002");
+  ajouterFavori(SERVEUR_ID, MEMBRE_ID, "Troisieme", "FAVTROIS003");
+  ajouterFavori(SERVEUR_ID, "AUTRE", "Pas la mienne", "FAVAUTRE004");
+  const { gestionnaireMessage, distube, salon, serveur } = nouvelleInstance({ vocalBot: null });
+  distube.surLecture = (vocal) => { serveur.members.me.voice.channel = vocal; };
+  await gestionnaireMessage(creerMessageUtilisateur(salon, serveur, "-playlist", vocalA));
+  assert.deepEqual(distube.appels.map((a) => a.chanson.url), [
+    "https://www.youtube.com/watch?v=FAVPREM0001",
+    "https://www.youtube.com/watch?v=FAVDEUX0002",
+    "https://www.youtube.com/watch?v=FAVTROIS003",
+  ]);
+  assert.ok(distube.appels.every((a) => a.vocal === vocalA), "le bot rejoint le salon de l'auteur");
+  assert.ok(descriptionDuDernierEnvoi(salon).includes("lancée(s)"), descriptionDuDernierEnvoi(salon));
+});
+
+test("-playlist melange : toutes les musiques sont lancées, dans un ordre mélangé", async () => {
+  reinitialiser();
+  ajouterFavori(SERVEUR_ID, MEMBRE_ID, "Premiere", "FAVPREM0001");
+  ajouterFavori(SERVEUR_ID, MEMBRE_ID, "Deuxieme", "FAVDEUX0002");
+  ajouterFavori(SERVEUR_ID, MEMBRE_ID, "Troisieme", "FAVTROIS003");
+  const { gestionnaireMessage, distube, salon, serveur } = nouvelleInstance({ vocalBot: null });
+  distube.surLecture = (vocal) => { serveur.members.me.voice.channel = vocal; };
+  await gestionnaireMessage(creerMessageUtilisateur(salon, serveur, "-playlist melange", vocalA));
+  assert.deepEqual(distube.appels.map((a) => a.chanson.url).sort(), [
+    "https://www.youtube.com/watch?v=FAVDEUX0002",
+    "https://www.youtube.com/watch?v=FAVPREM0001",
+    "https://www.youtube.com/watch?v=FAVTROIS003",
+  ]);
+  assert.ok(descriptionDuDernierEnvoi(salon).includes("ordre mélangé"), descriptionDuDernierEnvoi(salon));
+});
+
+test("-playlist avec une file en cours dans le même salon : les favoris s'ajoutent à la suite", async () => {
+  reinitialiser();
+  ajouterFavori(SERVEUR_ID, MEMBRE_ID, "Premiere", "FAVPREM0001");
+  ajouterFavori(SERVEUR_ID, MEMBRE_ID, "Deuxieme", "FAVDEUX0002");
+  const { gestionnaireMessage, distube, salon, serveur } = nouvelleInstance({ vocalBot: vocalA });
+  distube.file = { songs: [{}], textChannel: salon, playing: true, paused: false, previousSongs: [] };
+  await gestionnaireMessage(creerMessageUtilisateur(salon, serveur, "-playlist", vocalA));
+  assert.equal(distube.appels.length, 2);
+  assert.ok(distube.appels.every((a) => a.vocal === vocalA));
+  assert.ok(descriptionDuDernierEnvoi(salon).includes("ajoutée(s) à la file"), descriptionDuDernierEnvoi(salon));
+});
+
+test("-playlist depuis un autre salon vocal que la file : demande refusée (🔒)", async () => {
+  reinitialiser();
+  ajouterFavori(SERVEUR_ID, MEMBRE_ID, "Premiere", "FAVPREM0001");
+  const { gestionnaireMessage, distube, salon, serveur } = nouvelleInstance({ vocalBot: vocalA });
+  distube.file = { songs: [{}], textChannel: salon, playing: true, paused: false, previousSongs: [] };
+  const message = creerMessageUtilisateur(salon, serveur, "-playlist", vocalB);
+  await gestionnaireMessage(message);
+  assert.equal(distube.appels.length, 0);
+  assert.deepEqual(message.reactions, ["🔒"]);
+});
+
+test("-playlist sans être dans un salon vocal : on demande de rejoindre un salon", async () => {
+  reinitialiser();
+  ajouterFavori(SERVEUR_ID, MEMBRE_ID, "Premiere", "FAVPREM0001");
+  const { gestionnaireMessage, distube, salon, serveur } = nouvelleInstance({ vocalBot: null });
+  await gestionnaireMessage(creerMessageUtilisateur(salon, serveur, "-playlist", null));
+  assert.equal(distube.appels.length, 0);
+  assert.ok(descriptionDuDernierEnvoi(salon).includes("salon vocal"), descriptionDuDernierEnvoi(salon));
+});
+
+test("-playlist avec une option inconnue : l'aide est affichée, rien n'est lancé", async () => {
+  reinitialiser();
+  ajouterFavori(SERVEUR_ID, MEMBRE_ID, "Premiere", "FAVPREM0001");
+  const { gestionnaireMessage, distube, salon, serveur } = nouvelleInstance({ vocalBot: null });
+  await gestionnaireMessage(creerMessageUtilisateur(salon, serveur, "-playlist bizarre", vocalA));
+  assert.equal(distube.appels.length, 0);
+  assert.ok(descriptionDuDernierEnvoi(salon).includes("possibles"), descriptionDuDernierEnvoi(salon));
+});
+
+test("la barre de contrôle propose ❤️ à la place de 📜 : les paroles ne sont plus proposées", async () => {
+  reinitialiser();
+  const { distube, salon } = nouvelleInstance({ vocalBot: vocalA });
+  const { file } = creerVraieFile(salon);
+  distube.file = file;
+  distube.emit("playSong", file, file.songs[0]);
+  await attendre(() => salon.envois.length > 0);
+  const boutons = salon.envois[salon.envois.length - 1].contenu.components[0].components.map((b) => b.data.custom_id);
+  assert.deepEqual(boutons, ["PLAY_PAUSE_TOGGLE", "NEXT_MUSIC", "STOP_MUSIC", "AUTODJ_TOGGLE", "FAVORI_MUSIC"]);
 });
 
 (async () => {

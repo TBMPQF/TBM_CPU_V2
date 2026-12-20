@@ -117,6 +117,38 @@ function songKeyOf(song) {
 
 const estPlaylist = (url) => /[?&]list=|\/playlist\b|\/sets\//i.test(url) && !/[?&]v=/i.test(url);
 
+// Titre sans le bruit d'un clip (parenthèses, crochets, « official », « lyrics »…), pour y lire « Artiste - Titre ».
+function normalizeTitleForSearch(titre) {
+  return String(titre || '')
+    .replace(/\([^)]*\)/g, '')
+    .replace(/\[[^\]]*\]/g, '')
+    .replace(/\{[^}]*\}/g, '')
+    .replace(/\b(official|video|4k|hd|lyrics?|ft\.?|feat\.?|remaster(?:ed)?)\b/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+// Artiste et titre d'une musique, pour chercher d'autres morceaux du même artiste (AutoDJ).
+function parseArtistAndTitle(song) {
+  const cleaned = normalizeTitleForSearch(song?.name || "");
+  const dashSplit = cleaned.split(/\s[-–—]\s/);
+  let artistFromTitle = null, titleFromTitle = null;
+
+  if (dashSplit.length >= 2) {
+    artistFromTitle = dashSplit[0].trim();
+    titleFromTitle = dashSplit.slice(1).join(' - ').trim();
+  }
+
+  const uploader = song?.uploader?.name || song?.uploader || song?.author || null;
+
+  return {
+    cleanedTitle: cleaned,
+    artistFromTitle,
+    titleFromTitle,
+    uploader
+  };
+}
+
 module.exports = {
   LIEN_WEB,
   nettoyerTitre,
@@ -131,4 +163,5 @@ module.exports = {
   nomArtiste,
   songKeyOf,
   estPlaylist,
+  parseArtistAndTitle,
 };

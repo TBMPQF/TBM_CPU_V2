@@ -3,17 +3,17 @@ const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags
 const Music = require("./models/music");
 const { extracteurYtDlp } = require("./utils/distube");
 const { rechercher, meilleurResultat, lireLien, raisonIndisponible } = require("./utils/recherche");
-const { LIEN_WEB, nettoyerTitre, DEFAULT_THUMB, getSongThumb, canonicalSongId, looksLikeOfficialMusic, seriesKey, tooSimilarTitle, nomArtiste, songKeyOf, estPlaylist } = require("./utils/musique/titres");
-const { parseArtistAndTitle, buildLyricsQueries, fetchLyricsWithFallbacks } = require("./utils/musique/paroles");
-const Genius = require('genius-lyrics');
-const config = require("./config.json");
-const Client = new Genius.Client(config.genius_api);
+const { LIEN_WEB, nettoyerTitre, DEFAULT_THUMB, getSongThumb, canonicalSongId, looksLikeOfficialMusic, seriesKey, tooSimilarTitle, nomArtiste, parseArtistAndTitle, estPlaylist } = require("./utils/musique/titres");
+const { versInfoFavori, melangerListe, lireCommandePlaylist, basculerFavori } = require("./utils/musique/favoris");
+const Favori = require("./models/musiqueFavori");
 
 // Salon réservé aux demandes de musique.
 const SALON_MUSIQUE_ID = '1136327173343559810';
 const DELAI_MESSAGE_MS = 5000;
 // Nombre maximal de musiques gardées dans l'historique AutoDJ d'un serveur (les plus anciennes sont oubliées).
 const HISTORIQUE_AUTODJ_MAX = 200;
+// Nombre maximal de favoris lancés par « -playlist » : au-delà, le salon est prévenu.
+const MAX_FAVORIS_LANCES = 200;
 
 // Musique créée à partir d'informations déjà connues : DisTube ne relance pas yt-dlp pour la lire.
 const versChanson = (info, membre) => extracteurYtDlp.creerChanson(info, { member: membre });
@@ -196,30 +196,6 @@ module.exports = (bot, distube) => {
     }
   }
 
-  const lyricsState = new Map();
-
-  async function precheckLyricsForCurrent(guildId, song, textChannel) {
-    try {
-      const key = songKeyOf(song);
-      const cached = lyricsState.get(guildId);
-      if (cached && cached.songKey === key) return;
-
-      const queries = buildLyricsQueries(song);
-      const best = await fetchLyricsWithFallbacks(queries, Client);
-      lyricsState.set(guildId, {
-        songKey: key,
-        available: !!best,
-        title: best?.title || null,
-        text: best?.text || null
-      });
-
-      if (textChannel) await updateMusicEmbed(textChannel, guildId).catch(journaliserErreur("musique : mise à jour de l'embed"));
-    } catch (e) {
-      const key = songKeyOf(song);
-      lyricsState.set(guildId, { songKey: key, available: false, title: null, text: null });
-    }
-  }
-
   async function resetAutoDj(gid) {
     try {
       setAuto(gid, false);
@@ -240,8 +216,6 @@ module.exports = (bot, distube) => {
       if (!EMBED_UPDATE_LOCK) {
         await updateMusicEmbed(queue.textChannel, queue.textChannel.guild.id);
       }
-
-      precheckLyricsForCurrent(queue.textChannel.guild.id, song, queue.textChannel).catch(journaliserErreur("musique : pré-chargement des paroles"));
     })
     .on('addSong', async (queue, song) => {
       song.name = nettoyerTitre(song.name);
@@ -302,8 +276,8 @@ module.exports = (bot, distube) => {
         case 'NEXT_MUSIC':
           await handleNextMusic(interaction, serverId);
           break;
-        case 'LYRICS_MUSIC':
-          await handleLyricsMusic(interaction, serverId);
+        case 'FAVORI_MUSIC':
+          await handleFavoriToggle(interaction, serverId);
           break;
         case 'AUTODJ_TOGGLE':
           await handleAutoDjToggle(interaction, serverId);
@@ -436,137 +410,6 @@ module.exports = (bot, distube) => {
     }
   }
 
-  async function handleLyricsMusic(interaction, serverId) {
-    if (!interaction.deferred && !interaction.replied) {
-      try { await interaction.deferReply({ flags: MessageFlags.Ephemeral }); } catch { }
-    }
-
-    const queue = distube.getQueue(serverId);
-    if (!queue || queue.songs.length === 0) {
-      try { await interaction.editReply({ content: ":no_entry_sign:丨𝐀ucune musique n'est en cours de lecture." }); } catch { }
-      return;
-    }
-
-    const currentSong = queue.songs[0];
-    const key = songKeyOf(currentSong);
-    const cached = lyricsState.get(serverId);
-
-    let lyricsText = null, lyricsTitle = null;
-
-    if (cached && cached.songKey === key && cached.available && cached.text) {
-      lyricsText = cached.text;
-      lyricsTitle = cached.title || currentSong.name;
-    } else {
-      const queries = buildLyricsQueries(currentSong);
-      const best = await fetchLyricsWithFallbacks(queries, Client);
-      if (!best) {
-        try { await interaction.editReply({ content: ":x:丨𝐈mpossible de trouver les paroles de cette chanson." }); } catch { }
-        return;
-      }
-      lyricsText = best.text;
-      lyricsTitle = best.title;
-      lyricsState.set(serverId, { songKey: key, available: true, title: best.title, text: best.text });
-    }
-
-    let lyrics = lyricsText || "";
-    const cutAtFirstSection = lyrics.replace(/^[\s\S]*?(?=\[(?:verse|chorus|intro|outro|bridge|hook)[^\]]*\])/i, '');
-    if (cutAtFirstSection !== lyrics) lyrics = cutAtFirstSection;
-    lyrics = lyrics
-      .replace(/^\s*\d+\s+contributors.*$/gmi, '')
-      .replace(/^\s*translations.*$/gmi, '')
-      .replace(/^\s*you might also like.*$/gmi, '')
-      .replace(/^\s*\d*\s*embed\s*$/gmi, '')
-      .replace(/\r/g, '')
-      .replace(/^\s*\[[^\]]*]\s*/gm, "");
-
-    const MAX_PAGE_LEN = 3800;
-    const paragraphs = lyrics.split(/\n\s*\n/);
-    const pages = [];
-    let buf = "";
-
-    for (const p of paragraphs) {
-      if ((buf + (buf ? "\n\n" : "") + p).length > MAX_PAGE_LEN) {
-        if (buf) pages.push(buf);
-        if (p.length > MAX_PAGE_LEN) {
-          let chunk = "";
-          for (const line of p.split("\n")) {
-            if ((chunk + "\n" + line).length > MAX_PAGE_LEN) {
-              pages.push(chunk);
-              chunk = line;
-            } else {
-              chunk += (chunk ? "\n" : "") + line;
-            }
-          }
-          if (chunk) pages.push(chunk);
-          buf = "";
-        } else {
-          buf = p;
-        }
-      } else {
-        buf = buf ? (buf + "\n\n" + p) : p;
-      }
-    }
-    if (buf) pages.push(buf);
-    if (pages.length === 0) pages.push("…");
-
-    let pageIndex = 0;
-    const makeEmbed = (idx) =>
-      new EmbedBuilder()
-        .setColor("Purple")
-        .setTitle(`🎤 Paroles — ${lyricsTitle}`)
-        .setDescription(pages[idx])
-        .setFooter({ text: `Page ${idx + 1} / ${pages.length} • 𝐂ordialement, l'équipe ${interaction.guild.name}`, iconURL: interaction.guild.iconURL() });
-
-    const makeRow = (idx) => {
-      const prev = new ButtonBuilder()
-        .setCustomId('LYRICS_PREV')
-        .setLabel('◀️ Précédent')
-        .setStyle(ButtonStyle.Secondary)
-        .setDisabled(idx === 0);
-      const next = new ButtonBuilder()
-        .setCustomId('LYRICS_NEXT')
-        .setLabel('Suivant ▶️')
-        .setStyle(ButtonStyle.Secondary)
-        .setDisabled(idx >= pages.length - 1);
-      return new ActionRowBuilder().addComponents(prev, next);
-    };
-
-    try {
-      await interaction.editReply({ embeds: [makeEmbed(pageIndex)], components: [makeRow(pageIndex)] });
-    } catch { }
-
-    const msg = await interaction.fetchReply().catch(() => null);
-    if (!msg) return;
-
-    const collector = msg.createMessageComponentCollector({
-      time: 120000,
-      filter: (i) => i.user.id === interaction.user.id
-    });
-
-    collector.on('collect', async (i) => {
-      try {
-        if (i.customId === 'LYRICS_PREV') {
-          pageIndex = Math.max(0, pageIndex - 1);
-          await i.update({ embeds: [makeEmbed(pageIndex)], components: [makeRow(pageIndex)] });
-        } else if (i.customId === 'LYRICS_NEXT') {
-          pageIndex = Math.min(pages.length - 1, pageIndex + 1);
-          await i.update({ embeds: [makeEmbed(pageIndex)], components: [makeRow(pageIndex)] });
-        }
-      } catch { }
-    });
-
-    collector.on('end', async () => {
-      try {
-        await interaction.editReply({
-          components: [new ActionRowBuilder().addComponents(
-            ButtonBuilder.from(makeRow(pageIndex).components[0]).setDisabled(true),
-            ButtonBuilder.from(makeRow(pageIndex).components[1]).setDisabled(true)
-          )]
-        }).catch(journaliserErreur("musique : désactivation des boutons"));
-      } catch { }
-    });
-  }
-
   async function handleAutoDjToggle(interaction, serverId) {
     await ackSilently(interaction);
 
@@ -629,6 +472,94 @@ module.exports = (bot, distube) => {
     };
   }
 
+  // ❤️ : la musique en cours rejoint (ou quitte) les favoris de la personne qui clique. La réponse ne la concerne qu'elle.
+  async function handleFavoriToggle(interaction, serverId) {
+    if (!interaction.deferred && !interaction.replied) {
+      try { await interaction.deferReply({ flags: MessageFlags.Ephemeral }); } catch { }
+    }
+
+    const chanson = distube.getQueue(serverId)?.songs?.[0];
+    if (!chanson) {
+      return interaction.editReply({ content: ":no_entry_sign:丨𝐀ucune musique n'est en cours de lecture." })
+        .catch(journaliserErreur("musique : réponse du favori"));
+    }
+
+    try {
+      const resultat = await basculerFavori(Favori, serverId, interaction.user.id, chanson);
+      const texte = resultat === "ajoute"
+        ? `❤️丨𝐌usique ajoutée à tes favoris : **${chanson.name}**. Tape \`-playlist\` dans ce salon pour lancer tous tes favoris.`
+        : `💔丨𝐌usique retirée de tes favoris : **${chanson.name}**.`;
+      await interaction.editReply({ content: texte }).catch(journaliserErreur("musique : réponse du favori"));
+    } catch (erreur) {
+      console.error(`[MUSIC] Favori non enregistré : ${erreur.message}`);
+      await interaction.editReply({ content: ":x:丨𝐋e favori n'a **pas pu être enregistré**. Réessaie dans un instant." })
+        .catch(journaliserErreur("musique : réponse du favori"));
+    }
+  }
+
+  // « -playlist » dans le salon musique : lance les favoris de l'auteur (« melange » : ordre aléatoire).
+  // Une file dans un autre salon vocal refuse la demande (🔒), comme pour une musique.
+  async function traiterPlaylistFavoris(message, { melange, invalide }) {
+    const voiceChannel = message.member.voice.channel;
+    const botVoiceChannel = message.guild.members.me.voice.channel;
+    const queue = distube.getQueue(message.guild.id);
+
+    if (invalide) {
+      await notifierSalon(message.channel, ":x:丨𝐎ptions possibles : `-playlist` ou `-playlist melange`.");
+    } else if (queue && (!botVoiceChannel || !voiceChannel || botVoiceChannel.id !== voiceChannel.id)) {
+      await message.react('🔒').catch(journaliserErreur("musique : réaction de verrouillage"));
+      setTimeout(() => message.delete().catch(journaliserErreur("musique : suppression du message verrouillé")), DELAI_MESSAGE_MS);
+      return;
+    } else if (!voiceChannel) {
+      await notifierSalon(message.channel, ":microphone2:丨𝐓u dois être dans un salon vocal pour **lancer tes favoris** !");
+    } else {
+      try {
+        await lancerFavoris(message, voiceChannel, melange);
+      } catch (erreur) {
+        console.error(`[MUSIC] Erreur lors du lancement des favoris : ${erreur.message}`);
+        await notifierSalon(message.channel, ":x:丨𝐔n problème est survenu lors du lancement de tes favoris. 𝐎n regarde ça !", "Red");
+      }
+    }
+
+    await message.delete().catch(journaliserErreur("musique : suppression de la commande"));
+  }
+
+  // Les favoris rejoignent la file d'attente : sans file, ils se lancent comme avec ▶️ ; avec une file, ils s'ajoutent à la suite.
+  async function lancerFavoris(message, voiceChannel, melange) {
+    const serveurId = message.guild.id;
+    const perms = voiceChannel.permissionsFor(message.guild.members.me);
+    if (!perms?.has("Connect") || !perms?.has("Speak")) {
+      return notifierSalon(message.channel, ":lock:丨Je n'ai pas les permissions nécessaires (**CONNECT** + **SPEAK**) dans ce vocal.", "Red");
+    }
+
+    const favoris = await Favori.find({ serverId: serveurId, userId: message.author.id }).sort({ addedAt: 1 }).lean();
+    if (favoris.length === 0) {
+      return notifierSalon(message.channel, "ℹ️丨𝐓u n'as **encore aucune musique** en favori sur ce serveur. 𝐂lique sur ❤️ sous une musique pour l'ajouter.");
+    }
+
+    const ordre = melange ? melangerListe(favoris) : favoris;
+    const lancees = ordre.slice(0, MAX_FAVORIS_LANCES);
+    const etaitEnCours = !!distube.getQueue(serveurId);
+
+    if (!songQueues.has(serveurId)) songQueues.set(serveurId, []);
+    songQueues.get(serveurId).push(...lancees.map((favori) => versStockee(versInfoFavori(favori), message.author.id)));
+
+    // Comme ▶️ : le verrou évite de reposter l'embed à chaque musique ajoutée. Il n'est mis à jour qu'une fois, à la fin.
+    EMBED_UPDATE_LOCK = true;
+    try {
+      await playStoredSongs(serveurId, voiceChannel, message.member, message.channel);
+    } finally {
+      EMBED_UPDATE_LOCK = false;
+    }
+    await updateMusicEmbed(message.channel, serveurId).catch(journaliserErreur("musique : mise à jour de l'embed"));
+
+    const lignes = [`❤️丨**${lancees.length}** musique(s) de tes favoris ${etaitEnCours ? "ajoutée(s) à la file" : "lancée(s)"}${melange ? " dans un **ordre mélangé**" : ""}.`];
+    if (favoris.length > MAX_FAVORIS_LANCES) {
+      lignes.push(`⚠️丨Seules les **${MAX_FAVORIS_LANCES}** premières sont prises en compte (tu en as **${favoris.length}**).`);
+    }
+    await notifierSalon(message.channel, lignes.join("\n"));
+  }
+
   bot.on('messageCreate', async message => {
     if (message.author.bot) return;
     if (message.channel.id !== SALON_MUSIQUE_ID) return;
@@ -636,6 +567,13 @@ module.exports = (bot, distube) => {
     const texte = message.content.trim();
     if (!texte) {
       await message.delete().catch(journaliserErreur("musique : suppression de la commande"));
+      return;
+    }
+
+    // « -playlist » : les favoris de l'auteur, pas une recherche.
+    const commandePlaylist = lireCommandePlaylist(texte);
+    if (commandePlaylist) {
+      await traiterPlaylistFavoris(message, commandePlaylist);
       return;
     }
 
@@ -815,10 +753,6 @@ module.exports = (bot, distube) => {
 
       if (hasQueue) {
         const isPlaying = !!(queue.playing && !queue.paused);
-        const current = queue.songs[0];
-        const key = songKeyOf(current);
-        const lstate = lyricsState.get(guildId);
-        const lyricsOk = !!(lstate && lstate.songKey === key && lstate.available === true);
 
         const rowMain = new ActionRowBuilder().addComponents(
           new ButtonBuilder()
@@ -839,10 +773,9 @@ module.exports = (bot, distube) => {
             .setLabel('🔁')
             .setStyle(isAutoOn(guildId) ? ButtonStyle.Success : ButtonStyle.Secondary),
           new ButtonBuilder()
-            .setCustomId('LYRICS_MUSIC')
-            .setLabel('📜')
+            .setCustomId('FAVORI_MUSIC')
+            .setLabel('❤️')
             .setStyle(ButtonStyle.Secondary)
-            .setDisabled(!lyricsOk)
         );
 
         components = [rowMain];
