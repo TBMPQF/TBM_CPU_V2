@@ -6,15 +6,11 @@ const User = require('./models/experience');
 const levelUp = require('./models/levelUp');
 const messagesRandom = require("./models/messageRandom");
 const { falconixActifServeur } = require("./utils/falconixServeur");
+const { ETAT_DB, lireReglages, intervalleFrequence, construireIndices, estSilence } = require("./utils/bingoReglages");
 let isFirstSchedulerSweep = true;
 
-const ETAT_DB = {
-  ACTIF: '𝐀𝐂𝐓𝐈𝐅',
-  INACTIF: '𝐈𝐍𝐀𝐂𝐓𝐈𝐅',
-};
 const getAvatar = (user) => user?.displayAvatarURL?.({ size: 128, extension: 'png' }) ?? null;
 const MINUTES_MODE = false;
-const HOURS_BLOCKED = { start: 0, end: 7 };
 
 function intervalleAleatoire(min, max) {
   if (MINUTES_MODE) {
@@ -115,60 +111,72 @@ async function resolveBingoChannel(bot, guildId) {
 
   return channel;
 }
-function isHourBlocked(date = new Date()) {
-  const hour = date.getHours();
-  const { start, end } = HOURS_BLOCKED;
-
-  if (start < end) return hour >= start && hour < end;
-  return hour >= start || hour < end;
-}
+// Prochaine manche : un tirage dans l'intervalle réglé, hors des heures de silence.
+// Avec une fréquence fixe (chaque jour, chaque semaine), le tirage donne toujours la même heure : on tire à nouveau
+// un nombre limité de fois, puis on avance d'une heure à la fois jusqu'à sortir du silence (sept heures au plus).
 function generateNextAllowedBingo(minDays = 2, maxDays = 5) {
-  let next;
-  do {
+  let next = new Date(Date.now() + intervalleAleatoire(minDays, maxDays));
+  for (let essais = 0; essais < 100 && estSilence(next); essais += 1) {
     next = new Date(Date.now() + intervalleAleatoire(minDays, maxDays));
-  } while (isHourBlocked(next)); 
+  }
+  for (let decalages = 0; decalages < 24 && estSilence(next); decalages += 1) {
+    next = new Date(next.getTime() + 60 * 60 * 1000);
+  }
   return next;
-}
-function buildHints(bingoNumber, getClosest) {
-  return [
-    {
-      delay: 60000, // 1 min
-      make: () => {
-        const parity = bingoNumber % 2 === 0 ? "pair" : "impair";
-        return `💡**丨**𝐈ndice 1 : le nombre mystère est **${parity}**.`;
-      },
-    },
-    {
-      delay: 120000, // 2 min
-      make: () => {
-        const half = bingoNumber <= 250 ? "entre **1** et **250**" : "entre **251** et **500**";
-        return `💡**丨**𝐈ndice 2 : le nombre mystère est ${half}.`;
-      },
-    },
-    {
-      delay: 180000, // 3 min
-      make: () => {
-        const bucketStart = Math.floor((bingoNumber - 1) / 50) * 50 + 1;
-        const bucketEnd = bucketStart + 49;
-        return `💡**丨**𝐈ndice 3 : le nombre mystère est entre **\`${bucketStart}\`** et **\`${bucketEnd}\`**.`;
-      },
-    },
-    {
-      delay: 240000, // 4 min
-      // Sans proposition des joueurs, pas d'indice 4 : une tranche de 10 le trouvait en 2 ou 3 essais.
-      make: () => {
-        const closest = getClosest();
-        if (closest?.guess == null) return null;
-        const direction = closest.guess < bingoNumber ? "plus grand" : "plus petit";
-        return `💡**丨**𝐈ndice 4 : la meilleure proposition jusqu'ici était **\`${closest.guess}\`** — le nombre mystère est **${direction}**.`;
-      },
-    },
-  ];
 }
 
 const activeGuildRuns = new Set();
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+// Vrai pendant une manche, et pendant sa préparation : pas de deuxième manche en même temps sur un serveur.
+function mancheEnCours(guildId) {
+  return activeGuildRuns.has(guildId);
+}
+
+async function fetchAllBingoMessages(channel, maxMessages = 5000) {
+  let lastId = null;
+  const all = [];
+
+  while (all.length < maxMessages) {
+    const fetchLimit = Math.min(100, maxMessages - all.length);
+
+    const fetched = await channel.messages.fetch({
+      limit: fetchLimit,
+      ...(lastId ? { before: lastId } : {})
+    }).catch(() => null);
+
+    if (!fetched || fetched.size === 0) break;
+
+    const filtered = fetched.filter(m =>
+      m.author.bot && m.embeds.length > 0 && (
+        m.embeds[0].title?.startsWith('🎉◟𝐁ingo 𝐓ime!') ||
+        m.embeds[0].title?.startsWith('⏳◟𝐁ingo 𝐓erminé') ||
+        m.embeds[0].author?.name?.includes('◟𝐁ingo 𝐆agné')
+      )
+    );
+
+    all.push(...filtered.values());
+
+    lastId = fetched.last().id;
+    if (!lastId) break;
+  }
+
+  return all;
+}
+
+// Supprime les messages des manches précédentes, pour ne laisser que la manche en cours.
+async function supprimerAnciensMessages(channel) {
+  try {
+    const bingoMessages = await fetchAllBingoMessages(channel, 5000);
+    for (const msg of bingoMessages) {
+      await msg.delete().catch(journaliserErreur("bingo : suppression des anciens messages"));
+      await sleep(100);
+    }
+  } catch (e) {
+    console.warn(`[BINGO] Impossible de supprimer les anciens messages de bingo :`, e.message);
+  }
+}
 
 async function lancerJeuBingo(guildId, bot) {
   if (!guildId) return;
@@ -177,76 +185,40 @@ async function lancerJeuBingo(guildId, bot) {
     console.log(`[BINGO] Manche déjà en cours pour ${guildId}, skip.`);
     return;
   }
-
-  const channel = await resolveBingoChannel(bot, guildId);
-  if (!channel) {
-    console.warn(`[BINGO] Aucun salon configuré. Manche annulée pour ${guildId}.`);
-    return;
-  }
-  try {
-    async function fetchAllBingoMessages(channel, maxMessages = 5000) {
-      let lastId = null;
-      const all = [];
-
-      while (all.length < maxMessages) {
-        const fetchLimit = Math.min(100, maxMessages - all.length);
-
-        const fetched = await channel.messages.fetch({
-          limit: fetchLimit,
-          ...(lastId ? { before: lastId } : {})
-        }).catch(() => null);
-
-        if (!fetched || fetched.size === 0) break;
-
-        const filtered = fetched.filter(m =>
-          m.author.bot && m.embeds.length > 0 && (
-            m.embeds[0].title?.startsWith('🎉◟𝐁ingo 𝐓ime!') ||
-            m.embeds[0].title?.startsWith('⏳◟𝐁ingo 𝐓erminé') ||
-            m.embeds[0].author?.name?.includes('◟𝐁ingo 𝐆agné')
-          )
-        );
-
-        all.push(...filtered.values());
-
-        lastId = fetched.last().id;
-        if (!lastId) break;
-      }
-
-      return all;
-    }
-
-    try {
-      const bingoMessages = await fetchAllBingoMessages(channel, 5000);
-
-      for (const msg of bingoMessages) {
-        await msg.delete().catch(journaliserErreur("bingo : suppression des anciens messages"));
-        await sleep(100);
-      }
-    } catch (e) {
-      console.warn(`[BINGO] Impossible de supprimer les anciens messages de bingo :`, e.message);
-    }
-  } catch (e) {
-    console.warn(`[BINGO] Impossible de supprimer les anciens messages de bingo :`, e.message);
-  }
-
+  // Réservé tout de suite : le nettoyage des anciens messages peut durer, et une autre manche ne doit pas partir entre-temps.
   activeGuildRuns.add(guildId);
-
-  const bingoNumber = Math.floor(Math.random() * 500) + 1;
-  const startTime = Date.now();
-  let bingoWinner = null;
-
-
-
-  const bingoEmbed = new EmbedBuilder()
-    .setColor('#0099ff')
-    .setTitle('🎉◟𝐁ingo 𝐓ime!')
-    .setDescription(':8ball:丨𝐓rouve le nombre mystère entre **1** et **500** dans les prochaines `5 minutes` pour gagner !')
-    .setTimestamp();
+  let mancheLancee = false;
 
   try {
+    const channel = await resolveBingoChannel(bot, guildId);
+    if (!channel) {
+      console.warn(`[BINGO] Aucun salon configuré. Manche annulée pour ${guildId}.`);
+      return;
+    }
+    await supprimerAnciensMessages(channel);
+
+    const bingoDoc = await Bingo.findOne({ serverID: guildId });
+    const reglages = lireReglages(bingoDoc);
+    const guild = bot.guilds.cache.get(guildId);
+    const role = reglages.roleID ? guild?.roles?.cache?.get(reglages.roleID) : null;
+    const nombre = Math.floor(Math.random() * reglages.plage) + 1;
+    const dureeMs = reglages.dureeMinutes * 60 * 1000;
+    const startTime = Date.now();
+    let bingoWinner = null;
+    let tempsGagnant = null;
+
+    const bingoEmbed = new EmbedBuilder()
+      .setColor('#0099ff')
+      .setTitle('🎉◟𝐁ingo 𝐓ime!')
+      .setDescription(`:8ball:丨𝐓rouve le nombre mystère entre **1** et **${reglages.plage}** dans les prochaines \`${reglages.dureeMinutes} minutes\` pour gagner !`)
+      .setTimestamp();
+
     await channel.setRateLimitPerUser(10).catch(journaliserErreur("bingo : délai entre messages"));
     // Message de départ : supprimé à la fin, pour ne laisser que le message de fin.
-    const messageDepart = await channel.send({ embeds: [bingoEmbed] });
+    const messageDepart = await channel.send({
+      ...(role ? { content: `<@&${role.id}>`, allowedMentions: { roles: [role.id] } } : {}),
+      embeds: [bingoEmbed],
+    });
 
     const numericMsgIds = new Set();
     let winnerMessageId = null;
@@ -259,12 +231,17 @@ async function lancerJeuBingo(guildId, bot) {
     let closestGuessUser = null;
     let closestGuessDifference = Infinity;
 
-    const collector = channel.createMessageCollector({ time: 300000 });
+    const collector = channel.createMessageCollector({ time: dureeMs });
+    mancheLancee = true;
 
     const hintTimers = [];
-    const hints = buildHints(bingoNumber, () =>
-      closestGuessUser ? { guess: closestGuess } : null
-    );
+    const hints = construireIndices({
+      nombre,
+      plage: reglages.plage,
+      dureeMs,
+      indices: reglages.indices,
+      meilleure: () => (closestGuessUser ? { guess: closestGuess } : null),
+    });
 
     for (const hint of hints) {
       const timer = setTimeout(async () => {
@@ -301,23 +278,24 @@ async function lancerJeuBingo(guildId, bot) {
       if (!Number.isFinite(guess)) return;
       numericMsgIds.add(message.id);
 
-      if (guess < 1 || guess > 500) return;
+      if (guess < 1 || guess > reglages.plage) return;
 
-      const diff = Math.abs(guess - bingoNumber);
+      const diff = Math.abs(guess - nombre);
 
-      if (guess === bingoNumber) {
+      if (guess === nombre) {
         bingoWinner = message.author;
         winnerMessageId = message.id;
         numericMsgIds.delete(message.id);
 
         const elapsedSeconds = (Date.now() - startTime) / 1000;
+        tempsGagnant = Math.round(elapsedSeconds);
         // Falconix coupés sur ce serveur (/setconfig) : le gagnant reçoit une phrase sans récompense.
         const falconixActif = await falconixActifServeur(message.guild.id);
         const falconix = falconixActif
           ? await ajouterFalconixUtilisateur(bingoWinner.id, message.guild.id, elapsedSeconds, numericMsgIds.size)
           : null;
         const phrases = falconixActif ? messagesRandom.bingoGagnant : messagesRandom.bingoGagnantSansFalconix;
-        let line = phrases[Math.floor(Math.random() * phrases.length)].replace(/<NUMERO>/g, String(bingoNumber));
+        let line = phrases[Math.floor(Math.random() * phrases.length)].replace(/<NUMERO>/g, String(nombre));
         // « X Falconix » sans le point : certaines phrases le font suivre d'autre chose que « ! ».
         if (falconixActif) line = line.replace('X Falconix', `**\`${falconix ?? 0}\` Falconix**`);
 
@@ -343,7 +321,7 @@ async function lancerJeuBingo(guildId, bot) {
       hintTimers.forEach(t => clearTimeout(t));
       try {
         if (!bingoWinner) {
-          const line = messagesRandom.bingoPerdant[Math.floor(Math.random() * messagesRandom.bingoPerdant.length)].replace(/<NUMERO>/g, String(bingoNumber));
+          const line = messagesRandom.bingoPerdant[Math.floor(Math.random() * messagesRandom.bingoPerdant.length)].replace(/<NUMERO>/g, String(nombre));
           const loseEmbed = new EmbedBuilder()
             .setColor('#f04747')
             .setTitle('⏳◟𝐁ingo 𝐓erminé')
@@ -369,8 +347,11 @@ async function lancerJeuBingo(guildId, bot) {
         await messageDepart.delete().catch(journaliserErreur("bingo : suppression du message de départ"));
         if (indiceAffiche) await indiceAffiche.delete().catch(journaliserErreur("bingo : suppression de l'indice"));
 
-        for (const p of participants.values()) {
-          await ajouterXPUtilisateur(p.userId, guildId, 250, bot).catch(journaliserErreur("bingo : XP de victoire"));
+        // XP de participation : tout membre qui a écrit pendant la manche. Réglée à 0, elle n'est pas versée.
+        if (reglages.xpParticipation > 0) {
+          for (const p of participants.values()) {
+            await ajouterXPUtilisateur(p.userId, guildId, reglages.xpParticipation, bot).catch(journaliserErreur("bingo : XP de victoire"));
+          }
         }
 
         // Toutes les propositions partent, y compris celle du gagnant.
@@ -382,21 +363,25 @@ async function lancerJeuBingo(guildId, bot) {
           await sleep(120);
         }
 
+        // Trace de la manche, pour l'écran de /setconfig : seules les cinq dernières sont gardées.
+        const partie = {
+          date: new Date(),
+          gagnantID: bingoWinner?.id ?? null,
+          numero: nombre,
+          tempsSecondes: bingoWinner ? tempsGagnant : null,
+          participants: participants.size,
+        };
         const current = await Bingo.findOne({ serverID: guildId });
-        if (current && (current.etat || '').trim() === ETAT_DB.ACTIF) {
-          const nextTs = generateNextAllowedBingo(2, 5);
-          await Bingo.updateOne(
-            { serverID: guildId },
-            { $set: { lastBingoTime: new Date(), nextBingoTime: nextTs } },
-            { upsert: true }
-          );
-        } else {
-          await Bingo.updateOne(
-            { serverID: guildId },
-            { $set: { lastBingoTime: new Date(), nextBingoTime: null } },
-            { upsert: true }
-          );
-        }
+        const actif = Boolean(current && (current.etat || '').trim() === ETAT_DB.ACTIF);
+        const { min, max } = intervalleFrequence(lireReglages(current).frequence);
+        await Bingo.updateOne(
+          { serverID: guildId },
+          {
+            $set: { lastBingoTime: new Date(), nextBingoTime: actif ? generateNextAllowedBingo(min, max) : null },
+            $push: { historique: { $each: [partie], $slice: -5 } },
+          },
+          { upsert: true }
+        );
       } catch (e) {
         console.error('[BINGO] Erreur fin de bingo :', e);
       } finally {
@@ -405,7 +390,8 @@ async function lancerJeuBingo(guildId, bot) {
     });
   } catch (e) {
     console.error('[BINGO] Erreur au lancement :', e);
-    activeGuildRuns.delete(guildId);
+  } finally {
+    if (!mancheLancee) activeGuildRuns.delete(guildId);
   }
 }
 
@@ -428,8 +414,9 @@ async function verifierEtLancerJeuxBingo(bot) {
       if (!cfg?.bingoChannelID && !b.bingoChannelName) continue;
 
       if (due) {
+        const { min, max } = intervalleFrequence(lireReglages(b).frequence);
         if (isFirstSchedulerSweep) {
-          const nextTs = generateNextAllowedBingo(2, 5);
+          const nextTs = generateNextAllowedBingo(min, max);
           await Bingo.updateOne(
             { serverID: b.serverID },
             { $set: { nextBingoTime: nextTs } },
@@ -438,13 +425,13 @@ async function verifierEtLancerJeuxBingo(bot) {
           continue;
         }
 
-        const nextTs = generateNextAllowedBingo(2, 5);
+        const nextTs = generateNextAllowedBingo(min, max);
         await Bingo.updateOne(
           { serverID: b.serverID },
           { $set: { nextBingoTime: nextTs } },
           { upsert: true }
         );
-        
+
         lancerJeuBingo(b.serverID, bot).catch(err => {
           console.error(`[BINGO] Échec lancement (server ${b.serverID}) :`, err);
         });
@@ -464,6 +451,8 @@ async function verifierEtLancerJeuxBingo(bot) {
 module.exports = {
   verifierEtLancerJeuxBingo,
   lancerJeuBingo,
+  mancheEnCours,
+  generateNextAllowedBingo,
   intervalleAleatoire,
   ajouterXPUtilisateur,
   ajouterFalconixUtilisateur,

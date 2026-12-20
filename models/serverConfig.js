@@ -27,6 +27,7 @@ const serverConfigSchema = new mongoose.Schema({
   ticketAdminRoleName : { type: String, default: null },
   roleReglementID : { type: String, default: null },
   roleReglementName : { type: String, default: null },
+  bingoChannelID : { type: String, default: null },
   bingoChannelName : { type: String, default: null },
   TwitchChannelID : { type: String, default: null },
   TwitchChannelName : { type: String, default: null },

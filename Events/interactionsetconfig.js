@@ -6,6 +6,7 @@ const {
 } = require("discord.js");
 const ServerConfig = require("../models/serverConfig");
 const Bingo = require("../models/bingo");
+const { construireEcranBingo } = require("../utils/bingoEcran");
 const { buildBaseSelectMenuRow, construireComposantsLog } = require("../utils/menuSetconfig");
 const { delaiInactiviteJours, decrireDelai, construireSelectDelai } = require("../utils/twitchInactivite");
 const { construireConfigSaviezVous } = require("../utils/saviezVous");
@@ -15,44 +16,6 @@ const { vueSalonRoles } = require("../interactions/salonRoles");
 const { construireVueDaily } = require("../interactions/daily");
 const { construireVueFalconix } = require("../interactions/falconix");
 const { falconixActifPour } = require("../utils/falconixServeur");
-
-const ETAT_DB = { ACTIF: "𝐀𝐂𝐓𝐈𝐅", INACTIF: "𝐈𝐍𝐀𝐂𝐓𝐈𝐅" };
-
-function buildBingoConfigDescription(serverConfig, bingoDoc) {
-  const etatVisuel =
-    ((bingoDoc?.etat || "").trim() === ETAT_DB.ACTIF)
-      ? "𝐀𝐂𝐓𝐈𝐅"
-      : "𝐈𝐍𝐀𝐂𝐓𝐈𝐅";
-
-  const salonName = serverConfig?.bingoChannelName || "non défini";
-
-  return [
-    "🎲 𝐁ingo surprise : il pop au hasard tous les `2` à `5` jours.",
-    "**𝐀ctiver** pour démarrer, **𝐃ésactiver** pour faire une pause, **𝐌odifier salon** pour déménager le show. 𝐏romis, pas de triche… sauf pour les maths.",
-    "",
-    `𝐒alon actuel : \`${salonName}\``,
-    "",
-    etatVisuel,
-  ].join("\n");
-}
-
-function applyNextBingoFooter(embed, bingoDoc) {
-  const actif = ((bingoDoc?.etat || "").trim() === ETAT_DB.ACTIF);
-  if (actif && bingoDoc?.nextBingoTime) {
-    const d = new Date(bingoDoc.nextBingoTime);
-    const when = new Intl.DateTimeFormat("fr-FR", {
-      weekday: "short",
-      day: "2-digit",
-      month: "long",
-      hour: "2-digit",
-      minute: "2-digit",
-      timeZone: "Europe/Paris",
-    }).format(d);
-
-    embed.setFooter({ text: `◟𝐏rochain bingo : ${when}` });
-  }
-  return embed;
-}
 
 // Écran Twitch de /setconfig. Exporté : le choix du délai sans live le redessine.
 function construireVueTwitch(serverConfig) {
@@ -193,45 +156,9 @@ module.exports = {
 
       /* ========= BINGO ========= */
       case "BINGO": {
+        // Écran Bingo complet (état, indices, réglages, rôle, dernières manches) : voir utils/bingoEcran.js.
         const bingoDoc = await Bingo.findOne({ serverID }).lean();
-
-        let embedBingo = new EmbedBuilder()
-          .setTitle("`丨𝐂onfiguration du 𝐁ingo丨`")
-          .setDescription(buildBingoConfigDescription(serverConfig, bingoDoc))
-          .setThumbnail("https://i.postimg.cc/kXX65JVy/image-2026-01-04-214848313.png")
-          .setColor("#b3c7ff");
-
-        embedBingo = applyNextBingoFooter(embedBingo, bingoDoc);
-
-        const isActive = ((bingoDoc?.etat || "").trim() === ETAT_DB.ACTIF);
-
-        const mainBtn = new ButtonBuilder()
-          .setCustomId(isActive ? "BINGO_DISABLE" : "BINGO_PUSH")
-          .setLabel(isActive ? "𝐃ésactiver" : "𝐀ctiver")
-          .setStyle(isActive ? ButtonStyle.Danger : ButtonStyle.Primary);
-
-        if (!isActive) {
-          mainBtn.setEmoji("✔️");
-        }
-
-        const rowBingo = new ActionRowBuilder().addComponents(
-          mainBtn,
-          new ButtonBuilder()
-            .setCustomId("BINGO_BUTTON")
-            .setLabel("𝐌odifier 𝐒alon")
-            .setEmoji("📝")
-            .setStyle(ButtonStyle.Secondary),
-          new ButtonBuilder()
-            .setCustomId("BINGO_DESAC")
-            .setLabel("𝐑éinitialiser")
-            .setEmoji("❌")
-            .setStyle(ButtonStyle.Danger),
-        );
-
-        return interaction.update({
-          embeds: [embedBingo],
-          components: [rowBingo, buildBaseSelectMenuRow("after")]
-        });
+        return interaction.update(construireEcranBingo({ serverConfig, bingoDoc }));
       }
 
       /* ========= SAVIEZ-VOUS ========= */
