@@ -30,7 +30,10 @@ const { creerConcours, participerConcours, relancerTirage } = require("../intera
 const { creerSondage, voterSondage, PREFIXE_VOTE } = require("../interactions/sondage");
 const { enregistrerAnniversaire, supprimerAnniversaire } = require("../interactions/anniversaire");
 const { creerSession, repondreSession, annulerSession, PREFIXE_REPONSE, ID_ANNULER } = require("../interactions/session");
-const { choisirSalonBingo, activerBingo, desactiverBingo, reinitialiserBingo, enregistrerSalonBingo } = require("../interactions/bingo");
+const {
+  choisirSalonBingo, activerBingo, desactiverBingo, reinitialiserBingo, enregistrerSalonBingo,
+  lancerBingoManuel, changerIndicesBingo, cyclerReglageBingo, changerRoleBingo, retirerRoleBingo,
+} = require("../interactions/bingo");
 const { CANCEL_PREFIX, handleCancelSearch, rechercherApex, rechercherCod, ouvrirVocalApex, ouvrirVocalCod } = require("../interactions/recherche");
 const { ouvrirTicketDepuisMenu, ouvrirTicketAncienPanneau, demanderSuppressionTicket, supprimerSalonTicket, basculerVerrouTicket, prendreTicket, demanderSalonTickets, publierPanneauTicket, demanderRoleTickets, reinitialiserTickets, enregistrerSalonTickets, enregistrerRoleTickets } = require("../interactions/tickets");
 const { demanderSalonTwitch, afficherListeStreamers, demanderAjoutStreamer, demanderRetraitStreamer, demanderRoleTwitch, reinitialiserTwitch, choisirDelaiInactivite, enregistrerSalonTwitch, recevoirPseudoStreamer, enregistrerStreamer, retirerStreamer, enregistrerRoleTwitch } = require("../interactions/twitch");
@@ -103,6 +106,10 @@ const ROUTES = [
   parPrefixe("isUserSelectMenu", "TWITCH_MEMBRE_SELECT_", (i) => enregistrerStreamer(i)),
   parIdType("isStringSelectMenu", "TWITCH_RETRAIT_SELECT", (i) => retirerStreamer(i)),
   parPrefixe("isChannelSelectMenu", "BINGO_SALON_SELECT_", (i) => enregistrerSalonBingo(i)),
+  // Écran Bingo de /setconfig : indices cochés, rôle mentionné, réglages (boutons qui tournent)
+  parIdType("isStringSelectMenu", "BINGO_INDICES", (i) => changerIndicesBingo(i)),
+  parIdType("isRoleSelectMenu", "BINGO_ROLE_SELECT", (i) => changerRoleBingo(i)),
+  parPrefixe("isButton", "BINGO_REGLAGE_", (i) => cyclerReglageBingo(i)),
   // Ancien panneau de rôles : il n'est plus géré, le membre en est prévenu. Le menu /setconfig continue ensuite.
   parIdType("isStringSelectMenu", "RoleCustomID", (i) => {
     reinitialiserMenu(i); // le menu du panneau revient à sa version de base
@@ -192,6 +199,8 @@ const ROUTES = [
   parPrefixe("isModalSubmit", "FALCONIX_MONTANT|", (i) => enregistrerMontantFalconix(i)),
   parId("TICKET_DESAC", (i) => reinitialiserTickets(i)),
   parId("BINGO_DESAC", (i) => reinitialiserBingo(i)),
+  parId("BINGO_LANCER", (i) => lancerBingoManuel(i)),
+  parId("BINGO_ROLE_RETIRER", (i) => retirerRoleBingo(i)),
   // Recherche de partenaires et vocaux (Apex Legends, Call of Duty)
   parId("SEARCHMATE_APEX_BUTTON", (i) => rechercherApex(i)),
   parId("SEARCHMATE_COD_BUTTON", (i) => rechercherCod(i)),

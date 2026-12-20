@@ -99,6 +99,8 @@ function creerSalon() {
       const id = `m${compteur}`;
       const message = {
         id,
+        content: contenu.content,
+        allowedMentions: contenu.allowedMentions,
         embeds: contenu.embeds,
         supprime: false,
         delete: async () => {
@@ -155,12 +157,13 @@ async function avecFaux(remplacements, fonction) {
 }
 
 // Lance une manche : la base et les XP sont remplacées, le salon et le serveur sont fictifs.
-async function lancerManche() {
+async function lancerManche(extra = {}) {
   const salon = creerSalon();
   const guild = {
     id: GUILD_ID,
     channels: { cache: new Map([[SALON_ID, salon]]), fetch: async () => new Map() },
     members: { fetch: async () => null },
+    ...extra,
   };
   const bot = { guilds: { cache: new Map([[GUILD_ID, guild]]) } };
   minuteurs = [];
@@ -183,6 +186,43 @@ function avecBaseFictive(fonction) {
       restaurerMinuteurs();
     }
   });
+}
+
+// Comme avecBaseFictive, avec des réglages propres au serveur (indices, XP, rôle…) lus dans la base.
+function avecReglages(reglages, fonction) {
+  return avecFaux([
+    [ServerConfig, "findOne", async () => ({ bingoChannelID: SALON_ID })],
+    [Bingo, "findOne", async () => ({ etat: ETAT_DB.ACTIF, bingoChannelName: "bingo", ...reglages })],
+    [Bingo, "updateOne", async () => ({})],
+    [User, "findOneAndUpdate", async () => ({ xp: 0, falconix: 0 })],
+  ], async () => {
+    installerMinuteurs();
+    try {
+      return await fonction();
+    } finally {
+      restaurerMinuteurs();
+    }
+  });
+}
+
+// Une manche où Alice participe sans gagner : renvoie les montants d'XP versés aux participants.
+async function verifierXP(attendu) {
+  const xp = [];
+  const fauxBase = User.findOneAndUpdate;
+  User.findOneAndUpdate = async (filtre, maj, options) => {
+    if (maj?.$inc && "xp" in maj.$inc) xp.push(maj.$inc.xp);
+    return fauxBase(filtre, maj, options);
+  };
+  try {
+    const { salon, collecteur } = await lancerManche();
+    collecteur.emit("collect", proposition(salon, "p-alice", "100", membre("A", "Alice#0001")));
+    await attendre();
+    collecteur.emit("end", new Map(), "time");
+    await attendre(150);
+    assert.deepStrictEqual(xp, attendu);
+  } finally {
+    User.findOneAndUpdate = fauxBase;
+  }
 }
 
 const tests = [];
@@ -277,6 +317,47 @@ test("sans gagnant : le message de défaite reste seul, et un indice arrivant ap
   await minuteurs[1].fonction();
   assert.strictEqual(salon.registre.has("m4"), false, "aucun indice n'est envoyé après la fin");
   assert.deepStrictEqual(salon.messagesVisibles().map((m) => m.id), ["m3"]);
+}));
+
+test("indices désactivés : aucun minuteur d'indice, et seul le message de fin reste", () => avecReglages({ indices: [] }, async () => {
+  const { salon, collecteur } = await lancerManche();
+  assert.strictEqual(minuteurs.length, 0, "aucun indice n'est programmé");
+
+  collecteur.emit("collect", proposition(salon, "p-bob", "251", membre("B", "Bob#0002")));
+  await attendre(150);
+  assert.deepStrictEqual(salon.messagesVisibles().map((m) => m.id), ["m2"], "seul le message de fin reste");
+}));
+
+test("XP de participation : chaque participant reçoit le montant réglé", () => avecReglages({ xpParticipation: 100 }, () => verifierXP([100])));
+
+test("XP de participation à 0 : aucune XP n'est versée, même aux participants", () => avecReglages({ xpParticipation: 0 }, () => verifierXP([])));
+
+test("rôle mentionné : le message de départ mentionne ce rôle, et seul ce rôle est notifié", () => avecReglages({ roleID: "555" }, async () => {
+  const { salon, collecteur } = await lancerManche({ roles: { cache: new Map([["555", { id: "555" }]]) } });
+  const depart = salon.registre.get("m1");
+  assert.strictEqual(depart.content, "<@&555>");
+  assert.deepStrictEqual(depart.allowedMentions, { roles: ["555"] });
+  // La manche doit être terminée : sinon le serveur reste marqué « en cours » pour les tests suivants.
+  collecteur.emit("end", new Map(), "time");
+  await attendre(150);
+}));
+
+test("historique : la manche gagnée est ajoutée à l'historique, avec un plafond de cinq manches", () => avecReglages({}, async () => {
+  const ecritures = [];
+  const fauxMiseAJour = Bingo.updateOne;
+  Bingo.updateOne = async (filtre, maj) => { ecritures.push(maj); return {}; };
+  try {
+    const { salon, collecteur } = await lancerManche();
+    collecteur.emit("collect", proposition(salon, "p-bob", "251", membre("B", "Bob#0002")));
+    await attendre(150);
+    const ajout = ecritures.find((maj) => maj?.$push?.historique);
+    assert.ok(ajout, "la manche est ajoutée à l'historique");
+    assert.strictEqual(ajout.$push.historique.$slice, -5);
+    assert.strictEqual(ajout.$push.historique.$each[0].gagnantID, "B");
+    assert.strictEqual(ajout.$push.historique.$each[0].numero, 251);
+  } finally {
+    Bingo.updateOne = fauxMiseAJour;
+  }
 }));
 
 async function executerTests() {

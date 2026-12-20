@@ -1,31 +1,30 @@
-// Bingo : choix du salon, activation, désactivation et réinitialisation de l'annonce.
-// Le dispatch reste dans Events/interactionCreate.js : ce module ne contient que les actions.
+// Bingo : réglages et actions depuis l'écran Bingo de /setconfig. Le dispatch reste dans Events/interactionCreate.js.
+// Chaque action enregistre son changement, puis redessine l'écran avec construireEcranBingo : tout se lit dans la base.
 const { journaliserErreur } = require("../utils/erreurs");
-const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } = require("discord.js");
+const { MessageFlags } = require("discord.js");
 const Bingo = require("../models/bingo");
 const ServerConfig = require("../models/serverConfig");
-const { ETAT_DB, intervalleAleatoire } = require("../bingoFunctions");
+const { generateNextAllowedBingo, lancerJeuBingo, mancheEnCours } = require("../bingoFunctions");
+const { ETAT_DB, INDICES, CYCLES, lireReglages, intervalleFrequence, valeurSuivante } = require("../utils/bingoReglages");
+const { construireEcranBingo } = require("../utils/bingoEcran");
 const { menuSalon } = require("../utils/saisies");
 
 // Le menu du salon garde l'identifiant du panneau : il est retrouvé pour afficher le nouveau salon.
 const PREFIXE_SALON_BINGO = "BINGO_SALON_SELECT_";
+// Les boutons de réglage ont un identifiant BINGO_REGLAGE_<clé> : la clé dit quel réglage tourne.
+const PREFIXE_REGLAGE = "BINGO_REGLAGE_";
 
-// Fonction pour le bingo
-const VISUAL_STATUS = {
-  ACTIF: '𝐀𝐂𝐓𝐈𝐅',
-  INACTIF: '𝐈𝐍𝐀𝐂𝐓𝐈𝐅',
-};
-function replaceLine(desc, label, lineValue) {
-  const lines = (desc || "").split("\n");
-  const idx = lines.findIndex(l => l.trim().toLowerCase().startsWith(label.toLowerCase() + " :"));
-  const newLine = `${label} : ${lineValue}`;
-  if (idx >= 0) {
-    lines[idx] = newLine;
-  } else {
-    lines.push(newLine);
-  }
-  return lines.join("\n");
+function repondreEphemere(interaction, contenu) {
+  return interaction.reply({ content: contenu, flags: MessageFlags.Ephemeral });
 }
+
+// Écran relu dans la base. Le salon peut être passé directement quand il vient d'être enregistré.
+async function ecranBingo(guild, serverConfig) {
+  const config = serverConfig ?? (await ServerConfig.findOne({ serverID: guild.id }).lean());
+  const bingoDoc = await Bingo.findOne({ serverID: guild.id }).lean();
+  return construireEcranBingo({ serverConfig: config, bingoDoc });
+}
+
 async function resolveBingoChannel(interaction) {
   const cfg = await ServerConfig.findOne({ serverID: interaction.guild.id });
   const byId = cfg?.bingoChannelID;
@@ -62,46 +61,6 @@ async function resolveBingoChannel(interaction) {
 
   return channel; // peut être null
 }
-function removeLineByLabel(desc, label) {
-  return (desc || "").split("\n")
-    .filter(l => !l.trim().toLowerCase().startsWith(label.toLowerCase() + " :"))
-    .join("\n");
-}
-function setStatusLine(desc, statusText) {
-  const lines = (desc || "").split("\n");
-  const filtered = lines.filter(l => !/^\s*(ACTIF|INACTIF|𝐀𝐂𝐓𝐈𝐅|𝐈𝐍𝐀𝐂𝐓𝐈𝐅)\s*$/u.test(l));
-
-  while (filtered.length && filtered[filtered.length - 1].trim() === "") filtered.pop();
-
-  filtered.push("");
-  filtered.push(statusText);
-
-  return filtered.join("\n");
-}
-function applyNextBingoFooterNoTs(embed, bingoDoc) {
-  const ETAT_DB_LOCAL = (typeof ETAT_DB !== "undefined")
-    ? ETAT_DB
-    : { ACTIF: '𝐀𝐂𝐓𝐈𝐅', INACTIF: '𝐈𝐍𝐀𝐂𝐓𝐈𝐅' };
-
-  const actif = ((bingoDoc?.etat || '').trim() === ETAT_DB_LOCAL.ACTIF);
-
-  if (actif && bingoDoc?.nextBingoTime) {
-    const d = new Date(bingoDoc.nextBingoTime);
-    const when = new Intl.DateTimeFormat('fr-FR', {
-      weekday: 'short', day: '2-digit', month: 'long',
-      hour: '2-digit', minute: '2-digit',
-      timeZone: 'Europe/Paris',
-    }).format(d);
-
-    return embed
-      .setFooter({
-        text: `◟𝐏rochain bingo : ${when}`,
-      })
-  }
-
-  return embed
-}
-
 
 // Étape 1 : le salon se choisit dans un menu. L'identifiant du panneau est gardé dans le menu, pour le mettre à jour ensuite.
 async function choisirSalonBingo(interaction) {
@@ -112,7 +71,7 @@ async function choisirSalonBingo(interaction) {
   });
 }
 
-// Étape 2 : le salon est enregistré, puis le panneau affiche le nouveau salon.
+// Étape 2 : le salon est enregistré, puis le panneau (s'il est encore accessible) affiche le nouveau salon.
 async function enregistrerSalonBingo(interaction) {
   const idSalon = interaction.values[0];
   const salon = interaction.guild.channels.cache.get(idSalon) || await interaction.guild.channels.fetch(idSalon).catch(() => null);
@@ -136,44 +95,22 @@ async function enregistrerSalonBingo(interaction) {
 
   const panneau = await interaction.channel?.messages.fetch(interaction.customId.slice(PREFIXE_SALON_BINGO.length)).catch(() => null);
   if (panneau) {
-    const prev = panneau.embeds?.[0]?.data || {};
-    const newDesc = replaceLine(prev.description || "", "𝐒alon actuel", `\`${salon.name}\``);
-    const newEmbed = new EmbedBuilder(prev).setDescription(newDesc);
-
-    const bingoDoc = await Bingo.findOne({ serverID: interaction.guild.id }).lean();
-    const isActive = ((bingoDoc?.etat || '').trim()) === ETAT_DB.ACTIF;
-
-    const primaryBtn = new ButtonBuilder()
-      .setCustomId(isActive ? 'BINGO_DISABLE' : 'BINGO_PUSH')
-      .setLabel(isActive ? '𝐃ésactiver' : '𝐀ctiver')
-      .setStyle(isActive ? ButtonStyle.Danger : ButtonStyle.Primary);
-
-    if (!isActive) primaryBtn.setEmoji('✔️');
-
-    const row = new ActionRowBuilder().addComponents(
-      primaryBtn,
-      new ButtonBuilder()
-        .setCustomId('BINGO_BUTTON')
-        .setEmoji("📝")
-        .setLabel('𝐌odifier 𝐒alon')
-        .setStyle(ButtonStyle.Secondary)
-    );
-
-    await panneau.edit({ embeds: [newEmbed], components: [row] }).catch(journaliserErreur("bingo : mise à jour du panneau"));
+    await panneau.edit(await ecranBingo(interaction.guild, { bingoChannelName: salon.name })).catch(journaliserErreur("bingo : mise à jour du panneau"));
   }
   return interaction.update({ content: `🤘丨𝐒alon mis à jour : **${salon.name}**.`, components: [] });
 }
 
+// Active le bingo : la prochaine manche est planifiée selon la fréquence réglée.
 async function activerBingo(interaction) {
   const channel = await resolveBingoChannel(interaction);
   if (!channel) {
     return interaction.reply({
-      content: "Salon non enregistré. Clique d’abord sur **Modifier le salon** et choisis un salon valide.",
+      content: "Salon non enregistré. Clique d’abord sur **Modifier salon** et choisis un salon valide.",
       flags: MessageFlags.Ephemeral
     });
   }
 
-  let bingoDoc = await Bingo.findOneAndUpdate(
+  const bingoDoc = await Bingo.findOneAndUpdate(
     { serverID: interaction.guild.id },
     {
       $set: {
@@ -184,89 +121,109 @@ async function activerBingo(interaction) {
       $setOnInsert: { lastBingoTime: null, nextBingoTime: null }
     },
     { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
-  );
+  ).lean();
 
-  const now = Date.now();
-  const nextTs = bingoDoc.nextBingoTime ? new Date(bingoDoc.nextBingoTime).getTime() : 0;
-  if (!nextTs || nextTs <= now) {
-    const delay = intervalleAleatoire(2, 5);
-    const next = new Date(now + delay);
-    bingoDoc.nextBingoTime = next;
-    await bingoDoc.save();
+  const nextTs = bingoDoc?.nextBingoTime ? new Date(bingoDoc.nextBingoTime).getTime() : 0;
+  if (!nextTs || nextTs <= Date.now()) {
+    const { min, max } = intervalleFrequence(lireReglages(bingoDoc).frequence);
+    await Bingo.updateOne(
+      { serverID: interaction.guild.id },
+      { $set: { nextBingoTime: generateNextAllowedBingo(min, max) } }
+    );
   }
 
-  const baseEmbed = interaction.message.embeds?.[0];
-
-  const VISUAL_STATUS_LOCAL = (typeof VISUAL_STATUS !== "undefined")
-    ? VISUAL_STATUS
-    : { ACTIF: '𝐀𝐂𝐓𝐈𝐅', INACTIF: '𝐈𝐍𝐀𝐂𝐓𝐈𝐅' };
-
-  let desc = baseEmbed?.description || "";
-  desc = setStatusLine(desc, VISUAL_STATUS_LOCAL.ACTIF);
-  desc = removeLineByLabel(desc, "◟𝐏rochain bingo");
-  desc = replaceLine(desc, "𝐒alon actuel", `\`${channel.name}\``);
-
-  let newEmbed = new EmbedBuilder(baseEmbed?.data || {}).setDescription(desc);
-  newEmbed = applyNextBingoFooterNoTs(newEmbed, bingoDoc, interaction.guild);
-
-  const row = new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId('BINGO_DISABLE').setLabel('𝐃ésactiver').setStyle(ButtonStyle.Danger),        // pas d’emoji
-    new ButtonBuilder().setCustomId('BINGO_BUTTON').setEmoji("📝").setLabel('𝐌odifier 𝐒alon').setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId('BINGO_DESAC').setEmoji("❌").setLabel('𝐑éinitialiser').setStyle(ButtonStyle.Danger)
-  );
-
-  await interaction.update({ embeds: [newEmbed], components: [row] });
+  return interaction.update(await ecranBingo(interaction.guild));
 }
 
 async function desactiverBingo(interaction) {
-  await Bingo.findOneAndUpdate(
+  await Bingo.updateOne(
     { serverID: interaction.guild.id },
     { $set: { etat: ETAT_DB.INACTIF, nextBingoTime: null, serverName: interaction.guild.name } },
-    { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
+    { upsert: true, setDefaultsOnInsert: true }
   );
-
-  const baseEmbed = interaction.message.embeds?.[0];
-  const prev = baseEmbed?.data || {};
-  let desc = baseEmbed?.description || "";
-  desc = setStatusLine(desc, VISUAL_STATUS.INACTIF);
-  desc = removeLineByLabel(desc, "◟𝐏rochain bingo");
-
-  let newEmbed = new EmbedBuilder(prev).setDescription(desc);
-  newEmbed = newEmbed.setFooter(null).setTimestamp(null);
-
-  const row = new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId('BINGO_PUSH').setEmoji("✔️").setLabel('𝐀ctiver').setStyle(ButtonStyle.Primary),
-    new ButtonBuilder().setCustomId('BINGO_BUTTON').setEmoji("📝").setLabel('𝐌odifier 𝐒alons').setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId('BINGO_DESAC').setEmoji("❌").setLabel('𝐑éinitialiser').setStyle(ButtonStyle.Danger)
-  );
-
-  await interaction.update({ embeds: [newEmbed], components: [row] });
+  return interaction.update(await ecranBingo(interaction.guild));
 }
 
+// Désactive le bingo et retire son salon. Les réglages et l'historique sont gardés.
 async function reinitialiserBingo(interaction) {
-  // Mettre à jour la configuration du bingo pour ce serveur
-  Bingo.findOneAndUpdate({ serverID: interaction.guild.id }, { 
-      etat: 'INACTIF', 
-      nextBingoTime: null,
-      bingoChannelName: null
-  }, { returnDocument: 'after' }).then(updatedBingoConfig => {
-      if (updatedBingoConfig) {
-          interaction.reply({content: '丨𝐋e \`𝐁ingo\` a été désactivé et le prochain temps de bingo enlevé.',  flags: MessageFlags.Ephemeral });
-      } else {
-          interaction.reply({ content: 'Configuration du bingo introuvable pour ce serveur.', flags: MessageFlags.Ephemeral });
-      }
-  }).catch(error => {
-      console.error('Erreur lors de la mise à jour du statut du bingo:', error);
-      interaction.reply({ content: 'Une erreur s\'est produite lors de la désactivation du bingo.', flags: MessageFlags.Ephemeral });
-  });
+  const serveurID = interaction.guild.id;
+  await Bingo.updateOne(
+    { serverID: serveurID },
+    { $set: { etat: ETAT_DB.INACTIF, nextBingoTime: null, bingoChannelName: null } },
+    { upsert: true, setDefaultsOnInsert: true }
+  ).catch(journaliserErreur("bingo : réinitialisation"));
+  await ServerConfig.updateOne(
+    { serverID: serveurID },
+    { $set: { bingoChannelID: null, bingoChannelName: null } }
+  ).catch(journaliserErreur("bingo : salon retiré"));
 
-  // Mettre à jour la configuration du serveur pour enlever le salon du bingo
-  ServerConfig.findOneAndUpdate({ serverID: interaction.guild.id }, { 
-      bingoChannelID: null, 
-      bingoChannelName: null 
-  }, { returnDocument: 'after' }).catch(error => {
-      console.error('Erreur lors de la mise à jour de la configuration du serveur:', error);
+  return interaction.update({
+    ...(await ecranBingo(interaction.guild, { bingoChannelName: null })),
+    content: "🔄丨𝐋e 𝐁ingo est désactivé et son salon est retiré.",
   });
 }
 
-module.exports = { choisirSalonBingo, activerBingo, desactiverBingo, reinitialiserBingo, enregistrerSalonBingo };
+// Lance une manche tout de suite (test ou événement). Refusé si le bingo est désactivé, sans salon, ou si une manche tourne déjà.
+async function lancerBingoManuel(interaction) {
+  const serveurID = interaction.guild.id;
+  const bingoDoc = await Bingo.findOne({ serverID: serveurID }).lean();
+  if ((bingoDoc?.etat || "").trim() !== ETAT_DB.ACTIF) {
+    return repondreEphemere(interaction, "Active le bingo avant de lancer une manche.");
+  }
+  if (mancheEnCours(serveurID)) {
+    return repondreEphemere(interaction, "Une manche est déjà en cours sur ce serveur.");
+  }
+  const channel = await resolveBingoChannel(interaction);
+  if (!channel) {
+    return repondreEphemere(interaction, "Salon non enregistré. Clique d’abord sur **Modifier salon** et choisis un salon valide.");
+  }
+  lancerJeuBingo(serveurID, interaction.client).catch(journaliserErreur("bingo : manche lancée à la main"));
+  return repondreEphemere(interaction, `🎲丨La manche est lancée dans ${channel}.`);
+}
+
+// Enregistre des réglages du bingo, puis redessine l'écran avec les valeurs à jour.
+async function enregistrerReglages(interaction, champs) {
+  await Bingo.updateOne(
+    { serverID: interaction.guild.id },
+    { $set: { serverName: interaction.guild.name, ...champs } },
+    { upsert: true, setDefaultsOnInsert: true }
+  );
+  return interaction.update(await ecranBingo(interaction.guild));
+}
+
+// Liste des indices cochés. Aucun coché = aucun indice pendant la manche.
+async function changerIndicesBingo(interaction) {
+  const valeurs = interaction.values.filter((valeur) => INDICES.some((indice) => indice.valeur === valeur));
+  return enregistrerReglages(interaction, { indices: valeurs });
+}
+
+// Bouton de réglage (fréquence, durée, plage ou XP) : passe à la valeur suivante du cycle.
+async function cyclerReglageBingo(interaction) {
+  const cle = interaction.customId.slice(PREFIXE_REGLAGE.length);
+  if (!Object.hasOwn(CYCLES, cle)) {
+    return repondreEphemere(interaction, "Ce réglage n'existe pas.");
+  }
+  const bingoDoc = await Bingo.findOne({ serverID: interaction.guild.id }).lean();
+  return enregistrerReglages(interaction, { [cle]: valeurSuivante(cle, lireReglages(bingoDoc)[cle]) });
+}
+
+async function changerRoleBingo(interaction) {
+  return enregistrerReglages(interaction, { roleID: interaction.values[0] ?? null });
+}
+
+async function retirerRoleBingo(interaction) {
+  return enregistrerReglages(interaction, { roleID: null });
+}
+
+module.exports = {
+  choisirSalonBingo,
+  activerBingo,
+  desactiverBingo,
+  reinitialiserBingo,
+  enregistrerSalonBingo,
+  lancerBingoManuel,
+  changerIndicesBingo,
+  cyclerReglageBingo,
+  changerRoleBingo,
+  retirerRoleBingo,
+};
