@@ -230,14 +230,20 @@ async function enregistrerRoleNiveau(interaction) {
 }
 
 // Écran « Rôles pour niveaux » de /setconfig, et sa réinitialisation.
-// « Réinitialiser » demande confirmation : rien n'est effacé avant « Oui ». Les rôles des membres ne sont jamais retirés.
+// « Réinitialiser » demande confirmation : rien n'est effacé avant « Oui ». « Oui » retire aussi les rôles de niveaux aux membres qui les ont.
 
-// Nombre de niveaux qui ont un rôle, tous prestiges confondus. Attend un document lu en « lean » : les Map deviennent des objets.
-function compterNiveauxConfigures(doc) {
-  if (!doc) return 0;
+// Rôles configurés pour les niveaux, tous prestiges confondus : un identifiant par niveau. Attend un document lu en « lean » : les Map deviennent des objets.
+function rolesDesNiveaux(doc) {
+  if (!doc) return [];
   return Object.keys(doc)
     .filter((cle) => /^prestige\d+Roles$/.test(cle))
-    .reduce((total, cle) => total + Object.values(doc[cle] ?? {}).filter((val) => normalizeValue(val).id).length, 0);
+    .flatMap((cle) => Object.values(doc[cle] ?? {}))
+    .map((val) => normalizeValue(val).id)
+    .filter(Boolean);
+}
+
+function compterNiveauxConfigures(doc) {
+  return rolesDesNiveaux(doc).length;
 }
 
 async function nombreNiveauxConfigures(guildID) {
@@ -287,7 +293,8 @@ function construireConfirmationRoles(nombre) {
         "⚠️丨**𝐑éinitialiser les rôles pour niveaux ?**",
         "",
         `- **𝐂e qui est oublié ?** 𝐋es rôles de \`${nombre}\` ${nombre > 1 ? "niveaux" : "niveau"}, tous prestiges confondus 🗑️`,
-        "- **𝐋es membres ?** 𝐈ls gardent les rôles qu’ils ont déjà 🛡️",
+        "- **𝐋es membres ?** 𝐂eux qui ont un de ces rôles le perdent 🧹",
+        "- **𝐑etour en arrière ?** 𝐀ucun : il faudra redonner les rôles à la main ⚠️",
       ].join("\n")
     )
     .setColor(COULEUR_SETCONFIG);
@@ -312,16 +319,73 @@ async function demanderReinitialisationRoles(interaction) {
   return interaction.update(construireConfirmationRoles(nombre));
 }
 
-// « Oui » : les niveaux de tous les prestiges sont oubliés. Les membres gardent leurs rôles.
+// Délai avant l'échéance de l'interaction (15 minutes) : au-delà, le travail s'arrête et la configuration est gardée.
+const DELAI_REINITIALISATION_MS = 12 * 60 * 1000;
+
+// « Oui » : les rôles de niveaux sont retirés aux membres qui les ont, puis la configuration est effacée.
+// Si le travail ne peut pas finir (délai ou erreur), la configuration est gardée : relancer la réinitialisation reprend le travail.
 async function reinitialiserRolesNiveaux(interaction) {
   await interaction.deferUpdate();
-  await ServerRole.deleteOne({ serverID: interaction.guild.id });
-  return interaction.editReply(construireEcranRoles(0, "✅丨Les rôles pour niveaux sont réinitialisés. Les membres gardent ceux qu’ils ont déjà."));
+  const guild = interaction.guild;
+  const doc = await ServerRole.findOne({ serverID: guild.id }).lean();
+  const bilan = await retirerRolesNiveaux(guild, rolesDesNiveaux(doc), Date.now() + DELAI_REINITIALISATION_MS);
+  const termine = !bilan.incomplet && bilan.echecs === 0;
+  if (termine) await ServerRole.deleteOne({ serverID: guild.id });
+  const restants = termine ? 0 : compterNiveauxConfigures(doc);
+  return interaction.editReply(construireEcranRoles(restants, noteReinitialisation(bilan, termine)));
 }
 
 // « Annuler » : retour à l'écran, sans rien effacer.
 async function revenirEcranRoles(interaction) {
   return interaction.update(construireEcranRoles(await nombreNiveauxConfigures(interaction.guild.id)));
+}
+
+// Retire les rôles de niveaux aux membres qui les ont, et renvoie le bilan. Un rôle au-dessus de celui du bot, géré par une
+// intégration, ou @everyone ne peut pas être retiré : ces attributions sont comptées à part, pour être signalées.
+// S'arrête à l'échéance. Les membres déjà traités n'ont plus de rôle de niveau : relancer reprend là où ça s'est arrêté.
+async function retirerRolesNiveaux(guild, idsRoles, echeance) {
+  const botMembre = await guild.members.fetch(guild.client.user.id);
+  const plafond = botMembre.roles.highest.position;
+  const bilan = { membres: 0, bloques: 0, echecs: 0, incomplet: false };
+
+  const retirables = new Set();
+  const bloques = new Set();
+  for (const id of new Set(idsRoles)) {
+    const role = guild.roles.cache.get(id);
+    if (!role) continue; // rôle supprimé du serveur : rien à retirer
+    if (role.managed || role.id === guild.id || role.position >= plafond) bloques.add(id);
+    else retirables.add(id);
+  }
+  if (retirables.size === 0 && bloques.size === 0) return bilan;
+
+  const membres = await guild.members.fetch();
+  for (const membre of membres.values()) {
+    const ids = [...membre.roles.cache.keys()];
+    bilan.bloques += ids.filter((id) => bloques.has(id)).length;
+    const aRetirer = ids.filter((id) => retirables.has(id));
+    if (aRetirer.length === 0) continue;
+    if (Date.now() > echeance) {
+      bilan.incomplet = true;
+      break;
+    }
+    try {
+      await membre.roles.remove(aRetirer, "Réinitialisation des rôles pour niveaux");
+      bilan.membres++;
+    } catch {
+      bilan.echecs++;
+    }
+  }
+  return bilan;
+}
+
+// Le bilan en quelques lignes, au-dessus de l'écran des rôles.
+function noteReinitialisation(bilan, termine) {
+  const lignes = [];
+  if (termine) lignes.push(`✅丨Rôles pour niveaux réinitialisés. Membres mis à jour : \`${bilan.membres}\`.`);
+  else if (bilan.incomplet) lignes.push(`⏳丨Délai dépassé : \`${bilan.membres}\` membre(s) mis à jour. Relance la réinitialisation pour finir.`);
+  else lignes.push(`⚠️丨\`${bilan.echecs}\` retrait(s) ont échoué : la configuration est gardée. Relance la réinitialisation pour réessayer.`);
+  if (bilan.bloques > 0) lignes.push(`⚠️丨\`${bilan.bloques}\` attribution(s) au-dessus du rôle du bot : à retirer à la main.`);
+  return lignes.join("\n");
 }
 
 module.exports = {
@@ -342,4 +406,5 @@ module.exports = {
   demanderReinitialisationRoles,
   reinitialiserRolesNiveaux,
   revenirEcranRoles,
+  retirerRolesNiveaux,
 };
