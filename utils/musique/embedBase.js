@@ -2,7 +2,7 @@
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require("discord.js");
 const { DEFAULT_THUMB } = require("./titres");
 
-const TEXTE_BASE = "**丨𝐋a playlist est vide pour le moment丨**\n\n**Écrit** dans le chat le nom de ta __musique préférée__ pour l'ajouter dans la playlist.\n𝐔ne fois la playlist crée, n'oublie pas d'être dans le même salon que le BOT pour intéragir avec les différents boutons. (:\nℹ️丨Tape `-playlist` dans ce salon pour ajouter **tes favoris** ❤️ à la file, ou `-playlist melange` pour un ordre mélangé.";
+const TEXTE_BASE = "**丨𝐋a playlist est vide pour le moment丨**\n\n**Écrit** dans le chat le nom de ta __musique préférée__ pour l'ajouter dans la playlist.\n𝐔ne fois la playlist crée, n'oublie pas d'être dans le même salon que le BOT pour intéragir avec les différents boutons. (:";
 
 // Embed de base, pour un serveur donné (son nom et son icône).
 function construireEmbedBase(guild) {

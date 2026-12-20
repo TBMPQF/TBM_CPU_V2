@@ -41,7 +41,10 @@ const fauxModele = {
 };
 // Favoris (❤️ et « -playlist ») : même contrat que le modèle musiqueFavori, dans l'ordre où ils ont été ajoutés.
 const favoris = [];
-const correspond = (filtre) => (f) => Object.entries(filtre).every(([champ, valeur]) => f[champ] === valeur);
+// Filtres comme Mongoose : égalité, ou { $in: [...] } pour une liste de valeurs.
+const correspond = (filtre) => (f) => Object.entries(filtre).every(([champ, valeur]) => (
+  valeur && typeof valeur === "object" && "$in" in valeur ? valeur.$in.includes(f[champ]) : f[champ] === valeur
+));
 const fauxFavori = {
   find: (filtre) => {
     let resultats = favoris.filter(correspond(filtre)).map((f) => ({ ...f }));
@@ -58,6 +61,13 @@ const fauxFavori = {
   findOneAndDelete: async (filtre) => {
     const index = favoris.findIndex(correspond(filtre));
     return index === -1 ? null : favoris.splice(index, 1)[0];
+  },
+  // « -playlist setting » : suppression d'une liste de favoris (retrait par menu, « Tout retirer »).
+  deleteMany: async (filtre) => {
+    const garder = favoris.filter((f) => !correspond(filtre)(f));
+    const deletedCount = favoris.length - garder.length;
+    favoris.splice(0, favoris.length, ...garder);
+    return { deletedCount };
   },
   // Comme l'index unique de Mongoose : une seule musique par personne et par serveur.
   create: async (doc) => {
@@ -610,6 +620,48 @@ test("sans mode AutoDJ enregistré en base, la fin d'un morceau ne relance rien"
   assert.equal(distube.appels.length, 0, lireAppels().join("\n"));
 });
 
+test("-playlist setting : le panneau est publié, un autre membre ne peut pas s'en servir, l'auteur retire une musique", async () => {
+  reinitialiser();
+  ajouterFavori(SERVEUR_ID, MEMBRE_ID, "Premiere", "FAVPREM0001");
+  ajouterFavori(SERVEUR_ID, MEMBRE_ID, "Deuxieme", "FAVDEUX0002");
+  ajouterFavori(SERVEUR_ID, "AUTRE", "Pas la mienne", "FAVAUTRE004");
+  const { gestionnaireMessage, gestionnaireInteraction, distube, salon, serveur } = nouvelleInstance({ vocalBot: null });
+  const message = creerMessageUtilisateur(salon, serveur, "-playlist setting", vocalA);
+  await gestionnaireMessage(message);
+  assert.equal(message.supprime, true, "la commande est effacée");
+  assert.equal(distube.appels.length, 0, "le panneau ne lance aucune musique");
+  assert.equal(lireAppels().length, 0, "« setting » n'est pas une recherche");
+  const publie = dernierPanneau(salon);
+  const description = publie.embeds[0].toJSON().description;
+  assert.ok(description.includes("Premiere") && description.includes("Deuxieme"), description);
+  assert.ok(!description.includes("Pas la mienne"), "les favoris des autres ne sont pas montrés");
+  const menu = publie.components[0].toJSON().components[0];
+  assert.equal(menu.options.length, 2);
+  const reponses = [];
+  const clicAutre = {
+    ...interactionBouton(menu.custom_id, serveur, salon, vocalA),
+    user: { id: "AUTRE" },
+    values: ["FAVPREM0001"],
+    reply: async (contenu) => { reponses.push(contenu); },
+  };
+  await gestionnaireInteraction(clicAutre);
+  assert.match(reponses[0].content, /autre personne/);
+  assert.equal(favoris.filter((f) => f.userId === MEMBRE_ID).length, 2, "rien n'est retiré");
+  // L'auteur retire « Premiere » par le même menu : seule cette musique part, les favoris des autres restent.
+  const misAJour = [];
+  const clicAuteur = {
+    ...interactionBouton(menu.custom_id, serveur, salon, vocalA),
+    isButton: () => false,
+    user: { id: MEMBRE_ID },
+    values: ["FAVPREM0001"],
+    update: async (contenu) => { misAJour.push(contenu); },
+  };
+  await gestionnaireInteraction(clicAuteur);
+  assert.deepStrictEqual(favoris.filter((f) => f.userId === MEMBRE_ID).map((f) => f.songKey), ["FAVDEUX0002"]);
+  assert.equal(favoris.filter((f) => f.userId === "AUTRE").length, 1, "les favoris des autres restent");
+  assert.equal(misAJour[0].embeds[0].toJSON().footer.text, "Page 1/1 · 1 favori");
+});
+
 test("message vide : effacé sans recherche", async () => {
   reinitialiser();
   const { gestionnaireMessage, salon, serveur } = nouvelleInstance();
@@ -653,6 +705,7 @@ test("❤️ : la musique en cours rejoint les favoris de la personne, puis en s
   assert.equal(favoris[0].serverId, SERVEUR_ID);
   assert.equal(favoris[0].userId, MEMBRE_ID);
   assert.match(reponses[0], /ajoutée à tes favoris/);
+  assert.match(reponses[0], /-playlist setting/, "le message du ❤️ dit comment gérer les favoris");
   await gestionnaireInteraction(cliqueFavori(serveur, salon, reponses));
   assert.equal(favoris.length, 0);
   assert.match(reponses[1], /retirée de tes favoris/);
@@ -802,7 +855,7 @@ test("embed de base : la fin de la file republie l'embed de démarrage (titre, t
   const panneau = dernierPanneau(salon);
   assert.deepEqual(panneau.embeds[0].toJSON(), construireEmbedBase(serveur).toJSON());
   assert.deepEqual(panneau.components[0].toJSON(), ligneBaseLecture().toJSON());
-  assert.ok(panneau.embeds[0].toJSON().description.includes("-playlist"), "l'info sur -playlist est dans l'embed de base");
+  assert.ok(!panneau.embeds[0].toJSON().description.includes("-playlist"), "l'embed de base reste celui d'avant : aucune ligne sur -playlist");
 });
 
 test("embed de base : l'arrêt de la musique republie le même embed de démarrage", async () => {
