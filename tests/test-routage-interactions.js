@@ -151,6 +151,9 @@ const interactionSetConfigModule = require(path.join(RACINE, "Events", "interact
 interactionSetConfigModule.execute = async () => {
   appels.push("setconfig");
 };
+// Menus des journaux de /setconfig : le gestionnaire est espionné, chaque menu doit y arriver.
+const setconfigEcrans = require(path.join(RACINE, "interactions", "setconfigEcrans.js"));
+espionner(setconfigEcrans, "enregistrerJournaux");
 // Base factice : les lectures renvoient docServeur (null par défaut), les écritures ne font rien.
 const ServerConfig = require(path.join(RACINE, "models", "serverConfig.js"));
 let docServeur = null;
@@ -247,6 +250,11 @@ const routes = [
   ["TWITCH_MEMBRE_SELECT_Ninja_42", "enregistrerStreamer", { composant: "user" }],
   ["TWITCH_RETRAIT_SELECT", "retirerStreamer", { composant: "string" }],
   ["BINGO_SALON_SELECT_1234567890123456789", "enregistrerSalonBingo", { composant: "channel" }],
+  // Menus des journaux (/setconfig, Log) : un menu par thème, et l'ancien menu unique des anciens messages.
+  ["LOG_JOURNAUX_MODERATION", "enregistrerJournaux", { selection: true }],
+  ["LOG_JOURNAUX_ECONOMIE", "enregistrerJournaux", { selection: true }],
+  ["LOG_JOURNAUX_COMMUNAUTE", "enregistrerJournaux", { selection: true }],
+  ["LOG_JOURNAUX", "enregistrerJournaux", { selection: true }],
   // Réglages par menus (bienvenue, règlement, implications, suggestions, annonces) et unmute par fenêtre.
   ["WELCOME_BUTTON", "demanderSalonBienvenue"],
   ["WELCOME_SALON_SELECT", "enregistrerSalonBienvenue", { composant: "channel" }],

@@ -146,7 +146,8 @@ const ROUTES = [
   poursuivre(parId("LOG_BUTTON", (i) => ouvrirChoixSalonLogs(i))),
   poursuivre(parId("LOG_DESAC", (i) => reinitialiserSalonLogs(i))),
   poursuivre(parId("LOG_SELECT_CHANNEL", (i) => enregistrerSalonLogs(i))),
-  poursuivre(parIdType("isStringSelectMenu", "LOG_JOURNAUX", (i) => enregistrerJournaux(i))),
+  // Les trois menus des journaux (et l'ancien menu unique, LOG_JOURNAUX) : un seul gestionnaire, la chaîne s'arrête là.
+  parPrefixe("isStringSelectMenu", "LOG_JOURNAUX", (i) => enregistrerJournaux(i)),
   parId("LOG_TOUT_ACTIVER", (i) => activerTousLesJournaux(i)),
   parId("LOG_TOUT_COUPER", (i) => couperTousLesJournaux(i)),
   // Saviez-vous

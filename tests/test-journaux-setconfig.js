@@ -65,6 +65,23 @@ function optionsCochees(menu) {
   return menu.options.filter((option) => option.data.default).map((option) => option.data.value);
 }
 
+// Les trois menus des journaux d'un écran : la première case de leur rangée a un identifiant qui commence par LOG_JOURNAUX.
+function menusDesJournaux(composants) {
+  return composants
+    .filter((rangee) => rangee.components[0]?.data?.custom_id?.startsWith(journal.ID_MENU_JOURNAUX))
+    .map((rangee) => rangee.components[0]);
+}
+
+// Les journaux actifs d'un écran : les cases cochées des trois menus, réunies.
+function cochesDesMenus(composants) {
+  return menusDesJournaux(composants).flatMap(optionsCochees);
+}
+
+// Le menu d'un thème, par son identifiant.
+function menuDuTheme(id) {
+  return journal.MENUS_JOURNAUX.find((theme) => theme.id === id);
+}
+
 const tests = [];
 function test(nom, fonction) {
   tests.push({ nom, fonction });
@@ -120,15 +137,30 @@ test("journaliserAchat : un journal boutique coupé ne publie rien", async () =>
   assert.strictEqual(salon.envois.length, 0);
 });
 
-test("menu des journaux : une option par journal, cochée seulement si le journal est actif", () => {
-  const [, ligneJournaux] = construireComposantsLog(true, ["departs", "boutique"]);
-  const menu = ligneJournaux.components[0];
-  assert.strictEqual(menu.options.length, journal.JOURNAUX.length);
-  assert.strictEqual(menu.data.min_values, 0);
-  assert.strictEqual(menu.data.max_values, journal.JOURNAUX.length);
+test("menus des journaux : trois menus, un par thème, et chaque journal dans un seul menu", () => {
+  const composants = construireComposantsLog(true, []);
+  assert.strictEqual(composants.length, 5, "cinq rangées au plus : boutons, trois menus des journaux, menu de base");
+  const menus = menusDesJournaux(composants);
+  assert.deepStrictEqual(menus.map((menu) => menu.data.custom_id), journal.MENUS_JOURNAUX.map((theme) => theme.id));
+  const cles = menus.flatMap((menu) => menu.options.map((option) => option.data.value));
+  assert.strictEqual(new Set(cles).size, cles.length, "un journal dans un seul menu");
+  assert.deepStrictEqual(cles.slice().sort(), journal.CLES_JOURNAUX.slice().sort());
+});
+
+test("menus des journaux : chaque menu tient dans les limites de Discord (25 options au plus, choix de 0 à toutes les options)", () => {
+  for (const menu of menusDesJournaux(construireComposantsLog(true, []))) {
+    assert.ok(menu.options.length >= 1 && menu.options.length <= 25, `${menu.data.custom_id} : ${menu.options.length} options`);
+    assert.strictEqual(menu.data.min_values, 0, menu.data.custom_id);
+    assert.strictEqual(menu.data.max_values, menu.options.length, menu.data.custom_id);
+    assert.ok(menu.data.placeholder.length <= 150, `placeholder de ${menu.data.custom_id}`);
+  }
+});
+
+test("menus des journaux : une case n'est cochée que si son journal est actif", () => {
+  const composants = construireComposantsLog(true, ["departs", "boutique"]);
   assert.deepStrictEqual(
-    optionsCochees(menu),
-    journal.CLES_JOURNAUX.filter((cle) => cle !== "departs" && cle !== "boutique")
+    cochesDesMenus(composants).sort(),
+    journal.CLES_JOURNAUX.filter((cle) => cle !== "departs" && cle !== "boutique").sort()
   );
 });
 
@@ -144,8 +176,9 @@ test("/setconfig, Log : décocher un journal le coupe et met le compteur à jour
   const appels = [];
   let reponse = null;
   const interaction = {
+    customId: "LOG_JOURNAUX_COMMUNAUTE",
     guild: { id: ID_SERVEUR },
-    values: journal.CLES_JOURNAUX.filter((cle) => cle !== "departs"),
+    values: menuDuTheme("LOG_JOURNAUX_COMMUNAUTE").cles.filter((cle) => cle !== "departs"),
     update: async (contenu) => {
       reponse = contenu;
     },
@@ -164,15 +197,16 @@ test("/setconfig, Log : décocher un journal le coupe et met le compteur à jour
     "le compteur de journaux actifs suit la modification"
   );
   assert.deepStrictEqual(
-    optionsCochees(reponse.components[1].components[0]),
-    journal.CLES_JOURNAUX.filter((cle) => cle !== "departs")
+    cochesDesMenus(reponse.components).sort(),
+    journal.CLES_JOURNAUX.filter((cle) => cle !== "departs").sort()
   );
 });
 
-test("/setconfig, Log : tout décocher coupe tous les journaux", async () => {
+test("/setconfig, Log : un menu vidé coupe son thème, sans toucher aux journaux coupés des autres thèmes", async () => {
   const appels = [];
   let reponse = null;
   const interaction = {
+    customId: "LOG_JOURNAUX_MODERATION",
     guild: { id: ID_SERVEUR },
     values: [],
     update: async (contenu) => {
@@ -181,15 +215,65 @@ test("/setconfig, Log : tout décocher coupe tous les journaux", async () => {
   };
   await avecFaux([
     [ServerConfig, "findOneAndUpdate", async (filtre, maj) => {
-      appels.push(maj);
+      appels.push({ filtre, maj });
       return {};
     }],
-    [ServerConfig, "findOne", async () => ({ logChannelID: null })],
+    [ServerConfig, "findOne", async () => ({ logChannelID: ID_SALON_LOGS, logChannelName: "logs", journauxDesactives: ["boutique"] })],
   ], () => enregistrerJournaux(interaction));
 
-  assert.deepStrictEqual(appels, [{ journauxDesactives: journal.CLES_JOURNAUX.slice() }]);
-  assert.deepStrictEqual(optionsCochees(reponse.components[1].components[0]), []);
-  assert.strictEqual(reponse.components[0].components[0].data.label, "𝐀jouter 𝐒alon");
+  const moderation = menuDuTheme("LOG_JOURNAUX_MODERATION").cles;
+  assert.deepStrictEqual(appels, [{ filtre: { serverID: ID_SERVEUR }, maj: { journauxDesactives: ["boutique", ...moderation] } }]);
+  assert.deepStrictEqual(
+    cochesDesMenus(reponse.components).sort(),
+    journal.CLES_JOURNAUX.filter((cle) => cle !== "boutique" && !moderation.includes(cle)).sort()
+  );
+});
+
+test("/setconfig, Log : chaque thème affiche son nombre de journaux actifs", async () => {
+  let reponse = null;
+  const interaction = {
+    customId: "LOG_JOURNAUX_ECONOMIE",
+    guild: { id: ID_SERVEUR },
+    values: menuDuTheme("LOG_JOURNAUX_ECONOMIE").cles.filter((cle) => cle !== "daily" && cle !== "boutique"),
+    update: async (contenu) => {
+      reponse = contenu;
+    },
+  };
+  await avecFaux([
+    [ServerConfig, "findOneAndUpdate", async () => ({})],
+    [ServerConfig, "findOne", async () => ({ logChannelID: ID_SALON_LOGS, logChannelName: "logs" })],
+  ], () => enregistrerJournaux(interaction));
+
+  const description = reponse.embeds[0].data.description;
+  assert.ok(description.includes("**𝐌odération** : `10 sur 10`"), description);
+  assert.ok(description.includes("**𝐄conomie** : `3 sur 5`"), description);
+  assert.ok(description.includes("**𝐂ommunauté & bot** : `5 sur 5`"), description);
+});
+
+test("/setconfig, Log : l'ancien menu unique (anciens messages) couvre les vingt journaux", async () => {
+  const appels = [];
+  let reponse = null;
+  const interaction = {
+    customId: "LOG_JOURNAUX",
+    guild: { id: ID_SERVEUR },
+    values: journal.CLES_JOURNAUX.filter((cle) => cle !== "departs"),
+    update: async (contenu) => {
+      reponse = contenu;
+    },
+  };
+  await avecFaux([
+    [ServerConfig, "findOneAndUpdate", async (filtre, maj) => {
+      appels.push({ filtre, maj });
+      return {};
+    }],
+    [ServerConfig, "findOne", async () => ({ logChannelID: ID_SALON_LOGS, logChannelName: "logs", journauxDesactives: ["boutique"] })],
+  ], () => enregistrerJournaux(interaction));
+
+  assert.deepStrictEqual(appels, [{ filtre: { serverID: ID_SERVEUR }, maj: { journauxDesactives: ["departs"] } }]);
+  assert.deepStrictEqual(
+    cochesDesMenus(reponse.components).sort(),
+    journal.CLES_JOURNAUX.filter((cle) => cle !== "departs").sort()
+  );
 });
 
 test("écran Log : le compteur indique les journaux actifs sur le total, et le salon", () => {
@@ -233,7 +317,7 @@ test("/setconfig, Log : « Tout activer » vide la liste des journaux coupés et
 
   assert.deepStrictEqual(appels, [{ filtre: { serverID: ID_SERVEUR }, maj: { journauxDesactives: [] } }]);
   assert.ok(reponse.embeds[0].data.description.includes(`\`${journal.JOURNAUX.length} sur ${journal.JOURNAUX.length}\``));
-  assert.strictEqual(optionsCochees(reponse.components[1].components[0]).length, journal.JOURNAUX.length);
+  assert.strictEqual(cochesDesMenus(reponse.components).length, journal.JOURNAUX.length);
 });
 
 test("/setconfig, Log : « Tout couper » coupe tous les journaux", async () => {
@@ -255,7 +339,7 @@ test("/setconfig, Log : « Tout couper » coupe tous les journaux", async () => 
 
   assert.deepStrictEqual(appels, [{ filtre: { serverID: ID_SERVEUR }, maj: { journauxDesactives: journal.CLES_JOURNAUX.slice() } }]);
   assert.ok(reponse.embeds[0].data.description.includes(`\`0 sur ${journal.JOURNAUX.length}\``));
-  assert.deepStrictEqual(optionsCochees(reponse.components[1].components[0]), []);
+  assert.deepStrictEqual(cochesDesMenus(reponse.components), []);
 });
 
 test("menu des journaux : chaque libellé tient dans une case (25 caractères au plus, Discord coupe le reste)", () => {

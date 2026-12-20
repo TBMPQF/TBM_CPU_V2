@@ -4,7 +4,7 @@ const { updateConfigEmbed } = require("../utils/updateconfigEmbed");
 const { buildBaseSelectMenuRow, construireComposantsLog } = require("../utils/menuSetconfig");
 const { construireEcranLog } = require("../utils/logEcran");
 const { assurerFilErreurs } = require("../utils/filErreurs");
-const { CLES_JOURNAUX } = require("../utils/journal");
+const { CLES_JOURNAUX, MENUS_JOURNAUX } = require("../utils/journal");
 
 // Écrans /setconfig des salons des logs et du règlement, et réinitialisations des annonces, de la bienvenue et des
 // implications. Un gestionnaire marqué « poursuivre » dans Events/interactionCreate.js renvoie true quand l'ancien bloc
@@ -141,10 +141,16 @@ async function enregistrerLesJournaux(interaction, journauxDesactives) {
   await interaction.update(ecranLog(configuration, journauxDesactives));
 }
 
-// Menu des journaux (catégorie Log de /setconfig) : une case cochée garde son journal actif, une case décochée le coupe.
+// Un des trois menus des journaux (catégorie Log de /setconfig) : une case cochée garde son journal actif, une case décochée
+// le coupe. Les journaux des autres thèmes gardent leur état. L'ancien menu unique (LOG_JOURNAUX) couvre tous les journaux.
 async function enregistrerJournaux(interaction) {
+  const theme = MENUS_JOURNAUX.find((menu) => menu.id === interaction.customId);
+  const groupe = theme ? theme.cles : CLES_JOURNAUX;
   const actifs = new Set(interaction.values ?? []);
-  return enregistrerLesJournaux(interaction, CLES_JOURNAUX.filter((cle) => !actifs.has(cle)));
+  const configuration = await ServerConfig.findOne({ serverID: interaction.guild.id });
+  const coupesAilleurs = Array.from(configuration?.journauxDesactives ?? []).filter((cle) => !groupe.includes(cle));
+  const coupesDansLeMenu = groupe.filter((cle) => !actifs.has(cle));
+  return enregistrerLesJournaux(interaction, [...coupesAilleurs, ...coupesDansLeMenu]);
 }
 
 // Boutons « Tout activer » et « Tout couper » (catégorie Log) : tous les journaux passent actifs, ou tous sont coupés.
