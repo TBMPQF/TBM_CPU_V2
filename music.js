@@ -4,7 +4,7 @@ const Music = require("./models/music");
 const { extracteurYtDlp } = require("./utils/distube");
 const { rechercher, meilleurResultat, lireLien, raisonIndisponible } = require("./utils/recherche");
 const { LIEN_WEB, nettoyerTitre, DEFAULT_THUMB, getSongThumb, canonicalSongId, looksLikeOfficialMusic, seriesKey, tooSimilarTitle, nomArtiste, parseArtistAndTitle, estPlaylist } = require("./utils/musique/titres");
-const { versInfoFavori, melangerListe, lireCommandePlaylist, basculerFavori } = require("./utils/musique/favoris");
+const { versInfoFavori, melangerListe, lireCommandePlaylist, estAimee, basculerFavori } = require("./utils/musique/favoris");
 const Favori = require("./models/musiqueFavori");
 
 // Salon réservé aux demandes de musique.
@@ -472,32 +472,33 @@ module.exports = (bot, distube) => {
     };
   }
 
-  // ❤️ : la musique en cours rejoint (ou quitte) les favoris de la personne qui clique. La réponse ne la concerne qu'elle.
+  // ❤️ : la musique en cours rejoint (ou quitte) les favoris du serveur. Seul le bouton change : ❤️ rouge, ou 💔 gris.
+  // Le panneau n'est pas reposté : son embed reste le même, seule sa ligne de boutons est mise à jour.
   async function handleFavoriToggle(interaction, serverId) {
-    if (!interaction.deferred && !interaction.replied) {
-      try { await interaction.deferReply({ flags: MessageFlags.Ephemeral }); } catch { }
-    }
+    await ackSilently(interaction);
 
     const chanson = distube.getQueue(serverId)?.songs?.[0];
     if (!chanson) {
-      return interaction.editReply({ content: ":no_entry_sign:丨𝐀ucune musique n'est en cours de lecture." })
-        .catch(journaliserErreur("musique : réponse du favori"));
+      return ephemeralError(interaction, ":no_entry_sign:丨𝐀ucune musique n'est en cours de lecture.");
     }
 
+    let resultat;
     try {
-      const resultat = await basculerFavori(Favori, serverId, interaction.user.id, chanson);
-      const texte = resultat === "ajoute"
-        ? `❤️丨𝐌usique ajoutée à tes favoris : **${chanson.name}**. Tape \`-playlist\` dans ce salon pour lancer tous tes favoris.`
-        : `💔丨𝐌usique retirée de tes favoris : **${chanson.name}**.`;
-      await interaction.editReply({ content: texte }).catch(journaliserErreur("musique : réponse du favori"));
+      resultat = await basculerFavori(Favori, serverId, chanson);
     } catch (erreur) {
       console.error(`[MUSIC] Favori non enregistré : ${erreur.message}`);
-      await interaction.editReply({ content: ":x:丨𝐋e favori n'a **pas pu être enregistré**. Réessaie dans un instant." })
-        .catch(journaliserErreur("musique : réponse du favori"));
+      return ephemeralError(interaction, ":x:丨𝐋e ❤️ n'a **pas pu être enregistré**. Réessaie dans un instant.");
     }
+
+    // La musique a pu changer pendant l'enregistrement : le panneau affiche alors déjà la suivante, on ne le touche pas.
+    const file = distube.getQueue(serverId);
+    if (file?.songs?.[0] !== chanson) return;
+
+    await interaction.editReply({ components: [ligneControle(serverId, file, resultat === "ajoute")] })
+      .catch(journaliserErreur("musique : bouton ❤️ mis à jour"));
   }
 
-  // « -playlist » dans le salon musique : lance les favoris de l'auteur (« melange » : ordre aléatoire).
+  // « -playlist » dans le salon musique : lance les favoris du serveur (« melange » : ordre aléatoire).
   // Une file dans un autre salon vocal refuse la demande (🔒), comme pour une musique.
   async function traiterPlaylistFavoris(message, { melange, invalide }) {
     const voiceChannel = message.member.voice.channel;
@@ -511,13 +512,13 @@ module.exports = (bot, distube) => {
       setTimeout(() => message.delete().catch(journaliserErreur("musique : suppression du message verrouillé")), DELAI_MESSAGE_MS);
       return;
     } else if (!voiceChannel) {
-      await notifierSalon(message.channel, ":microphone2:丨𝐓u dois être dans un salon vocal pour **lancer tes favoris** !");
+      await notifierSalon(message.channel, ":microphone2:丨𝐓u dois être dans un salon vocal pour **lancer les favoris** !");
     } else {
       try {
         await lancerFavoris(message, voiceChannel, melange);
       } catch (erreur) {
         console.error(`[MUSIC] Erreur lors du lancement des favoris : ${erreur.message}`);
-        await notifierSalon(message.channel, ":x:丨𝐔n problème est survenu lors du lancement de tes favoris. 𝐎n regarde ça !", "Red");
+        await notifierSalon(message.channel, ":x:丨𝐔n problème est survenu lors du lancement des favoris. 𝐎n regarde ça !", "Red");
       }
     }
 
@@ -532,9 +533,9 @@ module.exports = (bot, distube) => {
       return notifierSalon(message.channel, ":lock:丨Je n'ai pas les permissions nécessaires (**CONNECT** + **SPEAK**) dans ce vocal.", "Red");
     }
 
-    const favoris = await Favori.find({ serverId: serveurId, userId: message.author.id }).sort({ addedAt: 1 }).lean();
+    const favoris = await Favori.find({ serverId: serveurId }).sort({ addedAt: 1 }).lean();
     if (favoris.length === 0) {
-      return notifierSalon(message.channel, "ℹ️丨𝐓u n'as **encore aucune musique** en favori sur ce serveur. 𝐂lique sur ❤️ sous une musique pour l'ajouter.");
+      return notifierSalon(message.channel, "ℹ️丨𝐀ucune musique n'est **encore en favori** sur ce serveur. 𝐂lique sur 💔 pendant qu'une musique joue pour l'ajouter.");
     }
 
     const ordre = melange ? melangerListe(favoris) : favoris;
@@ -553,7 +554,7 @@ module.exports = (bot, distube) => {
     }
     await updateMusicEmbed(message.channel, serveurId).catch(journaliserErreur("musique : mise à jour de l'embed"));
 
-    const lignes = [`❤️丨**${lancees.length}** musique(s) de tes favoris ${etaitEnCours ? "ajoutée(s) à la file" : "lancée(s)"}${melange ? " dans un **ordre mélangé**" : ""}.`];
+    const lignes = [`❤️丨**${lancees.length}** favori(s) du serveur ${etaitEnCours ? "ajouté(s) à la file" : "lancé(s)"}${melange ? " dans un **ordre mélangé**" : ""}.`];
     if (favoris.length > MAX_FAVORIS_LANCES) {
       lignes.push(`⚠️丨Seules les **${MAX_FAVORIS_LANCES}** premières sont prises en compte (tu en as **${favoris.length}**).`);
     }
@@ -671,6 +672,34 @@ module.exports = (bot, distube) => {
   const MAX_PLAYLIST_SIZE = 50;
   const MAX_CHAR_LIMIT = 5000;
 
+  // Ligne de boutons du panneau. Le ❤️ est rouge quand la musique en cours est en favori du serveur, 💔 gris sinon.
+  function ligneControle(guildId, queue, aimee) {
+    const isPlaying = !!(queue.playing && !queue.paused);
+    return new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setCustomId('PLAY_PAUSE_TOGGLE')
+        .setLabel(isPlaying ? '⏸️' : '▶️')
+        .setStyle(isPlaying ? ButtonStyle.Secondary : ButtonStyle.Success),
+      new ButtonBuilder()
+        .setCustomId('NEXT_MUSIC')
+        .setLabel('⏭️')
+        .setStyle(ButtonStyle.Primary)
+        .setDisabled(false),
+      new ButtonBuilder()
+        .setCustomId('STOP_MUSIC')
+        .setLabel('⏹️')
+        .setStyle(ButtonStyle.Danger),
+      new ButtonBuilder()
+        .setCustomId('AUTODJ_TOGGLE')
+        .setLabel('🔁')
+        .setStyle(isAutoOn(guildId) ? ButtonStyle.Success : ButtonStyle.Secondary),
+      new ButtonBuilder()
+        .setCustomId('FAVORI_MUSIC')
+        .setLabel(aimee ? '❤️' : '💔')
+        .setStyle(aimee ? ButtonStyle.Danger : ButtonStyle.Secondary)
+    );
+  }
+
   async function updateMusicEmbed(channel, guildId, opts = {}) {
     try {
       let guild = channel.guild || await bot.guilds.fetch(guildId);
@@ -752,33 +781,9 @@ module.exports = (bot, distube) => {
       let components = [];
 
       if (hasQueue) {
-        const isPlaying = !!(queue.playing && !queue.paused);
-
-        const rowMain = new ActionRowBuilder().addComponents(
-          new ButtonBuilder()
-            .setCustomId('PLAY_PAUSE_TOGGLE')
-            .setLabel(isPlaying ? '⏸️' : '▶️')
-            .setStyle(isPlaying ? ButtonStyle.Secondary : ButtonStyle.Success),
-          new ButtonBuilder()
-            .setCustomId('NEXT_MUSIC')
-            .setLabel('⏭️')
-            .setStyle(ButtonStyle.Primary)
-            .setDisabled(false),
-          new ButtonBuilder()
-            .setCustomId('STOP_MUSIC')
-            .setLabel('⏹️')
-            .setStyle(ButtonStyle.Danger),
-          new ButtonBuilder()
-            .setCustomId('AUTODJ_TOGGLE')
-            .setLabel('🔁')
-            .setStyle(isAutoOn(guildId) ? ButtonStyle.Success : ButtonStyle.Secondary),
-          new ButtonBuilder()
-            .setCustomId('FAVORI_MUSIC')
-            .setLabel('❤️')
-            .setStyle(ButtonStyle.Secondary)
-        );
-
-        components = [rowMain];
+        // Le ❤️ suit l'état de la musique en cours (lu en base ; une panne de la base ne bloque pas le panneau).
+        const aimee = await estAimee(Favori, guildId, queue.songs[0]).catch(journaliserErreur("musique : état du ❤️"));
+        components = [ligneControle(guildId, queue, !!aimee)];
       } else {
         const rowPlayOnly = new ActionRowBuilder().addComponents(
           new ButtonBuilder().setCustomId('PLAY_PAUSE_TOGGLE').setLabel('▶️').setStyle(ButtonStyle.Success)

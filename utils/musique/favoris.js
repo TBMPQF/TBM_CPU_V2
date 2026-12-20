@@ -1,4 +1,4 @@
-// Favoris de musique (bouton ❤️) et commande « -playlist » : fonctions sans état et bascule du favori.
+// Favoris du serveur (bouton ❤️) et commande « -playlist » : fonctions sans état et bascule du favori.
 // Le modèle de base est reçu en paramètre : ce module ne se connecte à rien, les tests le remplacent.
 const { songKeyOf } = require("./titres");
 
@@ -52,10 +52,15 @@ function lireCommandePlaylist(texte) {
   return { invalide: true };
 }
 
-// Bascule le favori d'une personne pour une musique sur un serveur : renvoie « ajoute » ou « retire ».
-// L'index unique (serveur, personne, musique) interdit un doublon : un double clic n'en crée pas deux.
-async function basculerFavori(Favori, serveurId, utilisateurId, chanson) {
-  const filtre = { serverId: serveurId, userId: utilisateurId, songKey: songKeyOf(chanson) };
+// Le favori est commun au serveur : c'est l'état du bouton, affiché à tout le monde.
+async function estAimee(Favori, serveurId, chanson) {
+  return Boolean(await Favori.exists({ serverId: serveurId, songKey: songKeyOf(chanson) }));
+}
+
+// Bascule le favori d'une musique sur un serveur : renvoie « ajoute » ou « retire ».
+// L'index unique (serveur, musique) interdit un doublon : un double clic n'en crée pas deux.
+async function basculerFavori(Favori, serveurId, chanson) {
+  const filtre = { serverId: serveurId, songKey: songKeyOf(chanson) };
   if (await Favori.findOneAndDelete(filtre)) return "retire";
   try {
     await Favori.create({ ...filtre, ...versFavori(chanson), addedAt: new Date() });
@@ -67,4 +72,4 @@ async function basculerFavori(Favori, serveurId, utilisateurId, chanson) {
   }
 }
 
-module.exports = { versFavori, versInfoFavori, melangerListe, lireCommandePlaylist, basculerFavori };
+module.exports = { versFavori, versInfoFavori, melangerListe, lireCommandePlaylist, estAimee, basculerFavori };
