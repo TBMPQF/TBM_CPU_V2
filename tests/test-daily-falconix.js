@@ -50,6 +50,7 @@ function correspond(source, filtre) {
     const valeur = source[cle];
     if (attendu === null) return valeur === null || valeur === undefined;
     if (attendu instanceof Date) return valeur instanceof Date && valeur.getTime() === attendu.getTime();
+    if (attendu && typeof attendu === "object" && "$gte" in attendu) return Number(valeur) >= attendu.$gte;
     return valeur === attendu;
   });
 }

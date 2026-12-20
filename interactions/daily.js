@@ -92,6 +92,18 @@ function malusDaysFromStreakMiss(n) {
   const m = Math.max(0, Number(n) || 0);
   return Math.max(1, Math.floor(m / 7));
 }
+// Malus d'une récupération. Le malus encore en cours est additionné au nouveau, pas remplacé : le total d'XP dû est gardé,
+// réparti sur la durée restante plus la nouvelle, avec un montant par Daily arrondi au supérieur.
+function malusApresRecuperation(user, streakMiss) {
+  const nouveauMalus = malusFromStreakMiss(streakMiss, user.prestige, user.level);
+  const nouvelleDuree = malusDaysFromStreakMiss(streakMiss);
+  const dureeRestante = Math.max(0, Number(user.malusDuration) || 0);
+  if (dureeRestante === 0) return { malusDaily: nouveauMalus, malusDuration: nouvelleDuree };
+  const montantRestant = Math.max(0, Number(user.malusDaily) || 0);
+  const duree = dureeRestante + nouvelleDuree;
+  const total = montantRestant * dureeRestante + nouveauMalus * nouvelleDuree;
+  return { malusDaily: Math.ceil(total / duree), malusDuration: duree };
+}
 function rrPath(ctx, x, y, w, h, r = 0) {
   const rr = Math.max(0, Math.min(r, Math.min(w, h) / 2));
   ctx.beginPath();
@@ -465,9 +477,12 @@ async function reclamerDailyXP(interaction, bot) {
   const bonusXP = baseXP * 0.02 * weeksConsecutive;
   let totalXP = baseXP + bonusXP;
 
+  // Malus : retiré à chaque Daily pendant sa durée. Le plafond (jamais plus que le Daily du jour) ne limite que la somme
+  // retirée ce jour-là : le montant stocké reste celui du malus, sinon une grosse pénalité rétrécirait les jours suivants.
+  let malusAppliquee = 0;
   if (user.malusDuration > 0) {
-    if (user.malusDaily > totalXP) user.malusDaily = totalXP;
-    totalXP -= user.malusDaily;
+    malusAppliquee = Math.min(Number(user.malusDaily) || 0, totalXP);
+    totalXP -= malusAppliquee;
     user.malusDuration -= 1;
     if (user.malusDuration === 0) user.malusDaily = 0;
   }
@@ -489,7 +504,8 @@ async function reclamerDailyXP(interaction, bot) {
     malusDaily: user.malusDaily,
     malusDuration: user.malusDuration,
   };
-  if (resetConsecutiveDaily) miseAJour.lostConsecutiveDaily = lostBefore;
+  // Série qui continue : le Daily manqué n'est plus récupérable, sinon la récupération écraserait la série en cours.
+  miseAJour.lostConsecutiveDaily = resetConsecutiveDaily ? lostBefore : 0;
   const incrementations = { xp: totalXP };
   if (Number.isFinite(user.careerXP)) incrementations.careerXP = totalXP;
   else miseAJour.careerXP = careerAvant + totalXP;
@@ -539,6 +555,14 @@ async function reclamerDailyXP(interaction, bot) {
     .setTimestamp();
 
   if (footerText) dailyEmbed.setFooter({ text: footerText });
+
+  if (malusAppliquee > 0) {
+    const restant = user.malusDuration;
+    dailyEmbed.addFields({
+      name: "🩹 Malus",
+      value: `\`-${formatXP(malusAppliquee)} XP\` sur ce Daily · ${restant > 0 ? `encore \`${restant}\` jour${restant > 1 ? "s" : ""}` : "dernier jour du malus"}`,
+    });
+  }
 
   if (gotBonusFalconix) {
     dailyEmbed.addFields({
@@ -617,6 +641,9 @@ async function ouvrirRecuperationDaily(interaction) {
     new ButtonBuilder().setCustomId("CANCEL_RECUPDAILY_BUTTON").setLabel("Annuler").setStyle(ButtonStyle.Danger),
   );
 
+  // Le malus qui suivra le paiement est affiché avant de payer.
+  const malusPrevu = malusApresRecuperation(user, streakMiss);
+
   // Répond vite -> defer + edit (téléchargement images)
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
@@ -639,7 +666,15 @@ async function ouvrirRecuperationDaily(interaction) {
   });
 
   const file = new AttachmentBuilder(buffer, { name: "recupdaily.png" });
-  return interaction.editReply({ files: [file], components: [row] });
+  const texteMalus = `Malus après récupération : \`${malusPrevu.malusDaily.toLocaleString("fr-FR")} XP\` retirés à chaque Daily, pendant \`${malusPrevu.malusDuration}\` jour${malusPrevu.malusDuration > 1 ? "s" : ""}.`;
+  return interaction.editReply({ content: texteMalus, files: [file], components: [row] });
+}
+
+// Message d'une écriture refusée : la récupération est déjà faite, ou le solde a bougé pendant la demande.
+async function messageEchecRecuperation(interaction) {
+  const actuelle = await User.findOne({ serverID: interaction.guild.id, userID: interaction.user.id });
+  if (!actuelle || (Number(actuelle.lostConsecutiveDaily) || 0) <= 0) return "𝐓on Daily a déjà été récupéré.";
+  return "丨𝐓on solde vient de changer à l'instant : relance la récupération pour voir le montant à jour.";
 }
 
 async function payerRecuperationCarriere(interaction) {
@@ -656,8 +691,8 @@ async function payerRecuperationCarriere(interaction) {
   }
 
   const costXP = costFromStreakMiss(streakMiss, user.prestige, user.level);
-  const malus = malusFromStreakMiss(streakMiss, user.prestige, user.level);
-  const malusDuration = malusDaysFromStreakMiss(streakMiss);
+  // Malus cumulé : celui d'une récupération précédente encore en cours est additionné, pas écrasé.
+  const { malusDaily: malus, malusDuration } = malusApresRecuperation(user, streakMiss);
 
   const currentCareer = Number.isFinite(user.careerXP) ? Number(user.careerXP) : computeCareerFromUser(user);
   if (currentCareer < costXP) {
@@ -675,9 +710,16 @@ async function payerRecuperationCarriere(interaction) {
   const state = rebuildFromCareer(newCareer);
 
   const prevPrestige = user.prestige || 0;
-  // Écriture conditionnelle : la récupération n'est faite qu'une fois, même si le bouton est cliqué deux fois.
+  // Écriture conditionnelle : même Daily manqué, même solde et même dernier Daily qu'à la lecture. Sinon rien n'est débité :
+  // un message gagné ou une autre récupération entre-temps refuse l'opération au lieu d'écraser le solde.
   const recuperee = await User.findOneAndUpdate(
-    { serverID: interaction.guild.id, userID: interaction.user.id, lostConsecutiveDaily: streakMiss },
+    {
+      serverID: interaction.guild.id,
+      userID: interaction.user.id,
+      lostConsecutiveDaily: streakMiss,
+      careerXP: currentCareer,
+      lastDaily: user.lastDaily ?? null,
+    },
     {
       $set: {
         careerXP: newCareer,
@@ -694,7 +736,7 @@ async function payerRecuperationCarriere(interaction) {
     { returnDocument: 'after' }
   );
   if (!recuperee) {
-    return interaction.editReply({ content: "𝐓on Daily a déjà été récupéré.", files: [], components: [] });
+    return interaction.editReply({ content: await messageEchecRecuperation(interaction), files: [], components: [] });
   }
   await syncRolesAfterStateChange(interaction.guild, interaction.member, prevPrestige, state.prestige, state.level);
 
@@ -775,22 +817,30 @@ async function payerRecuperationFalconix(interaction) {
   // On defer tout de suite : le rendu canvas prend un peu de temps (avatar + fond)
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-  const malus = malusFromStreakMiss(streakMiss, user.prestige, user.level);
-  const malusDuration = malusDaysFromStreakMiss(streakMiss);
+  // Malus cumulé : celui d'une récupération précédente encore en cours est additionné, pas écrasé.
+  const { malusDaily: malus, malusDuration } = malusApresRecuperation(user, streakMiss);
 
-  // Un jeton de rattrapage est consommé à la place des Falconix. Écriture conditionnelle : une seule récupération possible.
+  // Un jeton de rattrapage est consommé à la place des Falconix. Écriture conditionnelle : une seule récupération possible,
+  // et la monnaie payée doit encore être là à l'écriture (jamais de solde négatif si elle a été dépensée entre-temps).
   const falcBefore = Number(user.falconix) || 0;
-  const debit = jetonsDispo >= 1 ? { jetonsRattrapage: -1 } : { falconix: -1 };
+  const avecJeton = jetonsDispo >= 1;
+  const monnaie = avecJeton ? "jetonsRattrapage" : "falconix";
   const recuperee = await User.findOneAndUpdate(
-    { serverID: interaction.guild.id, userID: interaction.user.id, lostConsecutiveDaily: streakMiss },
+    {
+      serverID: interaction.guild.id,
+      userID: interaction.user.id,
+      lostConsecutiveDaily: streakMiss,
+      lastDaily: user.lastDaily ?? null,
+      [monnaie]: { $gte: 1 },
+    },
     {
       $set: { consecutiveDaily: streakMiss, lostConsecutiveDaily: 0, malusDaily: malus, malusDuration, lastDaily: new Date() },
-      $inc: debit,
+      $inc: { [monnaie]: -1 },
     },
     { returnDocument: 'after' }
   );
   if (!recuperee) {
-    return interaction.editReply({ content: "𝐓on Daily a déjà été récupéré.", files: [], components: [] });
+    return interaction.editReply({ content: await messageEchecRecuperation(interaction), files: [], components: [] });
   }
   user.falconix = recuperee.falconix;
   user.jetonsRattrapage = recuperee.jetonsRattrapage;
