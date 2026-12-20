@@ -1,13 +1,12 @@
 "use strict";
-// Tests des fonctions de musique sorties de music.js : titres, liens, miniatures et doublons (utils/musique/titres.js),
-// formulations et recherche de paroles (utils/musique/paroles.js). Aucun réseau : le client Genius est remplacé.
+// Tests des fonctions de musique sorties de music.js : titres, liens, miniatures, doublons et découpage
+// « artiste - titre » (utils/musique/titres.js). Aucun réseau.
 // Lancement : node tests/test-musique-titres.js (depuis la racine du dépôt).
 const assert = require("assert");
 const path = require("path");
 
 const RACINE = path.join(__dirname, "..");
 const titres = require(path.join(RACINE, "utils", "musique", "titres.js"));
-const paroles = require(path.join(RACINE, "utils", "musique", "paroles.js"));
 
 const tests = [];
 function test(nom, fonction) { tests.push({ nom, fonction }); }
@@ -64,26 +63,13 @@ test("la clé d'un morceau vient de son lien, sinon de son titre normalisé", ()
   assert.strictEqual(titres.songKeyOf({ name: "Titre Test (Lyrics)" }), "titre test");
 });
 
-test("les paroles cherchent le titre nettoyé puis les combinaisons artiste et titre", () => {
-  assert.deepStrictEqual(paroles.parseArtistAndTitle({ name: "Artiste - Titre (Lyrics)", uploader: { name: "Chaîne" } }), {
+test("le titre se découpe en artiste et titre, sans le bruit du clip (AutoDJ)", () => {
+  assert.deepStrictEqual(titres.parseArtistAndTitle({ name: "Artiste - Titre (Lyrics)", uploader: { name: "Chaîne" } }), {
     cleanedTitle: "Artiste - Titre", artistFromTitle: "Artiste", titleFromTitle: "Titre", uploader: "Chaîne",
   });
-  const requetes = paroles.buildLyricsQueries({ name: "Artiste - Titre (Lyrics)", uploader: { name: "Chaîne" } });
-  assert.deepStrictEqual(requetes.slice(0, 3), ["Artiste - Titre", "Artiste Titre", "Titre Artiste"]);
-  assert.strictEqual(new Set(requetes).size, requetes.length, "pas de doublon dans les requêtes");
-  assert.deepStrictEqual(paroles.buildLyricsQueries({ name: "Titre Seul" }), ["Titre Seul"]);
-});
-
-test("la recherche de paroles renvoie le premier texte trouvé", async () => {
-  const client = { songs: { search: async () => [{ lyrics: async () => "Les paroles", fullTitle: "Artiste - Titre" }] } };
-  assert.deepStrictEqual(await paroles.fetchLyricsWithFallbacks(["requete"], client), { text: "Les paroles", title: "Artiste - Titre" });
-});
-
-test("une recherche sans résultat ou en erreur donne null, sans exception", async () => {
-  const vide = { songs: { search: async () => [] } };
-  const panne = { songs: { search: async () => { throw new Error("réseau"); } } };
-  assert.strictEqual(await paroles.fetchLyricsWithFallbacks(["a", "b"], vide), null);
-  assert.strictEqual(await paroles.fetchLyricsWithFallbacks(["a"], panne), null);
+  assert.deepStrictEqual(titres.parseArtistAndTitle({ name: "Titre Seul" }), {
+    cleanedTitle: "Titre Seul", artistFromTitle: null, titleFromTitle: null, uploader: null,
+  });
 });
 
 async function executerTests() {

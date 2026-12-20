@@ -7,7 +7,6 @@ jq -n \
   --arg twitchId "$TWITCH_ID" \
   --arg twitchSecret "$TWITCH_SECRET" \
   --arg apexApi "$APEX_API" \
-  --arg geniusApi "$GENIUS_API" \
   --arg footballDataToken "$FOOTBALL_DATA_TOKEN" \
   '{
     token: $token,
@@ -15,6 +14,5 @@ jq -n \
     serveurMinecraftDOMAIN: $serveurMinecraftDOMAIN,
     twitch: { clientId: $twitchId, clientSecret: $twitchSecret },
     apex_api: $apexApi,
-    genius_api: $geniusApi,
     football_data_token: $footballDataToken
   }' > ./config.json
