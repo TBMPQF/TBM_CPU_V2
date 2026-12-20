@@ -143,6 +143,19 @@ const messagesRandom = {
         `\`<STREAK>\` jours de régularité pure pour **<USER_NAME>**. 𝐂’est beau. - ✨`
     ],
 
+    // Réponse éphémère quand le bonus a déjà été récupéré : <TEMPS> est remplacé par la durée restante.
+    DailyAttente: [
+        `丨𝐓u dois attendre encore **<TEMPS>** avant de pouvoir récupérer ton \`𝐃aily\` !`,
+        `⏳丨𝐋e \`𝐃aily\` fait encore la sieste. Reviens dans **<TEMPS>**, il sera réveillé !`,
+        `🍪丨𝐓on bonus est encore dans le four. Il lui reste **<TEMPS>** de cuisson.`,
+        `😴丨𝐃éjà récupéré aujourd'hui ! Le prochain \`𝐃aily\` t'attend dans **<TEMPS>**.`,
+        `🕰️丨𝐏atience ! Le bonus arrive dans **<TEMPS>**, inutile de l'appeler plus fort.`,
+        `📅丨𝐍oté dans ton agenda : rendez-vous dans **<TEMPS>** pour ton \`𝐃aily\`.`,
+        `🐢丨𝐓on bonus est en route, mais il marche lentement. Encore **<TEMPS>** !`,
+        `🔒丨𝐋e coffre du \`𝐃aily\` reste verrouillé encore **<TEMPS>**. Reviens à ce moment-là !`,
+        `🧘丨𝐋a patience est une vertu : ton \`𝐃aily\` revient dans **<TEMPS>**.`
+    ],
+
     DailyEmbed: [
         `𝐁ienvenue dans la zone 𝐃aily ! 𝐂'est ici que ton bonus d'𝐗𝐏 t'attend fidèlement chaque jour.\n𝐋e récupère aujourd'hui, mais n'oublie pas de revenir demain ! 𝐈l paraît que les bonus non réclamés se transforment en courgettes... 🍆\n\n𝐀lors, n'attends pas de devoir jardiner, reviens chaque jour !`,
         `𝐀h, toi et ton \`𝐃aily\`, une histoire d'amour qui se prolonge !\n\n𝐓u sais qu'il t'attend depuis **\`23 heures\`** ? Ne brise pas son cœur et reviens demain… sinon, il menace de fuguer chez un autre joueur ! 😆\n𝐈l paraît que les bonus jaloux cherchent toujours de nouveaux fidèles !`,

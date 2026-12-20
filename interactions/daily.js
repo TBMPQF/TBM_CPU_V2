@@ -398,8 +398,10 @@ async function reclamerDailyXP(interaction, bot) {
       }
       timeRemainingMessage += `\`${secondsRemaining.toString().padStart(2, "0")} seconde${secondsRemaining > 1 ? "s" : ""}\``;
 
+      // Formulation tirée au hasard (models/messageRandom.js), avec la durée restante à la place de <TEMPS>.
+      const messageAttente = messagesRandom.DailyAttente[Math.floor(Math.random() * messagesRandom.DailyAttente.length)];
       return interaction.reply({
-        content: `丨𝐓u dois attendre encore **${timeRemainingMessage}** avant de pouvoir récupérer ton \`𝐃aily\` !`,
+        content: messageAttente.replace("<TEMPS>", timeRemainingMessage),
         flags: MessageFlags.Ephemeral,
       });
     }
