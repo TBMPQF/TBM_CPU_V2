@@ -2,6 +2,7 @@ const { ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, MessageFlags,
 const ServerConfig = require("../models/serverConfig");
 const { updateConfigEmbed } = require("../utils/updateconfigEmbed");
 const { buildBaseSelectMenuRow, construireComposantsLog } = require("../utils/menuSetconfig");
+const { construireEcranLog } = require("../utils/logEcran");
 const { assurerFilErreurs } = require("../utils/filErreurs");
 const { CLES_JOURNAUX } = require("../utils/journal");
 
@@ -123,16 +124,36 @@ async function enregistrerSalonLogs(interaction) {
   await updateConfigEmbed(interaction, "𝐒alon actuel", channel.name, construireComposantsLog(!!serverConfig?.logChannelID, serverConfig?.journauxDesactives));
 }
 
-// Menu des journaux (catégorie Log de /setconfig) : une case cochée garde son journal actif, une case décochée le coupe.
-// Seuls les composants changent : l'embed de l'écran reste tel quel.
-async function enregistrerJournaux(interaction) {
-  const actifs = new Set(interaction.values ?? []);
-  const journauxDesactives = CLES_JOURNAUX.filter((cle) => !actifs.has(cle));
+// Écran Log à partir de la configuration lue en base. La liste des journaux coupés est celle qu'on vient d'enregistrer.
+function ecranLog(configuration, journauxDesactives) {
+  return construireEcranLog({
+    logChannelID: configuration?.logChannelID,
+    logChannelName: configuration?.logChannelName,
+    journauxDesactives,
+  });
+}
 
+// Enregistre la liste des journaux coupés, puis redessine l'écran Log en entier : le compteur suit la modification.
+async function enregistrerLesJournaux(interaction, journauxDesactives) {
   await ServerConfig.findOneAndUpdate({ serverID: interaction.guild.id }, { journauxDesactives });
   const configuration = await ServerConfig.findOne({ serverID: interaction.guild.id });
 
-  await interaction.update({ components: construireComposantsLog(!!configuration?.logChannelID, journauxDesactives) });
+  await interaction.update(ecranLog(configuration, journauxDesactives));
+}
+
+// Menu des journaux (catégorie Log de /setconfig) : une case cochée garde son journal actif, une case décochée le coupe.
+async function enregistrerJournaux(interaction) {
+  const actifs = new Set(interaction.values ?? []);
+  return enregistrerLesJournaux(interaction, CLES_JOURNAUX.filter((cle) => !actifs.has(cle)));
+}
+
+// Boutons « Tout activer » et « Tout couper » (catégorie Log) : tous les journaux passent actifs, ou tous sont coupés.
+function activerTousLesJournaux(interaction) {
+  return enregistrerLesJournaux(interaction, []);
+}
+
+function couperTousLesJournaux(interaction) {
+  return enregistrerLesJournaux(interaction, CLES_JOURNAUX.slice());
 }
 
 // Menu du salon du règlement : enregistre le salon choisi et redessine l'écran.
@@ -246,6 +267,8 @@ module.exports = {
   reinitialiserSalonLogs,
   enregistrerSalonLogs,
   enregistrerJournaux,
+  activerTousLesJournaux,
+  couperTousLesJournaux,
   ouvrirChoixSalonReglement,
   enregistrerSalonReglement,
   reinitialiserSalonReglement,

@@ -29,7 +29,7 @@ function buildBaseSelectMenuRow(mode = "base") {
   );
 }
 
-// Écran du salon des logs : boutons du salon, menu des journaux (une case par signal) et menu de base.
+// Écran du salon des logs : boutons du salon et « Tout activer / Tout couper », menu des journaux (une case par signal) et menu de base.
 // Une case cochée garde son journal actif ; une case décochée le coupe (journauxDesactives dans la configuration).
 function construireComposantsLog(hasLogChannel = false, journauxDesactives = []) {
   const boutonLog = new ButtonBuilder()
@@ -45,8 +45,20 @@ function construireComposantsLog(hasLogChannel = false, journauxDesactives = [])
     .setStyle(ButtonStyle.Danger)
     .setDisabled(!hasLogChannel);
 
+  const boutonToutActiver = new ButtonBuilder()
+    .setCustomId("LOG_TOUT_ACTIVER")
+    .setEmoji("✅")
+    .setLabel("𝐓out 𝐚ctiver")
+    .setStyle(ButtonStyle.Secondary);
+
+  const boutonToutCouper = new ButtonBuilder()
+    .setCustomId("LOG_TOUT_COUPER")
+    .setEmoji("🚫")
+    .setLabel("𝐓out 𝐜ouper")
+    .setStyle(ButtonStyle.Secondary);
+
   return [
-    new ActionRowBuilder().addComponents(boutonLog, boutonReinitialiser),
+    new ActionRowBuilder().addComponents(boutonLog, boutonReinitialiser, boutonToutActiver, boutonToutCouper),
     construireLigneJournaux(journauxDesactives),
     buildBaseSelectMenuRow("after"),
   ];
