@@ -1,10 +1,11 @@
 const mongoose = require('mongoose');
 
-// Musiques en favori (bouton ❤️) : un seul état par serveur, affiché à tout le monde sur le panneau.
-// La commande « -playlist » relance toutes les musiques en favori du serveur.
+// Musiques mises en favori avec le bouton ❤️ : propres à chaque personne et à chaque serveur.
+// La commande « -playlist » les relance.
 const musiqueFavoriSchema = new mongoose.Schema({
   serverId: { type: String, required: true },
-  // Clé de la musique (identifiant YouTube, voir songKeyOf) : une musique n'est en favori qu'une fois par serveur.
+  userId: { type: String, required: true },
+  // Clé de la musique (identifiant YouTube, voir songKeyOf) : une musique n'est gardée qu'une fois par personne et par serveur.
   songKey: { type: String, required: true },
   songId: String,
   title: String,
@@ -12,12 +13,11 @@ const musiqueFavoriSchema = new mongoose.Schema({
   duration: Number,
   thumbnail: String,
   uploader: String,
-  // Date du ❤️ : sert à relancer les favoris dans l'ordre où ils ont été ajoutés.
+  // Date du ❤️ : sert à relancer les favoris dans l'ordre où ils ont été aimés.
   addedAt: { type: Date, default: Date.now },
 }, { versionKey: false });
 
-musiqueFavoriSchema.index({ serverId: 1, songKey: 1 }, { unique: true });
-musiqueFavoriSchema.index({ serverId: 1, addedAt: 1 });
+musiqueFavoriSchema.index({ serverId: 1, userId: 1, songKey: 1 }, { unique: true });
+musiqueFavoriSchema.index({ serverId: 1, userId: 1, addedAt: 1 });
 
-// Nouvelle collection : l'ancienne (« Musique Favoris », un favori par personne) n'est plus lue ni écrite.
-module.exports = mongoose.model('MusiqueFavori', musiqueFavoriSchema, 'Musique Favoris Serveur');
+module.exports = mongoose.model('MusiqueFavori', musiqueFavoriSchema, 'Musique Favoris');

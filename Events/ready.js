@@ -1,5 +1,6 @@
 const { journaliserErreur } = require("../utils/erreurs");
-const { EmbedBuilder, ChannelType, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require("discord.js");
+const { EmbedBuilder, ChannelType } = require("discord.js");
+const { construireEmbedBase, ligneBaseLecture } = require("../utils/musique/embedBase");
 const Discord = require("discord.js");
 const loadSlashCommands = require("../handlers/loaders/loadSlashCommands");
 const { chargerCommandesPourServeur } = loadSlashCommands;
@@ -180,22 +181,9 @@ module.exports = {
       const guild = bot.guilds.cache.get(serverId) || await bot.guilds.fetch(serverId).catch(() => null);
       if (!guild) return console.error('Guild not found!');
 
-      const newEmbed = new EmbedBuilder()
-        .setColor("Purple")
-        .setTitle("――――――――∈ `MUSIQUES` ∋――――――――")
-        .setThumbnail("https://yt3.googleusercontent.com/ytc/APkrFKb-qzXQJhx650-CuoonHAnRXk2_wTgHxqcpXzxA_A=s900-c-k-c0x00ffffff-no-rj")
-        .setDescription("**丨𝐋a playlist est vide pour le moment丨**\n\n**Écrit** dans le chat le nom de ta __musique préférée__ pour l'ajouter dans la playlist.\n𝐔ne fois la playlist crée, n'oublie pas d'être dans le même salon que le BOT pour intéragir avec les différents boutons. (:")
-        .setFooter({
-          text: `𝐂ordialement, l'équipe ${guild.name}`,
-          iconURL: guild.iconURL(),
-        });
-
-      const rowPlayOnly = new ActionRowBuilder().addComponents(
-        new ButtonBuilder()
-          .setCustomId('PLAY_MUSIC')
-          .setLabel('▶️')
-          .setStyle(ButtonStyle.Success)
-      );
+      // Même embed de base que la musique (utils/musique/embedBase.js) : démarrage, mises à jour et arrêt.
+      const newEmbed = construireEmbedBase(guild);
+      const rowPlayOnly = ligneBaseLecture();
 
       const musicEntry = await Music.findOne({ serverId }).catch(() => null);
       if (musicEntry && musicEntry.messageId) {
