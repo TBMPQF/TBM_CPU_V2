@@ -6,9 +6,10 @@ const { ActionRowBuilder, EmbedBuilder, StringSelectMenuBuilder, StringSelectMen
 const ServerConfig = require("../models/serverConfig");
 
 const LIMITE_VALEUR = 1024;
+// Préfixe des identifiants des menus de /setconfig (LOG_JOURNAUX_MODERATION, …). L'ancien menu unique, LOG_JOURNAUX, reste reconnu.
 const ID_MENU_JOURNAUX = "LOG_JOURNAUX";
 
-// Tous les signaux qui partent dans le salon des logs. Le menu de /setconfig affiche une option par journal (25 au plus).
+// Tous les signaux qui partent dans le salon des logs. /setconfig les range en trois menus par thème (MENUS_JOURNAUX).
 const JOURNAUX = Object.freeze([
   { cle: "modifications", libelle: "Messages modifiés", description: "Ancien et nouveau texte d'un message modifié", emoji: "✏️" },
   { cle: "bannissements", libelle: "Bannissements", description: "Bannissements faits hors du bot", emoji: "🔨" },
@@ -32,6 +33,32 @@ const JOURNAUX = Object.freeze([
   { cle: "connexion", libelle: "Connexion du bot", description: "Message « Je viens tout juste de me connecter »", emoji: "🟢" },
 ]);
 const CLES_JOURNAUX = Object.freeze(JOURNAUX.map((journal) => journal.cle));
+
+// Les journaux rangés par thème dans /setconfig : un menu par thème, chaque journal dans un seul menu, et chaque menu sous la
+// limite de 25 options de Discord. Les trois menus couvrent les vingt journaux.
+const MENUS_JOURNAUX = Object.freeze([
+  {
+    id: "LOG_JOURNAUX_MODERATION",
+    titre: "𝐌odération",
+    emoji: "🛡️",
+    cles: Object.freeze([
+      "modifications", "bannissements", "debannissements", "sanctions", "avertissementsRetires",
+      "demutes", "automod", "mutesSpam", "antiRaid", "conformite",
+    ]),
+  },
+  {
+    id: "LOG_JOURNAUX_ECONOMIE",
+    titre: "𝐄conomie",
+    emoji: "💰",
+    cles: Object.freeze(["daily", "rattrapageXp", "rattrapageFalconix", "boutique", "falconixAdmin"]),
+  },
+  {
+    id: "LOG_JOURNAUX_COMMUNAUTE",
+    titre: "𝐂ommunauté & bot",
+    emoji: "🌐",
+    cles: Object.freeze(["departs", "suggestions", "tickets", "erreurs", "connexion"]),
+  },
+]);
 
 // Coupe un texte trop long et ajoute « … » : un champ d'embed a une taille maximale.
 function tronquer(texte, longueur) {
@@ -77,34 +104,38 @@ async function envoyerJournal(guild, embed, cle) {
   }
 }
 
-// Menu des journaux de /setconfig (catégorie Log) : une case par journal. Une case cochée = journal actif.
-function construireLigneJournaux(journauxDesactives = []) {
-  const menu = new StringSelectMenuBuilder()
-    .setCustomId(ID_MENU_JOURNAUX)
-    .setPlaceholder("丨𝐉ournaux : coche ceux que tu veux garder")
-    .setMinValues(0)
-    .setMaxValues(JOURNAUX.length)
-    .addOptions(
-      JOURNAUX.map((journal) =>
-        new StringSelectMenuOptionBuilder()
-          .setLabel(journal.libelle)
-          .setDescription(journal.description)
-          .setValue(journal.cle)
-          .setEmoji(journal.emoji)
-          .setDefault(!journauxDesactives.includes(journal.cle))
-      )
-    );
+// Les trois menus des journaux de /setconfig (catégorie Log), un par thème : une rangée chacun. Une case cochée = journal actif.
+function construireLignesJournaux(journauxDesactives = []) {
+  return MENUS_JOURNAUX.map((theme) => {
+    const journaux = JOURNAUX.filter((journal) => theme.cles.includes(journal.cle));
+    const menu = new StringSelectMenuBuilder()
+      .setCustomId(theme.id)
+      .setPlaceholder(`丨${theme.titre} : coche ceux que tu veux garder`)
+      .setMinValues(0)
+      .setMaxValues(journaux.length)
+      .addOptions(
+        journaux.map((journal) =>
+          new StringSelectMenuOptionBuilder()
+            .setLabel(journal.libelle)
+            .setDescription(journal.description)
+            .setValue(journal.cle)
+            .setEmoji(journal.emoji)
+            .setDefault(!journauxDesactives.includes(journal.cle))
+        )
+      );
 
-  return new ActionRowBuilder().addComponents(menu);
+    return new ActionRowBuilder().addComponents(menu);
+  });
 }
 
 module.exports = {
   JOURNAUX,
   CLES_JOURNAUX,
   ID_MENU_JOURNAUX,
+  MENUS_JOURNAUX,
   journalActif,
   embedModeration,
   envoyerJournal,
   tronquer,
-  construireLigneJournaux,
+  construireLignesJournaux,
 };
