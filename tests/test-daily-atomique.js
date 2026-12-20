@@ -1,6 +1,7 @@
 "use strict";
 // Tests du bonus quotidien et des récupérations : deux demandes simultanées ne comptent qu'une fois, l'XP gagnée par un
-// message pendant la réclamation n'est pas écrasée, et une récupération n'est débitée qu'une fois.
+// message pendant la réclamation n'est pas écrasée, une récupération n'est débitée qu'une fois, et les malus sont retirés
+// à chaque Daily, cumulés à la récupération, et ne sont pas effacés par une demande concurrente.
 // Lancement : node tests/test-daily-atomique.js (depuis la racine du dépôt).
 // Aucun réseau ni base : config.json est remplacé, la base est une petite base en mémoire qui applique les filtres et $set/$inc,
 // et le chargement d'image est remplacé (le rendu télécharge ses images sinon).
@@ -55,6 +56,7 @@ function correspond(source, filtre) {
     const valeur = source[cle];
     if (attendu === null) return valeur === null || valeur === undefined;
     if (attendu instanceof Date) return valeur instanceof Date && valeur.getTime() === attendu.getTime();
+    if (attendu && typeof attendu === "object" && "$gte" in attendu) return Number(valeur) >= attendu.$gte;
     return valeur === attendu;
   });
 }
@@ -171,6 +173,83 @@ test("la carte de récupération ne retélécharge pas ses images à chaque ouve
   const cartes = reponses.filter((reponse) => reponse.type === "editReply" && reponse.files);
   assert.strictEqual(cartes.length, 2, "la carte doit être affichée à chaque ouverture");
   assert.strictEqual(new Set(chargements).size, chargements.length, `une image ne doit être chargée qu'une fois : ${chargements.join(", ")}`);
+});
+
+test("le plafond du malus ne rétrécit pas le montant stocké pour les Daily suivants", async () => {
+  fiche = nouvelleFiche({ malusDaily: 250, malusDuration: 3 });
+  await daily.reclamerDailyXP(fauxInteraction([]), bot);
+  assert.strictEqual(fiche.xp, 1000, "un malus plus grand que le Daily du jour retire tout le Daily, sans gain");
+  assert.strictEqual(fiche.malusDaily, 250, "le montant du malus ne doit pas être réduit au plafond");
+  assert.strictEqual(fiche.malusDuration, 2, "un Daily consomme une journée de malus");
+});
+
+test("le malus est retiré à chaque Daily jusqu'à la fin de sa durée", async () => {
+  fiche = nouvelleFiche({ malusDaily: 50, malusDuration: 2 });
+  const gains = [];
+  for (let jour = 0; jour < 3; jour += 1) {
+    const xpAvant = fiche.xp;
+    fiche.lastDaily = new Date(Date.now() - 30 * HEURE);
+    await daily.reclamerDailyXP(fauxInteraction([]), bot);
+    gains.push(fiche.xp - xpAvant);
+  }
+  assert.deepStrictEqual(gains, [150, 150, 200], "50 XP retirés sur les deux premiers Daily, rien au troisième");
+  assert.strictEqual(fiche.malusDuration, 0);
+  assert.strictEqual(fiche.malusDaily, 0);
+});
+
+test("une récupération pendant un malus additionne les malus au lieu de remplacer celui en cours", async () => {
+  fiche = nouvelleFiche({
+    falconix: 3, consecutiveDaily: 0, lostConsecutiveDaily: 14,
+    malusDaily: 20, malusDuration: 3,
+    lastDaily: new Date(Date.now() - 100 * HEURE),
+  });
+  await daily.payerRecuperationFalconix(fauxInteraction([]));
+  // Reste : 20 XP × 3 Daily = 60. Nouveau malus (série de 14 jours) : 33 XP × 2 Daily = 66. Total 126 XP sur 5 Daily.
+  assert.strictEqual(fiche.malusDuration, 5, "les durées restante et nouvelle s'additionnent");
+  assert.strictEqual(fiche.malusDaily, 26, "126 XP dus sur 5 Daily, arrondi au supérieur par Daily");
+  assert.strictEqual(fiche.consecutiveDaily, 14);
+  assert.strictEqual(fiche.lostConsecutiveDaily, 0);
+  assert.strictEqual(fiche.falconix, 2, "un seul Falconix débité");
+});
+
+test("une série qui reprend ne peut plus être récupérée après coup", async () => {
+  fiche = nouvelleFiche({ falconix: 3, consecutiveDaily: 3, lostConsecutiveDaily: 5, lastDaily: new Date(Date.now() - 30 * HEURE) });
+  await daily.reclamerDailyXP(fauxInteraction([]), bot);
+  assert.strictEqual(fiche.consecutiveDaily, 4, "la série continue");
+  assert.strictEqual(fiche.lostConsecutiveDaily, 0, "le Daily manqué n'est plus récupérable");
+  const falconixApres = fiche.falconix;
+  const reponses = [];
+  await daily.payerRecuperationFalconix(fauxInteraction(reponses));
+  assert.strictEqual(fiche.consecutiveDaily, 4, "la récupération ne doit pas écraser la série en cours");
+  assert.strictEqual(fiche.falconix, falconixApres, "aucun Falconix ne doit être débité");
+  assert.ok(
+    reponses.some((reponse) => typeof reponse.content === "string" && reponse.content.includes("pas manqué")),
+    "la récupération doit être refusée",
+  );
+});
+
+test("une récupération en XP est refusée si le solde change pendant la demande", async () => {
+  fiche = nouvelleFiche({ xp: 5000, careerXP: 5000, lostConsecutiveDaily: 5, consecutiveDaily: 0, lastDaily: new Date(Date.now() - 100 * HEURE) });
+  actionApresLecture = () => { fiche.careerXP += 50; };
+  const reponses = [];
+  await daily.payerRecuperationCarriere(fauxInteraction(reponses));
+  assert.strictEqual(fiche.careerXP, 5050, "le solde gagné pendant la demande ne doit pas être écrasé");
+  assert.strictEqual(fiche.lostConsecutiveDaily, 5, "rien n'est récupéré");
+  assert.strictEqual(fiche.consecutiveDaily, 0, "la série ne doit pas être restaurée");
+  const refus = reponses.filter((reponse) => reponse.type === "editReply" && typeof reponse.content === "string");
+  assert.strictEqual(refus.length, 1, "la demande doit être refusée");
+});
+
+test("un Falconix dépensé pendant la demande ne rend jamais le solde négatif", async () => {
+  fiche = nouvelleFiche({ falconix: 1, consecutiveDaily: 0, lostConsecutiveDaily: 5, lastDaily: new Date(Date.now() - 100 * HEURE) });
+  actionApresLecture = () => { fiche.falconix = 0; };
+  const reponses = [];
+  await daily.payerRecuperationFalconix(fauxInteraction(reponses));
+  assert.strictEqual(fiche.falconix, 0, "le Falconix ne doit pas passer sous zéro");
+  assert.strictEqual(fiche.lostConsecutiveDaily, 5, "la récupération doit être refusée");
+  assert.strictEqual(fiche.consecutiveDaily, 0, "la série ne doit pas être restaurée");
+  const refus = reponses.filter((reponse) => reponse.type === "editReply" && typeof reponse.content === "string");
+  assert.strictEqual(refus.length, 1, "la demande doit être refusée");
 });
 
 async function executerTests() {
