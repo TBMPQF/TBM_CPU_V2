@@ -10,6 +10,7 @@ const {
   StringSelectMenuOptionBuilder,
 } = require("discord.js");
 const { buildBaseSelectMenuRow } = require("./menuSetconfig");
+const { COULEUR_SETCONFIG, estDefini, ligneStatut, boutonSalon, boutonReinitialiser } = require("./ecranSetconfig");
 const { ETAT_DB, INDICES, FREQUENCES, SILENCE, lireReglages, formaterDuree } = require("./bingoReglages");
 
 const FORMAT_QUAND = new Intl.DateTimeFormat("fr-FR", {
@@ -38,18 +39,21 @@ function construireEcranBingo({ serverConfig, bingoDoc }) {
   const reglages = lireReglages(bingoDoc);
   const actif = (bingoDoc?.etat || "").trim() === ETAT_DB.ACTIF;
   const salon = bingoDoc?.bingoChannelName || serverConfig?.bingoChannelName || null;
+  const salonDefini = estDefini(salon);
   const indicesActifs = INDICES.filter((indice) => reglages.indices.includes(indice.valeur)).map((indice) => indice.libelle);
-  const texteIndices = indicesActifs.length > 0 ? indicesActifs.join(", ") : "aucun (la manche repose surtout sur la chance)";
+  const texteIndices = indicesActifs.length > 0 ? indicesActifs.join(", ") : "aucun";
   const texteRole = reglages.roleID ? `<@&${reglages.roleID}>` : "aucun";
 
   const description = [
-    `🎲 𝐁ingo surprise : une manche tombe ${FREQUENCES[reglages.frequence].phrase}, jamais entre ${SILENCE.debut} h et ${SILENCE.fin} h (heure de Paris).`,
-    "**𝐋ancer une manche** la démarre tout de suite, sans attendre la prochaine.",
+    "🎲丨**𝐋e bingo surprise du serveur !**",
     "",
-    `𝐒alon actuel : \`${salon ?? "non défini"}\``,
-    `💡 𝐈ndices : ${texteIndices}`,
-    `⏱️ 𝐃urée : **${reglages.dureeMinutes} min** · 𝐏lage : **1 à ${reglages.plage}**`,
-    `🎁 𝐗P des participants : **${reglages.xpParticipation || "aucune"}** · 𝐑ôle mentionné : ${texteRole}`,
+    `- **𝐋a surprise ?** 𝐔ne manche tombe ${FREQUENCES[reglages.frequence].phrase}, jamais entre ${SILENCE.debut} h et ${SILENCE.fin} h (heure de Paris) 🕒`,
+    "- **𝐋ancer une manche** la démarre tout de suite, sans attendre la prochaine 🎲",
+    "",
+    ligneStatut("📌", "𝐒alon actuel", salon),
+    ligneStatut("💡", "𝐈ndices", texteIndices),
+    `⏱️ **𝐃urée** : \`${reglages.dureeMinutes} min\` · 🔢 **𝐏lage** : \`1 à ${reglages.plage}\``,
+    `🎁 **𝐗P des participants** : \`${reglages.xpParticipation || "aucune"}\` · 🎭 **𝐑ôle mentionné** : ${texteRole}`,
     "",
     `**𝐃ernières manches**\n${lignesHistorique(bingoDoc?.historique)}`,
     "",
@@ -60,7 +64,7 @@ function construireEcranBingo({ serverConfig, bingoDoc }) {
     .setTitle("`丨𝐂onfiguration du 𝐁ingo丨`")
     .setDescription(description)
     .setThumbnail("https://i.postimg.cc/kXX65JVy/image-2026-01-04-214848313.png")
-    .setColor("#b3c7ff");
+    .setColor(COULEUR_SETCONFIG);
   if (actif && bingoDoc?.nextBingoTime) {
     embed.setFooter({ text: `◟𝐏rochain bingo : ${FORMAT_QUAND.format(new Date(bingoDoc.nextBingoTime))}` });
   }
@@ -78,24 +82,16 @@ function construireEcranBingo({ serverConfig, bingoDoc }) {
       .setLabel("𝐋ancer une manche")
       .setEmoji("🎲")
       .setStyle(ButtonStyle.Success)
-      .setDisabled(!actif || !salon),
-    new ButtonBuilder()
-      .setCustomId("BINGO_BUTTON")
-      .setLabel("𝐌odifier salon")
-      .setEmoji("📝")
-      .setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder()
-      .setCustomId("BINGO_DESAC")
-      .setLabel("𝐑éinitialiser")
-      .setEmoji("❌")
-      .setStyle(ButtonStyle.Danger),
+      .setDisabled(!actif || !salonDefini),
+    boutonSalon("BINGO_BUTTON", salonDefini),
+    boutonReinitialiser("BINGO_DESAC", !salonDefini && !actif),
   );
 
   // Ligne 2 : indices envoyés pendant la manche (aucun coché = aucun indice)
   const ligneIndices = new ActionRowBuilder().addComponents(
     new StringSelectMenuBuilder()
       .setCustomId("BINGO_INDICES")
-      .setPlaceholder("Indices envoyés pendant la manche")
+      .setPlaceholder("丨𝐈ndices envoyés pendant la manche")
       .setMinValues(0)
       .setMaxValues(INDICES.length)
       .addOptions(INDICES.map((indice) => new StringSelectMenuOptionBuilder()
@@ -109,23 +105,23 @@ function construireEcranBingo({ serverConfig, bingoDoc }) {
   const ligneReglages = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
       .setCustomId("BINGO_REGLAGE_frequence")
-      .setLabel(`Fréquence : ${FREQUENCES[reglages.frequence].court}`)
+      .setLabel(`𝐅réquence : ${FREQUENCES[reglages.frequence].court}`)
       .setStyle(ButtonStyle.Secondary),
     new ButtonBuilder()
       .setCustomId("BINGO_REGLAGE_dureeMinutes")
-      .setLabel(`Durée : ${reglages.dureeMinutes} min`)
+      .setLabel(`𝐃urée : ${reglages.dureeMinutes} min`)
       .setStyle(ButtonStyle.Secondary),
     new ButtonBuilder()
       .setCustomId("BINGO_REGLAGE_plage")
-      .setLabel(`Plage : 1 à ${reglages.plage}`)
+      .setLabel(`𝐏lage : 1 à ${reglages.plage}`)
       .setStyle(ButtonStyle.Secondary),
     new ButtonBuilder()
       .setCustomId("BINGO_REGLAGE_xpParticipation")
-      .setLabel(`XP participants : ${reglages.xpParticipation || "aucune"}`)
+      .setLabel(`𝐗P participants : ${reglages.xpParticipation || "aucune"}`)
       .setStyle(ButtonStyle.Secondary),
     new ButtonBuilder()
       .setCustomId("BINGO_ROLE_RETIRER")
-      .setLabel("Retirer le rôle")
+      .setLabel("𝐑etirer le rôle")
       .setStyle(ButtonStyle.Secondary)
       .setDisabled(!reglages.roleID),
   );
@@ -134,7 +130,7 @@ function construireEcranBingo({ serverConfig, bingoDoc }) {
   const ligneRole = new ActionRowBuilder().addComponents(
     new RoleSelectMenuBuilder()
       .setCustomId("BINGO_ROLE_SELECT")
-      .setPlaceholder("Rôle mentionné au lancement d'une manche")
+      .setPlaceholder("丨𝐑ôle mentionné au lancement d'une manche")
       .setMinValues(1)
       .setMaxValues(1),
   );

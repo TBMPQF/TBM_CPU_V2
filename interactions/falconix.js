@@ -40,9 +40,9 @@ function construireVueFalconix(configuration) {
         : [
             "🚫丨**𝐋es 𝐅alconix sont 𝐝ésactivés sur ce serveur.**",
             "",
-            "- 𝐏lus de boutique, ni de bouton « Boutique » dans /rank",
-            "- 𝐏lus de Falconix gagnés (Daily, bingo, prestige)",
-            "- 𝐋a récupération du Daily ne se paie qu'avec un jeton de rattrapage",
+            "- **𝐁outique** : fermée, plus de bouton « Boutique » dans /rank",
+            "- **𝐆ains** : plus de Falconix gagnés (Daily, bingo, prestige)",
+            "- **𝐑écupération du Daily** : seulement avec un jeton de rattrapage",
             "",
             "Les soldes restent en place : réactiver les Falconix les rend de nouveau disponibles.",
           ].join("\n")

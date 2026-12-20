@@ -17,9 +17,12 @@ const { vueSalonRoles } = require("../interactions/salonRoles");
 const { construireVueDaily } = require("../interactions/daily");
 const { construireVueFalconix } = require("../interactions/falconix");
 const { falconixActifPour } = require("../utils/falconixServeur");
+const { COULEUR_SETCONFIG, estDefini, ligneStatut, boutonSalon, boutonEnvoyer, boutonReinitialiser } = require("../utils/ecranSetconfig");
 
 // Écran Twitch de /setconfig. Exporté : le choix du délai sans live le redessine.
 function construireVueTwitch(serverConfig) {
+  const salonDefini = estDefini(serverConfig.TwitchChannelName);
+  const roleDefini = estDefini(serverConfig.TwitchRoleName);
   const embedTwitch = new EmbedBuilder()
     .setTitle("`丨𝐂onfiguration 𝐓witch丨`")
     .setDescription(
@@ -30,19 +33,19 @@ function construireVueTwitch(serverConfig) {
         "- **𝐑ôle streamer ?** 𝐀ttribué pendant le live 🎮",
         "- **𝐏lus de viewers ?** 𝐂lairement oui 📈",
         "",
-        `📌丨**𝐒alon actuel** : \`${serverConfig.TwitchChannelName}\``,
-        `🎭丨**𝐑ôle streamer** : \`${serverConfig.TwitchRoleName}\``,
-        `⏳丨**𝐃élai du message de live** : ${decrireDelai(delaiInactiviteJours(serverConfig))}`,
+        ligneStatut("📌", "𝐒alon actuel", serverConfig.TwitchChannelName),
+        ligneStatut("🎭", "𝐑ôle streamer", serverConfig.TwitchRoleName),
+        ligneStatut("⏳", "𝐃élai du message de live", decrireDelai(delaiInactiviteJours(serverConfig))),
       ].join("\n")
     )
     .setThumbnail("https://i.postimg.cc/63xsHQJW/image-2026-01-04-221014147.png")
-    .setColor("#b3c7ff");
+    .setColor(COULEUR_SETCONFIG);
 
   const rowTwitch = new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId("TWITCH_BUTTON").setEmoji("📝").setLabel("𝐌odifier 𝐒alons").setStyle(ButtonStyle.Primary),
+    boutonSalon("TWITCH_BUTTON", salonDefini),
     new ButtonBuilder().setCustomId("TWITCH_LISTE").setEmoji("📅").setLabel("𝐋iste 𝐒treamers").setStyle(ButtonStyle.Primary),
     new ButtonBuilder().setCustomId("TWITCH_ROLE").setEmoji("👮‍♂️").setLabel("𝐒treamer 𝐑ôle").setStyle(ButtonStyle.Primary),
-    new ButtonBuilder().setCustomId("TWITCH_DESAC").setEmoji("❌").setLabel("𝐑éinitialiser").setStyle(ButtonStyle.Danger),
+    boutonReinitialiser("TWITCH_DESAC", !salonDefini && !roleDefini),
   );
 
   return {
@@ -82,52 +85,35 @@ module.exports = {
 
       /* ========= REGLEMENT ========= */
       case "REGLEMENT": {
-        const hasReglChannel =
-          serverConfig.reglementChannelID &&
-          serverConfig.reglementChannelName &&
-          serverConfig.reglementChannelName !== "𝐍on défini";
+        const salonDefini = estDefini(serverConfig.reglementChannelName);
+        const roleDefini = estDefini(serverConfig.roleReglementName);
 
         const embedReglement = new EmbedBuilder()
           .setTitle("`丨𝐂onfiguration 𝐑èglement丨`")
           .setDescription(
-      `📜丨**𝐋a loi sacrée du serveur (promis, c’est pas si chiant)**
-
-- **𝐋es règles ?** 𝐏our que tout le monde joue fair-play ⚖️
-- **𝐔n clic, une validation** et c’est réglé ✔️
-- **𝐑ôle automatique ?** 𝐎ui, pour les bons élèves 😇
-
-📌丨**𝐒alon actuel** : \`${serverConfig.reglementChannelName ?? "𝐍on défini"}\`
-🎭丨**𝐑ôle donné** : \`${serverConfig.roleReglementName ?? "𝐍on défini"}\``
+            [
+              "📜丨**𝐋a loi sacrée du serveur (promis, c’est pas si chiant)**",
+              "",
+              "- **𝐋es règles ?** 𝐏our que tout le monde joue fair-play ⚖️",
+              "- **𝐔n clic, une validation** et c’est réglé ✔️",
+              "- **𝐑ôle automatique ?** 𝐎ui, pour les bons élèves 😇",
+              "",
+              ligneStatut("📌", "𝐒alon actuel", serverConfig.reglementChannelName),
+              ligneStatut("🎭", "𝐑ôle donné", serverConfig.roleReglementName),
+            ].join("\n")
           )
           .setThumbnail("https://i.postimg.cc/c49Vphyw/Capture.png")
-          .setColor("#b3c7ff");
+          .setColor(COULEUR_SETCONFIG);
 
         const rowReglement = new ActionRowBuilder().addComponents(
-          new ButtonBuilder()
-            .setCustomId("REGL_PUSH")
-            .setEmoji("✔️")
-            .setLabel("𝐄nvoyer")
-            .setStyle(ButtonStyle.Success)
-            .setDisabled(!hasReglChannel),
-
-          new ButtonBuilder()
-            .setCustomId("REGL_BUTTON")
-            .setEmoji(hasReglChannel ? "📝" : "➕")
-            .setLabel(hasReglChannel ? "𝐌odifier 𝐒alon" : "𝐀jouter 𝐒alon")
-            .setStyle(hasReglChannel ? ButtonStyle.Primary : ButtonStyle.Success),
-
+          boutonEnvoyer("REGL_PUSH", salonDefini),
+          boutonSalon("REGL_BUTTON", salonDefini),
           new ButtonBuilder()
             .setCustomId("REGL_ROLE")
             .setEmoji("🕵")
-            .setLabel("𝐌odifier 𝐑ôles")
+            .setLabel("𝐌odifier 𝐑ôle")
             .setStyle(ButtonStyle.Primary),
-
-          new ButtonBuilder()
-            .setCustomId("REGL_DESAC")
-            .setEmoji("❌")
-            .setLabel("𝐑éinitialiser")
-            .setStyle(ButtonStyle.Danger)
-            .setDisabled(!hasReglChannel)
+          boutonReinitialiser("REGL_DESAC", !salonDefini && !roleDefini),
         );
 
         return interaction.update({
@@ -168,28 +154,31 @@ module.exports = {
       }
 
       case "TICKET": {
-        const hasChannel = Boolean(serverConfig.ticketChannelName);
+        const salonDefini = estDefini(serverConfig.ticketChannelName);
+        const roleDefini = estDefini(serverConfig.ticketAdminRoleName);
         const embedTicket = new EmbedBuilder()
           .setTitle("`丨𝐂onfiguration 𝐓icket丨`")
           .setDescription(
-          `🎫丨**𝐋e service après-vente du serveur !**
-
-- **𝐔n souci ?** 𝐎uvre un ticket 🆘
-- **𝐒alon privé ?** 𝐌odos only 👮
-- **𝐓out est tracé**, rien ne se perd
-- **𝐓icket vide ?** 𝐀vertissement à 10 min, fermeture à 15 min sans message de l'auteur 🧹
-
-📌丨**𝐒alon actuel** : \`${serverConfig.ticketChannelName}\`
-👮丨**𝐑ôle admin** : \`${serverConfig.ticketAdminRoleName}\``
+            [
+              "🎫丨**𝐋e service après-vente du serveur !**",
+              "",
+              "- **𝐔n souci ?** 𝐎uvre un ticket 🆘",
+              "- **𝐒alon privé ?** 𝐌odos only 👮",
+              "- **𝐓out est tracé**, rien ne se perd",
+              "- **𝐓icket vide ?** 𝐀vertissement à 10 min, fermeture à 15 min sans message de l'auteur 🧹",
+              "",
+              ligneStatut("📌", "𝐒alon actuel", serverConfig.ticketChannelName),
+              ligneStatut("👮", "𝐑ôle admin", serverConfig.ticketAdminRoleName),
+            ].join("\n")
           )
           .setThumbnail("https://i.postimg.cc/MGxXhz8j/dddd.png")
-          .setColor("#b3c7ff");
+          .setColor(COULEUR_SETCONFIG);
 
         const rowTicket = new ActionRowBuilder().addComponents(
-          new ButtonBuilder().setCustomId("TICKET_PUSH").setEmoji("✔️").setLabel("𝐄nvoyer").setStyle(ButtonStyle.Secondary).setDisabled(!hasChannel),
-          new ButtonBuilder().setCustomId("TICKET_BUTTON").setEmoji("📝").setLabel("𝐌odifier 𝐒alons").setStyle(ButtonStyle.Primary),
+          boutonEnvoyer("TICKET_PUSH", salonDefini),
+          boutonSalon("TICKET_BUTTON", salonDefini),
           new ButtonBuilder().setCustomId("TICKET_ROLE").setEmoji("👮‍♂️").setLabel("𝐀dministrateur 𝐑ôle").setStyle(ButtonStyle.Primary),
-          new ButtonBuilder().setCustomId("TICKET_DESAC").setEmoji("❌").setLabel("𝐑éinitialiser").setStyle(ButtonStyle.Danger),
+          boutonReinitialiser("TICKET_DESAC", !salonDefini && !roleDefini),
         );
 
         return interaction.update({ embeds: [embedTicket], components: [rowTicket, buildBaseSelectMenuRow("after")] });
@@ -199,20 +188,22 @@ module.exports = {
         const embedRoles = new EmbedBuilder()
           .setTitle("`丨𝐂onfiguration des 𝐑ôles pour niveaux丨`")
           .setDescription(
-          `🧪丨**𝐋a progression visible, niveau par niveau !**
-
-- **𝐌ontée en niveau ?** 𝐑ôle automatique 👑
-- **𝐏aliers clés ?** 1, 2, 5, 10… 15… jusqu’à 50 !
-- **𝐏restige ?** 𝐎ui -> 10, on aime quand ça brille ✨
-
-◟ 𝐔tilise **Liste** pour voir, **Modifier** pour ajuster`
+            [
+              "🧪丨**𝐋a progression visible, niveau par niveau !**",
+              "",
+              "- **𝐌ontée en niveau ?** 𝐑ôle automatique 👑",
+              "- **𝐏aliers clés ?** 1, 2, 5, 10… 15… jusqu’à 50 !",
+              "- **𝐏restige ?** 𝐎ui -> 10, on aime quand ça brille ✨",
+              "",
+              "◟ 𝐔tilise **Liste** pour voir ou modifier les rôles de chaque prestige",
+            ].join("\n")
           )
           .setThumbnail("https://i.postimg.cc/XqTYxb8N/dddqq.png")
-          .setColor("#b3c7ff");
+          .setColor(COULEUR_SETCONFIG);
 
+        // Pas de « Réinitialiser » ici : aucun gestionnaire ne le traitait, et les rôles se gèrent dans « Liste ».
         const rowRoles = new ActionRowBuilder().addComponents(
           new ButtonBuilder().setCustomId("ROLE_LISTE").setEmoji("📅").setLabel("𝐋iste").setStyle(ButtonStyle.Secondary),
-          new ButtonBuilder().setCustomId("ROLES_DESAC").setEmoji("❌").setLabel("𝐑éinitialiser").setStyle(ButtonStyle.Danger),
         );
 
         return interaction.update({ embeds: [embedRoles], components: [rowRoles, buildBaseSelectMenuRow("after")] });
@@ -223,71 +214,81 @@ module.exports = {
       }
 
       case "SUGGESTION": {
+        const salonDefini = estDefini(serverConfig.suggestionsChannelName);
         const embedSuggestion = new EmbedBuilder()
           .setTitle("`丨𝐂onfiguration 𝐒uggestions丨`")
           .setDescription(
-          `💡丨**𝐋e laboratoire d’idées du serveur !**
-
-- **𝐔ne idée géniale ?** 𝐁alance-la ici 🧠
-- **𝐔n message = une suggestion** (magie ✨)
-- **𝐕otes & réactions ?** 𝐓out est prêt !
-
-📌丨**𝐒alon actuel** : \`${serverConfig.suggestionsChannelName}\``
+            [
+              "💡丨**𝐋e laboratoire d’idées du serveur !**",
+              "",
+              "- **𝐔ne idée géniale ?** 𝐁alance-la ici 🧠",
+              "- **𝐔n message = une suggestion** (magie ✨)",
+              "- **𝐕otes & réactions ?** 𝐓out est prêt !",
+              "",
+              ligneStatut("📌", "𝐒alon actuel", serverConfig.suggestionsChannelName),
+            ].join("\n")
           )
           .setThumbnail("https://i.postimg.cc/HLZc5FfM/qsdqsd.png")
-          .setColor("#b3c7ff");
+          .setColor(COULEUR_SETCONFIG);
 
         const rowSuggestion = new ActionRowBuilder().addComponents(
-          new ButtonBuilder().setCustomId("IDEE_BUTTON").setEmoji("📝").setLabel("𝐌odifier 𝐒alons").setStyle(ButtonStyle.Primary),
-          new ButtonBuilder().setCustomId("SUGG_DESAC").setEmoji("❌").setLabel("𝐑éinitialiser").setStyle(ButtonStyle.Danger),
+          boutonSalon("IDEE_BUTTON", salonDefini),
+          boutonReinitialiser("SUGG_DESAC", !salonDefini),
         );
 
         return interaction.update({ embeds: [embedSuggestion], components: [rowSuggestion, buildBaseSelectMenuRow("after")] });
       }
 
       case "IMPLICATION": {
+        const salonDefini = estDefini(serverConfig.implicationsChannelName);
         const embedImplication = new EmbedBuilder()
           .setTitle("`丨𝐂onfiguration 𝐈mplications丨`")
           .setDescription(
-          `🏆丨**𝐋e tableau d’honneur du serveur !**
-
-- **𝐍ouveau niveau ?** 𝐓out le monde est au courant 🎉
-- **𝐅lex discret ?** 𝐈ci, on félicite proprement 😌
-- **𝐌otivation ?** 𝐑ien de mieux qu’un petit message public !
-
-📌丨**𝐒alon actuel** : \`${serverConfig.implicationsChannelName}\``
+            [
+              "🏆丨**𝐋e tableau d’honneur du serveur !**",
+              "",
+              "- **𝐍ouveau niveau ?** 𝐓out le monde est au courant 🎉",
+              "- **𝐅lex discret ?** 𝐈ci, on félicite proprement 😌",
+              "- **𝐌otivation ?** 𝐑ien de mieux qu’un petit message public !",
+              "",
+              ligneStatut("📌", "𝐒alon actuel", serverConfig.implicationsChannelName),
+            ].join("\n")
           )
           .setThumbnail("https://i.postimg.cc/2STVRPjc/qsd.png")
-          .setColor("#b3c7ff");
+          .setColor(COULEUR_SETCONFIG);
 
         const rowImplication = new ActionRowBuilder().addComponents(
-          new ButtonBuilder().setCustomId("IMPLICATION_BUTTON").setEmoji("📝").setLabel("𝐌odifier Salons").setStyle(ButtonStyle.Primary),
-          new ButtonBuilder().setCustomId("IMPLICATION_DESAC").setEmoji("❌").setLabel("𝐑éinitialiser").setStyle(ButtonStyle.Danger),
+          boutonSalon("IMPLICATION_BUTTON", salonDefini),
+          boutonReinitialiser("IMPLICATION_DESAC", !salonDefini),
         );
 
         return interaction.update({ embeds: [embedImplication], components: [rowImplication, buildBaseSelectMenuRow("after")] });
       }
 
       case "WELCOME": {
+        const salonDefini = estDefini(serverConfig.welcomeChannelName);
+        const roleDefini = estDefini(serverConfig.roleWelcomeName);
         const embedWelcome = new EmbedBuilder()
           .setTitle("`丨𝐂onfiguration 𝐖elcome丨`")
           .setDescription(
-          `👋丨**𝐋e tapis rouge pour les nouveaux arrivants !**
-
-- **𝐍ouveau membre ?** 𝐀ccueil chaleureux garanti ✨
-- **𝐑ôle automatique ?** 𝐎ui, oui, on s’en occupe 🤝
-- **𝐏remière impression ?** 𝐀utant qu’elle soit bonne !
-
-📌丨**𝐒alon actuel** : \`${serverConfig.welcomeChannelName}\`
-🎭丨**𝐑ôle donné** : \`${serverConfig.roleWelcomeName}\``
+            [
+              "👋丨**𝐋e tapis rouge pour les nouveaux arrivants !**",
+              "",
+              "- **𝐍ouveau membre ?** 𝐀ccueil chaleureux garanti ✨",
+              "- **𝐑ôle automatique ?** 𝐎ui, oui, on s’en occupe 🤝",
+              "- **𝐏remière impression ?** 𝐀utant qu’elle soit bonne !",
+              "",
+              ligneStatut("📌", "𝐒alon actuel", serverConfig.welcomeChannelName),
+              ligneStatut("🎭", "𝐑ôle donné", serverConfig.roleWelcomeName),
+            ].join("\n")
           )
           .setThumbnail("https://i.postimg.cc/gkXwhMDY/Capturefqdsfsdq.png")
-          .setColor("#b3c7ff");
+          .setColor(COULEUR_SETCONFIG);
 
         const rowWelcome = new ActionRowBuilder().addComponents(
-          new ButtonBuilder().setCustomId("WELCOME_BUTTON").setEmoji("📝").setLabel("𝐌odifier 𝐒alons").setStyle(ButtonStyle.Primary),
-          new ButtonBuilder().setCustomId("WELCOME_ROLE").setEmoji("🕵").setLabel("𝐌odifier 𝐑ôles").setStyle(ButtonStyle.Primary),
-          new ButtonBuilder().setCustomId("WELCOME_DESAC").setEmoji("❌").setLabel("𝐑éinitialiser").setStyle(ButtonStyle.Danger),
+          boutonSalon("WELCOME_BUTTON", salonDefini),
+          new ButtonBuilder().setCustomId("WELCOME_ROLE").setEmoji("🕵").setLabel("𝐌odifier 𝐑ôle").setStyle(ButtonStyle.Primary),
+          boutonReinitialiser("WELCOME_DESAC", !salonDefini && !roleDefini),
         );
 
         return interaction.update({ embeds: [embedWelcome], components: [rowWelcome, buildBaseSelectMenuRow("after")] });

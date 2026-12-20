@@ -6,6 +6,7 @@ const User = require("../models/experience");
 const levelUp = require("../models/levelUp");
 const ServerRole = require("../models/serverRole");
 const ServerConfig = require("../models/serverConfig");
+const { COULEUR_SETCONFIG, estDefini, ligneStatut, boutonSalon, boutonEnvoyer, boutonReinitialiser } = require("../utils/ecranSetconfig");
 const messagesRandom = require("../models/messageRandom");
 const { createCanvas } = require("@napi-rs/canvas");
 const { chargerImageDistante, DUREE_AVATAR_MS } = require("../utils/imagesDistantes");
@@ -947,7 +948,7 @@ async function reinitialiserDaily(interaction) {
 
 // Écran « Configuration du Daily » de /setconfig : salon, bonus Falconix (activation et taux de drop), puis le menu des réglages.
 function construireVueDaily(serverConfig) {
-  const hasChannel = Boolean(serverConfig?.dailyChannelName);
+  const hasChannel = estDefini(serverConfig?.dailyChannelName);
   const { actif, taux } = lireReglagesDailyFalconix(serverConfig);
   const falconixServeur = falconixActifPour(serverConfig);
   const embedDaily = new EmbedBuilder()
@@ -960,15 +961,15 @@ function construireVueDaily(serverConfig) {
 - **𝐗𝐏 gratuit ?** 𝐂lairement oui.
 - **𝐅alconix ?** ${!falconixServeur ? "𝐋es 𝐅alconix sont 𝐝ésactivés sur ce serveur 🚫 (section 𝐅alconix)" : actif ? `𝐎ui, \`${formaterTaux(taux)}\` de chance à chaque Daily 🪙` : "𝐍on, le 𝐃aily n'en donne plus 🚫"}
 
-📌丨**𝐒alon actuel** : \`${serverConfig?.dailyChannelName}\``
+${ligneStatut("📌", "𝐒alon actuel", serverConfig?.dailyChannelName)}`
     )
     .setThumbnail("https://i.postimg.cc/7h7fFhbY/qsdqqq.png")
-    .setColor("#b3c7ff");
+    .setColor(COULEUR_SETCONFIG);
 
   const rowDaily = new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId("DAILY_PUSH").setEmoji("✔️").setLabel("𝐄nvoyer").setStyle(ButtonStyle.Success).setDisabled(!hasChannel),
-    new ButtonBuilder().setCustomId("DAILY_BUTTON").setEmoji("📝").setLabel("𝐌odifier 𝐒alons").setStyle(ButtonStyle.Primary),
-    new ButtonBuilder().setCustomId("DAILY_DESAC").setEmoji("❌").setLabel("𝐑éinitialiser").setStyle(ButtonStyle.Danger),
+    boutonEnvoyer("DAILY_PUSH", hasChannel),
+    boutonSalon("DAILY_BUTTON", hasChannel),
+    boutonReinitialiser("DAILY_DESAC", !hasChannel),
   );
   const rowFalconix = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
