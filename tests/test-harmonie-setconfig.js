@@ -31,6 +31,7 @@ const ecran = require(path.join(RACINE, "utils", "ecranSetconfig.js"));
 const { construireEcranBingo } = require(path.join(RACINE, "utils", "bingoEcran.js"));
 const { ETAT_DB } = require(path.join(RACINE, "utils", "bingoReglages.js"));
 const { vuePanneauBoutique } = require(path.join(RACINE, "utils", "boutiqueAdmin.js"));
+const ServerRole = require(path.join(RACINE, "models", "serverRole.js"));
 
 const COULEUR_SETCONFIG = 0xb3c7ff; // #b3c7ff
 const COULEUR_ECONOMIE = 0xc9a227; // #c9a227 : Boutique et Falconix, même famille que la monnaie
@@ -195,10 +196,11 @@ test("écrans avec « Envoyer » : grisé sans salon, actif avec un salon", asyn
   }
 });
 
-test("Rôles niveaux : plus de bouton « Réinitialiser » sans gestionnaire, ni de « Modifier » dans le texte", async () => {
-  const json = verifierEcran("ROLES", await ouvrirEcran("ROLES", {}));
-  assert.ok(!json.boutons.some((b) => b.custom_id === "ROLES_DESAC"), "le bouton ROLES_DESAC n'existe plus");
+test("Rôles niveaux : « Réinitialiser » grisé sans niveau configuré, « Liste » toujours accessible", async () => {
+  const json = verifierEcran("ROLES", await avecFaux([[ServerRole, "findOne", () => ({ lean: async () => null })]], () => ouvrirEcran("ROLES", {})));
+  assert.strictEqual(Boolean(trouver(json.boutons, "ROLES_DESAC", "ROLES").disabled), true, "rien à réinitialiser : bouton grisé");
   assert.ok(json.boutons.some((b) => b.custom_id === "ROLE_LISTE"), "la liste des prestiges reste accessible");
+  assert.ok(json.embed.description.includes("📊 **𝐍iveaux configurés** : `0`"), "compteur à zéro");
   assert.ok(!json.embed.description.includes("pour ajuster"), "la phrase ne parle plus d'un bouton absent");
 });
 

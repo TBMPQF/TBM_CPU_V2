@@ -25,7 +25,8 @@ async function updateConfigEmbed(interaction, label, value, components) {
     embed.setDescription(
       embed.data.description.replace(
         regex,
-        `📌 **${label}** : \`${value}\``
+        // Fonction de remplacement : une valeur qui contient « $& » ou « $1 » reste telle quelle.
+        () => `📌 **${label}** : \`${value}\``
       )
     );
     options.embeds = [embed];
