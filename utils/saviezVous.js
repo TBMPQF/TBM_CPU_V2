@@ -80,10 +80,10 @@ function construireConfigSaviezVous(serverConfig, nomSalonConnu) {
     .setDescription(
       `🧠丨**𝐔n fait insolite chaque jour !**
 
-      - **𝐔n fait par jour ?** 𝐎ui, toutes les 24 h 🌞
-      - **𝐔n fait tiré au hasard ?** 𝐏our que ça ne se répète pas trop 🎲
+- **𝐔n fait par jour ?** 𝐎ui, toutes les 24 h 🌞
+- **𝐔n fait tiré au hasard ?** 𝐏our que ça ne se répète pas trop 🎲
 
-      📌 **𝐒alon actuel** : \`${nomSalon}\``
+📌 **𝐒alon actuel** : \`${nomSalon}\``
     )
     .setColor("#b3c7ff");
 

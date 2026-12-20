@@ -7,7 +7,8 @@ const {
 const ServerConfig = require("../models/serverConfig");
 const Bingo = require("../models/bingo");
 const { construireEcranBingo } = require("../utils/bingoEcran");
-const { buildBaseSelectMenuRow, construireComposantsLog } = require("../utils/menuSetconfig");
+const { buildBaseSelectMenuRow } = require("../utils/menuSetconfig");
+const { construireEcranLog } = require("../utils/logEcran");
 const { delaiInactiviteJours, decrireDelai, construireSelectDelai } = require("../utils/twitchInactivite");
 const { construireConfigSaviezVous } = require("../utils/saviezVous");
 const { chargerBoutique } = require("../utils/boutique");
@@ -65,32 +66,13 @@ module.exports = {
 
       /* ========= LOG ========= */
       case "LOG": {
-        const hasLogChannel =
-          serverConfig.logChannelID &&
-          serverConfig.logChannelName &&
-          serverConfig.logChannelName !== "𝐍on défini";
-
-        const embedLog = new EmbedBuilder()
-          .setTitle("`丨𝐂onfiguration 𝐋og丨`")
-          .setDescription(
-            `📜丨**𝐁ienvenue dans le journal des secrets bien gardés !**
-
-            - **𝐃aily ?** 𝐂'est ici qu'on les note !
-            - **𝐃éparts du serveur ?** 𝐎h, on s'en souvient bien !
-            - **𝐒uggestions ?** Tableau de post-it 💡
-            - **𝐒ilences forcés ?** Tout est noté 🤫
-            - **𝐄rreurs ?** 𝐔n fil ERROR, mis à jour toutes les 5 h 🛠️
-            - **𝐉ournaux ?** 𝐂oche ceux que tu veux garder, décoche les autres 🎛️
-
-            📌 **𝐒alon actuel** : \`${serverConfig.logChannelName || "𝐍on défini"}\``
-          )
-          .setThumbnail("https://i.postimg.cc/ZKGSMjhv/Capture.png")
-          .setColor("#b3c7ff");
-
-        return interaction.update({
-          embeds: [embedLog],
-          components: construireComposantsLog(hasLogChannel, serverConfig.journauxDesactives),
-        });
+        return interaction.update(
+          construireEcranLog({
+            logChannelID: serverConfig.logChannelID,
+            logChannelName: serverConfig.logChannelName,
+            journauxDesactives: serverConfig.journauxDesactives,
+          })
+        );
       }
 
       /* ========= TWITCH ========= */
@@ -110,12 +92,12 @@ module.exports = {
           .setDescription(
       `📜丨**𝐋a loi sacrée du serveur (promis, c’est pas si chiant)**
 
-      - **𝐋es règles ?** 𝐏our que tout le monde joue fair-play ⚖️
-      - **𝐔n clic, une validation** et c’est réglé ✔️
-      - **𝐑ôle automatique ?** 𝐎ui, pour les bons élèves 😇
+- **𝐋es règles ?** 𝐏our que tout le monde joue fair-play ⚖️
+- **𝐔n clic, une validation** et c’est réglé ✔️
+- **𝐑ôle automatique ?** 𝐎ui, pour les bons élèves 😇
 
-      📌丨**𝐒alon actuel** : \`${serverConfig.reglementChannelName ?? "𝐍on défini"}\`
-      🎭丨**𝐑ôle donné** : \`${serverConfig.roleReglementName ?? "𝐍on défini"}\``
+📌丨**𝐒alon actuel** : \`${serverConfig.reglementChannelName ?? "𝐍on défini"}\`
+🎭丨**𝐑ôle donné** : \`${serverConfig.roleReglementName ?? "𝐍on défini"}\``
           )
           .setThumbnail("https://i.postimg.cc/c49Vphyw/Capture.png")
           .setColor("#b3c7ff");
@@ -192,13 +174,13 @@ module.exports = {
           .setDescription(
           `🎫丨**𝐋e service après-vente du serveur !**
 
-          - **𝐔n souci ?** 𝐎uvre un ticket 🆘
-          - **𝐒alon privé ?** 𝐌odos only 👮
-          - **𝐓out est tracé**, rien ne se perd
-          - **𝐓icket vide ?** 𝐀vertissement à 10 min, fermeture à 15 min sans message de l'auteur 🧹
+- **𝐔n souci ?** 𝐎uvre un ticket 🆘
+- **𝐒alon privé ?** 𝐌odos only 👮
+- **𝐓out est tracé**, rien ne se perd
+- **𝐓icket vide ?** 𝐀vertissement à 10 min, fermeture à 15 min sans message de l'auteur 🧹
 
-          📌丨**𝐒alon actuel** : \`${serverConfig.ticketChannelName}\`
-          👮丨**𝐑ôle admin** : \`${serverConfig.ticketAdminRoleName}\``
+📌丨**𝐒alon actuel** : \`${serverConfig.ticketChannelName}\`
+👮丨**𝐑ôle admin** : \`${serverConfig.ticketAdminRoleName}\``
           )
           .setThumbnail("https://i.postimg.cc/MGxXhz8j/dddd.png")
           .setColor("#b3c7ff");
@@ -219,11 +201,11 @@ module.exports = {
           .setDescription(
           `🧪丨**𝐋a progression visible, niveau par niveau !**
 
-          - **𝐌ontée en niveau ?** 𝐑ôle automatique 👑
-          - **𝐏aliers clés ?** 1, 2, 5, 10… 15… jusqu’à 50 !
-          - **𝐏restige ?** 𝐎ui -> 10, on aime quand ça brille ✨
+- **𝐌ontée en niveau ?** 𝐑ôle automatique 👑
+- **𝐏aliers clés ?** 1, 2, 5, 10… 15… jusqu’à 50 !
+- **𝐏restige ?** 𝐎ui -> 10, on aime quand ça brille ✨
 
-          ◟ 𝐔tilise **Liste** pour voir, **Modifier** pour ajuster`
+◟ 𝐔tilise **Liste** pour voir, **Modifier** pour ajuster`
           )
           .setThumbnail("https://i.postimg.cc/XqTYxb8N/dddqq.png")
           .setColor("#b3c7ff");
@@ -246,11 +228,11 @@ module.exports = {
           .setDescription(
           `💡丨**𝐋e laboratoire d’idées du serveur !**
 
-          - **𝐔ne idée géniale ?** 𝐁alance-la ici 🧠
-          - **𝐔n message = une suggestion** (magie ✨)
-          - **𝐕otes & réactions ?** 𝐓out est prêt !
+- **𝐔ne idée géniale ?** 𝐁alance-la ici 🧠
+- **𝐔n message = une suggestion** (magie ✨)
+- **𝐕otes & réactions ?** 𝐓out est prêt !
 
-          📌丨**𝐒alon actuel** : \`${serverConfig.suggestionsChannelName}\``
+📌丨**𝐒alon actuel** : \`${serverConfig.suggestionsChannelName}\``
           )
           .setThumbnail("https://i.postimg.cc/HLZc5FfM/qsdqsd.png")
           .setColor("#b3c7ff");
@@ -269,11 +251,11 @@ module.exports = {
           .setDescription(
           `🏆丨**𝐋e tableau d’honneur du serveur !**
 
-          - **𝐍ouveau niveau ?** 𝐓out le monde est au courant 🎉
-          - **𝐅lex discret ?** 𝐈ci, on félicite proprement 😌
-          - **𝐌otivation ?** 𝐑ien de mieux qu’un petit message public !
+- **𝐍ouveau niveau ?** 𝐓out le monde est au courant 🎉
+- **𝐅lex discret ?** 𝐈ci, on félicite proprement 😌
+- **𝐌otivation ?** 𝐑ien de mieux qu’un petit message public !
 
-          📌丨**𝐒alon actuel** : \`${serverConfig.implicationsChannelName}\``
+📌丨**𝐒alon actuel** : \`${serverConfig.implicationsChannelName}\``
           )
           .setThumbnail("https://i.postimg.cc/2STVRPjc/qsd.png")
           .setColor("#b3c7ff");
@@ -292,12 +274,12 @@ module.exports = {
           .setDescription(
           `👋丨**𝐋e tapis rouge pour les nouveaux arrivants !**
 
-          - **𝐍ouveau membre ?** 𝐀ccueil chaleureux garanti ✨
-          - **𝐑ôle automatique ?** 𝐎ui, oui, on s’en occupe 🤝
-          - **𝐏remière impression ?** 𝐀utant qu’elle soit bonne !
+- **𝐍ouveau membre ?** 𝐀ccueil chaleureux garanti ✨
+- **𝐑ôle automatique ?** 𝐎ui, oui, on s’en occupe 🤝
+- **𝐏remière impression ?** 𝐀utant qu’elle soit bonne !
 
-          📌丨**𝐒alon actuel** : \`${serverConfig.welcomeChannelName}\`
-          🎭丨**𝐑ôle donné** : \`${serverConfig.roleWelcomeName}\``
+📌丨**𝐒alon actuel** : \`${serverConfig.welcomeChannelName}\`
+🎭丨**𝐑ôle donné** : \`${serverConfig.roleWelcomeName}\``
           )
           .setThumbnail("https://i.postimg.cc/gkXwhMDY/Capturefqdsfsdq.png")
           .setColor("#b3c7ff");

@@ -39,7 +39,7 @@ const { ouvrirTicketDepuisMenu, ouvrirTicketAncienPanneau, demanderSuppressionTi
 const { demanderSalonTwitch, afficherListeStreamers, demanderAjoutStreamer, demanderRetraitStreamer, demanderRoleTwitch, reinitialiserTwitch, choisirDelaiInactivite, enregistrerSalonTwitch, recevoirPseudoStreamer, enregistrerStreamer, retirerStreamer, enregistrerRoleTwitch } = require("../interactions/twitch");
 const { reclamerDailyXP, ouvrirRecuperationDaily, payerRecuperationCarriere, payerRecuperationFalconix, annulerRecuperationDaily, demanderSalonDaily, publierPanneauDaily, reinitialiserDaily, enregistrerSalonDaily, basculerFalconixDaily, ouvrirTauxDaily, enregistrerTauxDaily } = require("../interactions/daily");
 const { basculerFalconixServeur, demanderMembreFalconix, choisirMembreFalconix, enregistrerMontantFalconix } = require("../interactions/falconix");
-const { ouvrirChoixSalonLogs, reinitialiserSalonLogs, enregistrerSalonLogs, ouvrirChoixSalonReglement, enregistrerSalonReglement, reinitialiserSalonReglement, reinitialiserSalonAnnonces, reinitialiserSalonBienvenue, reinitialiserSalonImplications, enregistrerJournaux } = require("../interactions/setconfigEcrans");
+const { ouvrirChoixSalonLogs, reinitialiserSalonLogs, enregistrerSalonLogs, ouvrirChoixSalonReglement, enregistrerSalonReglement, reinitialiserSalonReglement, reinitialiserSalonAnnonces, reinitialiserSalonBienvenue, reinitialiserSalonImplications, enregistrerJournaux, activerTousLesJournaux, couperTousLesJournaux } = require("../interactions/setconfigEcrans");
 const { publierPanneauReglement, validerReglement } = require("../interactions/reglement");
 
 // Pas d'options de connexion : useNewUrlParser et useUnifiedTopology ne sont plus acceptés par le driver MongoDB 7 (Mongoose 9).
@@ -147,6 +147,8 @@ const ROUTES = [
   poursuivre(parId("LOG_DESAC", (i) => reinitialiserSalonLogs(i))),
   poursuivre(parId("LOG_SELECT_CHANNEL", (i) => enregistrerSalonLogs(i))),
   poursuivre(parIdType("isStringSelectMenu", "LOG_JOURNAUX", (i) => enregistrerJournaux(i))),
+  parId("LOG_TOUT_ACTIVER", (i) => activerTousLesJournaux(i)),
+  parId("LOG_TOUT_COUPER", (i) => couperTousLesJournaux(i)),
   // Saviez-vous
   parId("SAVIEZVOUS_BUTTON", (i) => ouvrirChoixSalonSaviezVous(i)),
   parId("SAVIEZVOUS_SELECT_CHANNEL", (i) => enregistrerSalonSaviezVous(i)),

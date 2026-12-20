@@ -3,6 +3,7 @@
 // Lancement : node tests/test-journaux-setconfig.js (depuis la racine du dépôt).
 // Aucun réseau ni base : config.json est remplacé, et les méthodes du modèle sont remplacées par des faux pendant chaque test.
 const assert = require("assert");
+const fs = require("fs");
 const path = require("path");
 const Module = require("module");
 const { ButtonStyle } = require("discord.js");
@@ -27,7 +28,8 @@ const journal = require(path.join(RACINE, "utils", "journal.js"));
 const ServerConfig = require(path.join(RACINE, "models", "serverConfig.js"));
 const { journaliserAchat } = require(path.join(RACINE, "utils", "journalBoutique.js"));
 const { construireComposantsLog } = require(path.join(RACINE, "utils", "menuSetconfig.js"));
-const { enregistrerJournaux } = require(path.join(RACINE, "interactions", "setconfigEcrans.js"));
+const { enregistrerJournaux, activerTousLesJournaux, couperTousLesJournaux } = require(path.join(RACINE, "interactions", "setconfigEcrans.js"));
+const { construireEcranLog } = require(path.join(RACINE, "utils", "logEcran.js"));
 
 const ID_SERVEUR = "100000000000000001";
 const ID_SALON_LOGS = "100000000000000003";
@@ -138,7 +140,7 @@ test("écran Log : sans salon des logs, « Ajouter » est vert et « Réinitiali
   assert.strictEqual(boutonReinitialiser.data.disabled, true);
 });
 
-test("/setconfig, Log : décocher un journal le coupe et redessine seulement les composants", async () => {
+test("/setconfig, Log : décocher un journal le coupe et met le compteur à jour", async () => {
   const appels = [];
   let reponse = null;
   const interaction = {
@@ -157,7 +159,10 @@ test("/setconfig, Log : décocher un journal le coupe et redessine seulement les
   ], () => enregistrerJournaux(interaction));
 
   assert.deepStrictEqual(appels, [{ filtre: { serverID: ID_SERVEUR }, maj: { journauxDesactives: ["departs"] } }]);
-  assert.strictEqual(reponse.embeds, undefined);
+  assert.ok(
+    reponse.embeds[0].data.description.includes(`\`${journal.JOURNAUX.length - 1} sur ${journal.JOURNAUX.length}\``),
+    "le compteur de journaux actifs suit la modification"
+  );
   assert.deepStrictEqual(
     optionsCochees(reponse.components[1].components[0]),
     journal.CLES_JOURNAUX.filter((cle) => cle !== "departs")
@@ -185,6 +190,87 @@ test("/setconfig, Log : tout décocher coupe tous les journaux", async () => {
   assert.deepStrictEqual(appels, [{ journauxDesactives: journal.CLES_JOURNAUX.slice() }]);
   assert.deepStrictEqual(optionsCochees(reponse.components[1].components[0]), []);
   assert.strictEqual(reponse.components[0].components[0].data.label, "𝐀jouter 𝐒alon");
+});
+
+test("écran Log : le compteur indique les journaux actifs sur le total, et le salon", () => {
+  const ecran = construireEcranLog({ logChannelID: ID_SALON_LOGS, logChannelName: "logs", journauxDesactives: ["departs", "boutique"] });
+  const description = ecran.embeds[0].data.description;
+  assert.ok(description.includes(`\`${journal.JOURNAUX.length - 2} sur ${journal.JOURNAUX.length}\``), description);
+  assert.ok(description.includes("`logs`"), description);
+});
+
+test("écran Log : aucune ligne de la description ne commence par des espaces, sinon Discord imbrique les puces", () => {
+  const ecran = construireEcranLog({ logChannelID: ID_SALON_LOGS, logChannelName: "logs", journauxDesactives: [] });
+  for (const ligne of ecran.embeds[0].data.description.split("\n")) {
+    assert.ok(!/^\s/.test(ligne), `ligne indentée : « ${ligne} »`);
+  }
+});
+
+test("écran Log : « Tout activer » et « Tout couper » s'ajoutent à la première rangée", () => {
+  const [rangeeBoutons] = construireComposantsLog(true, []);
+  assert.deepStrictEqual(
+    rangeeBoutons.components.map((bouton) => bouton.data.custom_id),
+    ["LOG_BUTTON", "LOG_DESAC", "LOG_TOUT_ACTIVER", "LOG_TOUT_COUPER"]
+  );
+});
+
+test("/setconfig, Log : « Tout activer » vide la liste des journaux coupés et redessine l'écran", async () => {
+  const appels = [];
+  let reponse = null;
+  const interaction = {
+    guild: { id: ID_SERVEUR },
+    update: async (contenu) => {
+      reponse = contenu;
+    },
+  };
+  await avecFaux([
+    [ServerConfig, "findOneAndUpdate", async (filtre, maj) => {
+      appels.push({ filtre, maj });
+      return {};
+    }],
+    [ServerConfig, "findOne", async () => ({ logChannelID: ID_SALON_LOGS, logChannelName: "logs" })],
+  ], () => activerTousLesJournaux(interaction));
+
+  assert.deepStrictEqual(appels, [{ filtre: { serverID: ID_SERVEUR }, maj: { journauxDesactives: [] } }]);
+  assert.ok(reponse.embeds[0].data.description.includes(`\`${journal.JOURNAUX.length} sur ${journal.JOURNAUX.length}\``));
+  assert.strictEqual(optionsCochees(reponse.components[1].components[0]).length, journal.JOURNAUX.length);
+});
+
+test("/setconfig, Log : « Tout couper » coupe tous les journaux", async () => {
+  const appels = [];
+  let reponse = null;
+  const interaction = {
+    guild: { id: ID_SERVEUR },
+    update: async (contenu) => {
+      reponse = contenu;
+    },
+  };
+  await avecFaux([
+    [ServerConfig, "findOneAndUpdate", async (filtre, maj) => {
+      appels.push({ filtre, maj });
+      return {};
+    }],
+    [ServerConfig, "findOne", async () => ({ logChannelID: ID_SALON_LOGS, logChannelName: "logs" })],
+  ], () => couperTousLesJournaux(interaction));
+
+  assert.deepStrictEqual(appels, [{ filtre: { serverID: ID_SERVEUR }, maj: { journauxDesactives: journal.CLES_JOURNAUX.slice() } }]);
+  assert.ok(reponse.embeds[0].data.description.includes(`\`0 sur ${journal.JOURNAUX.length}\``));
+  assert.deepStrictEqual(optionsCochees(reponse.components[1].components[0]), []);
+});
+
+test("menu des journaux : chaque libellé tient dans une case (25 caractères au plus, Discord coupe le reste)", () => {
+  for (const item of journal.JOURNAUX) {
+    assert.ok(item.libelle.length <= 25, `${item.libelle} : ${item.libelle.length} caractères`);
+  }
+});
+
+test("indentation : aucune ligne de texte des écrans ne commence par des espaces", () => {
+  const fichiers = ["Events/interactionsetconfig.js", "utils/logEcran.js", "interactions/daily.js", "utils/saviezVous.js"];
+  for (const fichier of fichiers) {
+    fs.readFileSync(path.join(RACINE, fichier), "utf8").split("\n").forEach((ligne, index) => {
+      assert.ok(!/^[ \t]+(?:- \*\*|[^\x00-\x7F])/.test(ligne), `${fichier}, ligne ${index + 1} : « ${ligne.trim()} »`);
+    });
+  }
 });
 
 async function executerTests() {

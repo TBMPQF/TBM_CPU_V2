@@ -955,12 +955,12 @@ function construireVueDaily(serverConfig) {
     .setDescription(
     `💵丨**𝐋a petite récompense qui fait plaisir !**
 
-    - **𝐔ne fois par jour ?** 𝐎ui, faut revenir 😏 (toute les 23h)
-    - **𝐁onus cumulatif ?** 𝐋es fidèles sont récompensés 🔥
-    - **𝐗𝐏 gratuit ?** 𝐂lairement oui.
-    - **𝐅alconix ?** ${!falconixServeur ? "𝐋es 𝐅alconix sont 𝐝ésactivés sur ce serveur 🚫 (section 𝐅alconix)" : actif ? `𝐎ui, \`${formaterTaux(taux)}\` de chance à chaque Daily 🪙` : "𝐍on, le 𝐃aily n'en donne plus 🚫"}
+- **𝐔ne fois par jour ?** 𝐎ui, faut revenir 😏 (toute les 23h)
+- **𝐁onus cumulatif ?** 𝐋es fidèles sont récompensés 🔥
+- **𝐗𝐏 gratuit ?** 𝐂lairement oui.
+- **𝐅alconix ?** ${!falconixServeur ? "𝐋es 𝐅alconix sont 𝐝ésactivés sur ce serveur 🚫 (section 𝐅alconix)" : actif ? `𝐎ui, \`${formaterTaux(taux)}\` de chance à chaque Daily 🪙` : "𝐍on, le 𝐃aily n'en donne plus 🚫"}
 
-    📌丨**𝐒alon actuel** : \`${serverConfig?.dailyChannelName}\``
+📌丨**𝐒alon actuel** : \`${serverConfig?.dailyChannelName}\``
     )
     .setThumbnail("https://i.postimg.cc/7h7fFhbY/qsdqqq.png")
     .setColor("#b3c7ff");
