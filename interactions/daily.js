@@ -4,7 +4,8 @@ const { journaliserErreur } = require("../utils/erreurs");
 const { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, EmbedBuilder, ButtonStyle, MessageFlags, ModalBuilder, PermissionsBitField, TextInputBuilder, TextInputStyle } = require("discord.js");
 const User = require("../models/experience");
 const levelUp = require("../models/levelUp");
-const ServerRole = require("../models/serverRole");
+const { blocPrestige, etatDepuisCarriere, carriereDerivee } = require("../utils/niveaux");
+const { synchroniserRolesNiveau, texteRoleNiveau, texteRolesRetires } = require("../utils/rolesNiveaux");
 const ServerConfig = require("../models/serverConfig");
 const { COULEUR_SETCONFIG, estDefini, ligneStatut, boutonSalon, boutonEnvoyer, boutonReinitialiser } = require("../utils/ecranSetconfig");
 const messagesRandom = require("../models/messageRandom");
@@ -27,10 +28,6 @@ const FALCON_BG_URL = "https://i.postimg.cc/Zn88HV3f/Falcon23.png";
 const FLAME_PNG = "https://twemoji.maxcdn.com/v/latest/72x72/1f525.png";
 const CHECK_PNG = "https://twemoji.maxcdn.com/v/latest/72x72/2705.png";
 
-const XP_BLOCK = Math.pow(51 / 0.1, 2);
-const pf = (p) => 1 + 0.15 * Math.max(0, p || 0);
-const levelFrom = (xp, p) =>
-  Math.min(50, Math.floor(0.1 * Math.sqrt(Math.max(0, xp) / pf(p))));
 
 function formatFalconix(n, decimals = 3) {
   const num = Number(n) || 0;
@@ -41,19 +38,6 @@ function formatFalconix(n, decimals = 3) {
 function formatXP(n) {
   const num = Math.round(Number(n) || 0);
   return num.toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ");
-}
-function rebuildFromCareer(careerXP) {
-  let rem = Math.max(0, Number(careerXP) || 0);
-  let p = 0;
-  while (rem >= pf(p) * XP_BLOCK) { rem -= pf(p) * XP_BLOCK; p++; }
-  const level = levelFrom(rem, p);
-  return { prestige: p, level, xp: Math.round(rem) };
-}
-function computeCareerFromUser(user) {
-  const p = Math.max(0, Number(user.prestige) || 0);
-  let career = Math.max(0, Number(user.xp) || 0);
-  for (let i = 0; i < p; i++) career += pf(i) * XP_BLOCK;
-  return Math.round(career);
 }
 const BASE_COST_PER_DAY = 400;
 function softDaysEquivalent(streak) {
@@ -70,9 +54,7 @@ function costMultiplier(prestige = 0, level = 0) {
   return pfactor * lfactor;
 }
 function xpToNextPrestige(prestige = 0) {
-  const pfac = 1 + 0.15 * Math.max(0, Number(prestige) || 0);
-  const XP_BLOCK = Math.pow(51 / 0.1, 2);
-  return XP_BLOCK * pfac;
+  return blocPrestige(Math.max(0, Number(prestige) || 0));
 }
 function costFromStreakMiss(streak, prestige = 0, level = 0) {
   const base = BASE_COST_PER_DAY * softDaysEquivalent(streak) * costMultiplier(prestige, level);
@@ -308,64 +290,6 @@ async function renderDailyRecoveryCardRankStyle({
 
   return canvas.toBuffer("image/png");
 }
-function normalizeStored(val) {
-  if (!val) return { id: undefined, name: undefined };
-  if (Array.isArray(val)) return { id: val[0], name: val[1] };
-  if (typeof val === "string") return { id: val, name: undefined };
-  return { id: undefined, name: undefined };
-}
-async function fetchRoleRewardsByPrestige(serverID) {
-  const doc = await ServerRole.findOne({ serverID });
-  const out = {}; for (let i = 0; i <= 10; i++) out[i] = [];
-  if (!doc) return out;
-  for (let i = 0; i <= 10; i++) {
-    const data = doc[`prestige${i}Roles`];
-    if (data && typeof data.get === "function") {
-      data.forEach((rawVal, lvlKey) => {
-        const { id, name } = normalizeStored(rawVal);
-        const lvl = Number(lvlKey);
-        if (Number.isFinite(lvl) && id) out[i].push({ level: lvl, roleId: id, roleName: name || "" });
-      });
-    } else if (data && typeof data === "object" && !Array.isArray(data)) {
-      Object.entries(data).forEach(([lvlKey, rawVal]) => {
-        const { id, name } = normalizeStored(rawVal);
-        const lvl = Number(lvlKey);
-        if (Number.isFinite(lvl) && id) out[i].push({ level: lvl, roleId: id, roleName: name || "" });
-      });
-    }
-    out[i].sort((a, b) => a.level - b.level);
-  }
-  return out;
-}
-function pickRewardForLevel(rewards, level) {
-  let chosen = null;
-  for (const r of rewards) { if (r.level <= level) chosen = r; else break; }
-  return chosen;
-}
-async function applyPrestigeRole(member, rewards, chosen) {
-  const allRoleIds = rewards.map(r => r.roleId).filter(Boolean);
-  const cache = member.roles.cache;
-  const toRemove = allRoleIds.filter(id => (!chosen || id !== chosen.roleId) && cache.has(id));
-  if (toRemove.length) await member.roles.remove(toRemove).catch(journaliserErreur("daily : retrait des rôles de récompense"));
-  if (chosen && !cache.has(chosen.roleId)) {
-    const roleObj = member.guild.roles.cache.get(chosen.roleId) || await member.guild.roles.fetch(chosen.roleId).catch(() => null);
-    if (roleObj) await member.roles.add(roleObj).catch(journaliserErreur("daily : attribution du rôle de récompense"));
-  }
-}
-async function syncRolesAfterStateChange(guild, member, prevPrestige, newPrestige, newLevel) {
-  try {
-    const rewardsByPrestige = await fetchRoleRewardsByPrestige(guild.id);
-    if (newPrestige !== prevPrestige) {
-      const prevIds = (rewardsByPrestige[prevPrestige] || []).map(r => r.roleId).filter(Boolean);
-      if (prevIds.length) await member.roles.remove(prevIds).catch(journaliserErreur("daily : retrait du rôle du prestige précédent"));
-    }
-    const newRewards = rewardsByPrestige[newPrestige] || [];
-    const chosen = pickRewardForLevel(newRewards, newLevel || 1);
-    await applyPrestigeRole(member, newRewards, chosen);
-  } catch (e) {
-    console.warn("[daily-syncRoles] échec sync rôles:", e?.message);
-  }
-}
 
 async function reclamerDailyXP(interaction, bot) {
   const user = await User.findOne({
@@ -496,7 +420,6 @@ async function reclamerDailyXP(interaction, bot) {
 
   // Écriture atomique : le bonus n'est versé que si le dernier bonus est toujours celui lu au début. Deux clics rapprochés
   // ne sont donc comptés qu'une fois, et l'XP gagnée par un message pendant la réclamation n'est pas écrasée.
-  const careerAvant = Number.isFinite(user.careerXP) ? Number(user.careerXP) : computeCareerFromUser(user);
   const miseAJour = {
     lastDaily: now,
     consecutiveDaily: user.consecutiveDaily,
@@ -506,9 +429,8 @@ async function reclamerDailyXP(interaction, bot) {
   };
   // Série qui continue : le Daily manqué n'est plus récupérable, sinon la récupération écraserait la série en cours.
   miseAJour.lostConsecutiveDaily = resetConsecutiveDaily ? lostBefore : 0;
-  const incrementations = { xp: totalXP };
-  if (Number.isFinite(user.careerXP)) incrementations.careerXP = totalXP;
-  else miseAJour.careerXP = careerAvant + totalXP;
+  // careerXP est un miroir de l'XP gagnée : le solde réel est celui de carriereDerivee, qui ne le lit pas.
+  const incrementations = { xp: totalXP, careerXP: totalXP };
   if (gotBonusFalconix) incrementations.falconix = falconixGiftAmount;
 
   const reclame = await User.findOneAndUpdate(
@@ -627,13 +549,13 @@ async function ouvrirRecuperationDaily(interaction) {
   if (streakMiss <= 0) return interaction.reply({ content: "𝐓u n'as aucun Daily manqué à récupérer.", flags: MessageFlags.Ephemeral });
 
   const costXP = costFromStreakMiss(streakMiss, user.prestige, user.level);
-  const currentCareer = Number.isFinite(user.careerXP) ? Number(user.careerXP) : computeCareerFromUser(user);
+  const currentCareer = carriereDerivee(user);
   const canPayCareer  = currentCareer >= costXP;
   // Un jeton de rattrapage (boutique) remplace le paiement en Falconix. Falconix coupés sur le serveur : seul le jeton reste utilisable.
   const jetons = Number(user.jetonsRattrapage) || 0;
   const falconixActif = await falconixActifServeur(interaction.guild.id);
   const canPayFalconix = jetons >= 1 || (falconixActif && (Number(user.falconix) || 0) >= 1);
-  const preview       = canPayCareer ? rebuildFromCareer(currentCareer - costXP) : null;
+  const preview       = canPayCareer ? etatDepuisCarriere(currentCareer - costXP) : null;
 
   const row = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId("CONFIRM_RECUPDAILY_CAREER").setLabel(`Payer ${costXP.toLocaleString("fr-FR")} XP`).setStyle(ButtonStyle.Primary).setDisabled(!canPayCareer),
@@ -677,6 +599,14 @@ async function messageEchecRecuperation(interaction) {
   return "丨𝐓on solde vient de changer à l'instant : relance la récupération pour voir le montant à jour.";
 }
 
+// Ce qui change dans le statut de la récupération, pour le journal et la réponse. « Non » si rien n'a baissé.
+function texteDescente(avant, apres) {
+  const morceaux = [];
+  if (apres.prestige < avant.prestige) morceaux.push(`Prestige \`${avant.prestige}\` → \`${apres.prestige}\``);
+  if (apres.level < avant.niveau) morceaux.push(`Niveau \`${avant.niveau}\` → \`${apres.level}\``);
+  return morceaux.length ? morceaux.join(" · ") : "Non";
+}
+
 async function payerRecuperationCarriere(interaction) {
   const highestRoleColor = couleurRoleDuMembre(interaction.member);
   const user = await User.findOne({ serverID: interaction.guild.id, userID: interaction.user.id });
@@ -694,10 +624,12 @@ async function payerRecuperationCarriere(interaction) {
   // Malus cumulé : celui d'une récupération précédente encore en cours est additionné, pas écrasé.
   const { malusDaily: malus, malusDuration } = malusApresRecuperation(user, streakMiss);
 
-  const currentCareer = Number.isFinite(user.careerXP) ? Number(user.careerXP) : computeCareerFromUser(user);
-  if (currentCareer < costXP) {
+  // Solde = XP totale réelle (XP du prestige en cours + blocs des prestiges passés). Le champ careerXP peut être absent
+  // (anciens documents) ou en retard : il ne sert pas au calcul.
+  const soldeAvant = carriereDerivee(user);
+  if (soldeAvant < costXP) {
     return interaction.reply({
-      content: `Solde insuffisant : il faut \`${costXP.toLocaleString("fr-FR")} XP\`. Solde actuel: \`${currentCareer.toLocaleString("fr-FR")}\`.`,
+      content: `Solde insuffisant : il faut \`${costXP.toLocaleString("fr-FR")} XP\`. Solde actuel: \`${soldeAvant.toLocaleString("fr-FR")}\`.`,
       flags: MessageFlags.Ephemeral,
     });
   }
@@ -705,27 +637,27 @@ async function payerRecuperationCarriere(interaction) {
   // On defer tout de suite : le rendu canvas prend un peu de temps (avatar + fond)
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-  // Débit + rebuild
-  const newCareer = currentCareer - costXP;
-  const state = rebuildFromCareer(newCareer);
+  // Le solde restant fixe le prestige, le niveau et l'XP du prestige : une perte peut faire redescendre.
+  const soldeApres = soldeAvant - costXP;
+  const apres = etatDepuisCarriere(soldeApres);
+  const avant = { prestige: Number(user.prestige) || 0, niveau: Number(user.level) || 0 };
 
-  const prevPrestige = user.prestige || 0;
-  // Écriture conditionnelle : même Daily manqué, même solde et même dernier Daily qu'à la lecture. Sinon rien n'est débité :
-  // un message gagné ou une autre récupération entre-temps refuse l'opération au lieu d'écraser le solde.
+  // Écriture conditionnelle : même XP, même Daily manqué et même dernier Daily qu'à la lecture. Sinon rien n'est débité :
+  // un message gagné ou une autre récupération entre-temps refuse l'opération au lieu d'écraser l'XP.
   const recuperee = await User.findOneAndUpdate(
     {
       serverID: interaction.guild.id,
       userID: interaction.user.id,
       lostConsecutiveDaily: streakMiss,
-      careerXP: currentCareer,
+      xp: user.xp,
       lastDaily: user.lastDaily ?? null,
     },
     {
       $set: {
-        careerXP: newCareer,
-        prestige: state.prestige,
-        level: state.level,
-        xp: state.xp,
+        careerXP: soldeApres,
+        prestige: apres.prestige,
+        level: apres.level,
+        xp: apres.xp,
         consecutiveDaily: streakMiss,
         lostConsecutiveDaily: 0,
         malusDaily: malus,
@@ -738,13 +670,19 @@ async function payerRecuperationCarriere(interaction) {
   if (!recuperee) {
     return interaction.editReply({ content: await messageEchecRecuperation(interaction), files: [], components: [] });
   }
-  await syncRolesAfterStateChange(interaction.guild, interaction.member, prevPrestige, state.prestige, state.level);
+
+  // Rôles de niveau d'après le nouvel état. Le rapport dit ce qui a été retiré, attribué ou refusé.
+  const rapport = await synchroniserRolesNiveau(interaction.guild, interaction.member, interaction.guild.id, {
+    prestige: apres.prestige,
+    niveau: apres.level,
+  });
+  const descente = texteDescente(avant, apres) !== "Non";
 
   try {
     const logChannel = await getLogChannel(interaction, "rattrapageXp");
     if (logChannel) {
       const embed = new EmbedBuilder()
-        .setColor("Orange")
+        .setColor(rapport.echecs.length ? "Red" : "Orange")
         .setAuthor({
           name: interaction.user.tag,
           iconURL: interaction.user.displayAvatarURL({ dynamic: true }),
@@ -753,15 +691,22 @@ async function payerRecuperationCarriere(interaction) {
         .addFields(
           { name: "Série manquée", value: `\`${streakMiss}\` jour${streakMiss > 1 ? "s" : ""} 🔥`, inline: true },
           { name: "Coût", value: `\`${costXP.toLocaleString("fr-FR")} XP\``, inline: true },
-          { name: "XP restant", value: `\`${currentCareer.toLocaleString("fr-FR")} → ${newCareer.toLocaleString("fr-FR")}\``, inline: true },
-          { name: "Nouveau statut", value: `Prestige \`${state.prestige}\` • Niveau \`${state.level}\``, inline: true },
+          { name: "Solde XP", value: `\`${soldeAvant.toLocaleString("fr-FR")} → ${soldeApres.toLocaleString("fr-FR")}\``, inline: true },
+          { name: "Statut avant", value: `Prestige \`${avant.prestige}\` • Niveau \`${avant.niveau}\``, inline: true },
+          { name: "Statut après", value: `Prestige \`${apres.prestige}\` • Niveau \`${apres.level}\``, inline: true },
+          { name: "Descente", value: texteDescente(avant, apres), inline: true },
+          { name: "Rôle de niveau", value: texteRoleNiveau(rapport) },
+          { name: "Rôles retirés", value: texteRolesRetires(rapport) },
           { name: "Malus", value: `\`${malus}\` XP pendant \`${malusDuration}\` jour${malusDuration > 1 ? "s" : ""}`, inline: true },
         )
         .setTimestamp();
+      if (rapport.echecs.length) embed.addFields({ name: "⚠️ Échecs", value: rapport.echecs.join("\n") });
 
       await logChannel.send({ embeds: [embed] });
     }
-  } catch {}
+  } catch (erreur) {
+    journaliserErreur("daily : journal du rattrapage en XP")(erreur);
+  }
 
   const buffer = await renderDailyRecoveryCardRankStyle({
     avatarURL: interaction.user.displayAvatarURL({
@@ -770,12 +715,12 @@ async function payerRecuperationCarriere(interaction) {
       forceStatic: true,
     }),
     username: interaction.user.username,
-    prestige: state.prestige,
-    level: state.level,
+    prestige: apres.prestige,
+    level: apres.level,
     roleColor: highestRoleColor,
     streak: streakMiss,
     costCareer: costXP,
-    balanceCareer: newCareer,
+    balanceCareer: soldeApres,
     balanceFalconix: Number(user.falconix) || 0,
     falconixActif: await falconixActifServeur(interaction.guild.id),
     preview: null,
@@ -784,7 +729,12 @@ async function payerRecuperationCarriere(interaction) {
   });
 
   const file = new AttachmentBuilder(buffer, { name: "recupdaily_success.png" });
-  return interaction.editReply({ files: [file], components: [] });
+  const lignes = [];
+  if (descente) lignes.push(`⬇️丨𝐓u redescends : ${texteDescente(avant, apres)}. Ton rôle de niveau est mis à jour.`);
+  if (rapport.echecs.length) {
+    lignes.push(`⚠️丨𝐂ertains rôles n'ont pas pu être mis à jour : ${rapport.echecs.join(" ; ")}. Un admin doit vérifier les permissions du bot.`);
+  }
+  return interaction.editReply({ content: lignes.length ? lignes.join("\n") : undefined, files: [file], components: [] });
 }
 
 async function payerRecuperationFalconix(interaction) {
@@ -885,7 +835,7 @@ async function payerRecuperationFalconix(interaction) {
     streak: streakMiss,
     costCareer: 0,
     costFalconix: 1,
-    balanceCareer: Number.isFinite(user.careerXP) ? Number(user.careerXP) : computeCareerFromUser(user),
+    balanceCareer: carriereDerivee(user),
     balanceFalconix: user.falconix,
     falconixActif,
     preview: null,

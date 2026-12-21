@@ -41,7 +41,7 @@ const PILOTE = {
 };
 // Profil juste après le débit d'un achat de 150 Falconix : 200 avant, 50 après.
 const PROFIL = {
-  serverID: SERVEUR, userID: MEMBRE_ID, falconix: 50, level: 12, prestige: 1, xp: 3450, careerXP: 12300,
+  serverID: SERVEUR, userID: MEMBRE_ID, falconix: 50, level: 12, prestige: 1, xp: 3450, careerXP: 263550,
   messageCount: 1204, voiceTime: 11520, consecutiveDaily: 5, maxDaily: 9, jetonsRattrapage: 2,
 };
 
@@ -277,7 +277,7 @@ test("l'embed reprend le style des logs du Daily : auteur, phrase d'action, dét
   assert.strictEqual(json.fields.length, 1, "une seule rubrique de statistiques");
   assert.strictEqual(champ(embed, "📊 Statistiques à l'achat"), [
     "Niveau `12` · Prestige `1` · Classement `#3`",
-    `XP \`${nombre(3450)}\` · XP carrière \`${nombre(12300)}\` · Messages \`${nombre(1204)}\``,
+    `XP \`${nombre(3450)}\` · XP carrière \`${nombre(263550)}\` · Messages \`${nombre(1204)}\``,
     "Vocal `3h 12m` · Série `5` · Record `9` · Jetons `2`",
   ].join("\n"));
   assert.strictEqual(json.footer, undefined, "pas de pied de page");

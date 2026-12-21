@@ -230,10 +230,11 @@ test("une série qui reprend ne peut plus être récupérée après coup", async
 
 test("une récupération en XP est refusée si le solde change pendant la demande", async () => {
   fiche = nouvelleFiche({ xp: 5000, careerXP: 5000, lostConsecutiveDaily: 5, consecutiveDaily: 0, lastDaily: new Date(Date.now() - 100 * HEURE) });
-  actionApresLecture = () => { fiche.careerXP += 50; };
+  // Un message gagné pendant la demande change l'XP et le miroir careerXP, comme ajouterXp.
+  actionApresLecture = () => { fiche.xp += 50; fiche.careerXP += 50; };
   const reponses = [];
   await daily.payerRecuperationCarriere(fauxInteraction(reponses));
-  assert.strictEqual(fiche.careerXP, 5050, "le solde gagné pendant la demande ne doit pas être écrasé");
+  assert.strictEqual(fiche.xp, 5050, "le solde gagné pendant la demande ne doit pas être écrasé");
   assert.strictEqual(fiche.lostConsecutiveDaily, 5, "rien n'est récupéré");
   assert.strictEqual(fiche.consecutiveDaily, 0, "la série ne doit pas être restaurée");
   const refus = reponses.filter((reponse) => reponse.type === "editReply" && typeof reponse.content === "string");

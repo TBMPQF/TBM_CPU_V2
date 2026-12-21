@@ -6,6 +6,7 @@ const { createCanvas, loadImage } = require("@napi-rs/canvas");
 const { AttachmentBuilder, MessageFlags } = require("discord.js");
 const User = require("../../models/experience");
 const levelUp = require("../../models/levelUp");
+const { corrigerNiveauApresPerte } = require("../../utils/pertesXp");
 
 const COOLDOWN = 10_000;
 const MISE_MIN = 5;
@@ -83,11 +84,20 @@ module.exports = {
     // de vocal reçu en même temps n'est pas écrasé, et le solde ne passe jamais sous zéro.
     const user = await User.findOneAndUpdate(
       { userID: userId, serverID: serverId, xp: { $gte: mise } },
-      { $inc: { xp: xpChange } },
+      { $inc: { xp: xpChange, careerXP: xpChange } },
       { returnDocument: 'after' }
     );
     if (!user) return interaction.editReply("🚫 XP insuffisant");
 
+    // Perte : le niveau peut baisser. Il est recalculé d'abord (rôle et journal compris). Ensuite la mise à niveau
+    // habituelle s'applique, comme pour les messages : elle ne change rien quand le niveau est déjà juste.
+    let descente = null;
+    if (xpChange < 0) {
+      descente = await corrigerNiveauApresPerte(interaction.guild, interaction.member, user, {
+        auteur: interaction.user,
+        detail: `Pari perdu au chifoumi : \`${mise}\` XP`,
+      }).catch(journaliserErreur("chifoumi : descente de niveau"));
+    }
     await levelUp(interaction, user, user.xp, { gainAtomique: true });
 
     // 🎨 CANVAS
@@ -112,7 +122,8 @@ module.exports = {
 
     const attachment = new AttachmentBuilder(await canvas.encode("png"), { name: "chifoumi.png" });
 
-    const msg = await interaction.editReply({ files: [attachment] });
+    const texteDescente = descente ? `📉丨𝐓u redescends au niveau \`${descente.niveauApres}\`…` : undefined;
+    const msg = await interaction.editReply({ content: texteDescente, files: [attachment] });
     setTimeout(() => msg.delete().catch(journaliserErreur("chifoumi : suppression de l'image après 30 s")), 30_000);
   }
 };

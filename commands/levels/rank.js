@@ -6,6 +6,7 @@ const { falconixActifServeur } = require("../../utils/falconixServeur");
 const { createCanvas, GlobalFonts } = require("@napi-rs/canvas");
 const { chargerImageDistante, DUREE_AVATAR_MS } = require("../../utils/imagesDistantes");
 const User = require("../../models/experience");
+const { carriereDerivee } = require("../../utils/niveaux");
 
 const MEDAL_GOLD_PNG   = "https://twemoji.maxcdn.com/v/latest/72x72/1f947.png";
 const MEDAL_SILVER_PNG = "https://twemoji.maxcdn.com/v/latest/72x72/1f948.png";
@@ -104,15 +105,7 @@ module.exports = {
     const currentLevelXP = Math.max(0, (user.xp || 0) - xpAtCurrentLevel);
     const xpRequiredForCurrentLevel = Math.max(1, xpRequiredForNextLevel - xpAtCurrentLevel);
 
-    const totalXP = Number.isFinite(user.careerXP)
-      ? user.careerXP
-      : (() => {
-          const p = Math.max(0, user.prestige || 0);
-          let total = 0;
-          const base50 = Math.pow(50 / 0.1, 2);
-          for (let i = 0; i < p; i++) total += (1 + 0.15 * i) * base50;
-          return Math.round(total + Math.max(0, user.xp || 0));
-        })();
+    const totalXP = carriereDerivee(user);
 
     const voiceSec = Number(user.voiceTime ?? 0);
     const voiceMs  = Number.isFinite(voiceSec) ? voiceSec * 1000 : 0;
