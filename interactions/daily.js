@@ -6,6 +6,7 @@ const User = require("../models/experience");
 const levelUp = require("../models/levelUp");
 const { blocPrestige, etatDepuisCarriere, carriereDerivee } = require("../utils/niveaux");
 const { synchroniserRolesNiveau, texteRoleNiveau, texteRolesRetires } = require("../utils/rolesNiveaux");
+const { appliquerVariationSolde, enregistrerDescente } = require("../utils/pertesXp");
 const ServerConfig = require("../models/serverConfig");
 const { COULEUR_SETCONFIG, estDefini, ligneStatut, boutonSalon, boutonEnvoyer, boutonReinitialiser } = require("../utils/ecranSetconfig");
 const messagesRandom = require("../models/messageRandom");
@@ -291,6 +292,30 @@ async function renderDailyRecoveryCardRankStyle({
   return canvas.toBuffer("image/png");
 }
 
+// Malus supérieur au gain du jour : la différence sort du solde. Niveau et prestige sont recalculés, avec le rôle de niveau et le
+// journal « Descente de niveau ». `reclame` reçoit le nouvel état. Renvoie le texte de la descente, ou null si rien n'a baissé.
+async function retirerMalusDuSolde(interaction, reclame, variation, { malus, gain }) {
+  const resultat = await appliquerVariationSolde(interaction.guild.id, interaction.user.id, variation);
+  if (!resultat) throw new Error("solde non mis à jour après plusieurs essais");
+  const { avant, apres } = resultat;
+  reclame.prestige = apres.prestige;
+  reclame.level = apres.level;
+  reclame.xp = apres.xp;
+  const enregistre = await enregistrerDescente(interaction.guild, interaction.member, {
+    serverID: interaction.guild.id,
+    avant,
+    apres,
+    detail: `Malus du Daily : \`${formatXP(malus)}\` XP, pour un gain de \`${formatXP(gain)}\` XP`,
+    auteur: interaction.user,
+  });
+  if (!enregistre.descente) return null;
+  // Le prestige et le niveau sont tous deux dits s'ils ont changé : le niveau peut remonter quand le prestige baisse.
+  const morceaux = [];
+  if (apres.prestige !== avant.prestige) morceaux.push(`Prestige \`${avant.prestige}\` → \`${apres.prestige}\``);
+  if (apres.level !== avant.level) morceaux.push(`Niveau \`${avant.level}\` → \`${apres.level}\``);
+  return morceaux.join(" · ");
+}
+
 async function reclamerDailyXP(interaction, bot) {
   const user = await User.findOne({
     serverID: interaction.guild.id,
@@ -399,17 +424,19 @@ async function reclamerDailyXP(interaction, bot) {
   const baseXP = 200;
   const weeksConsecutive = Math.floor(user.consecutiveDaily / daysInWeek);
   const bonusXP = baseXP * 0.02 * weeksConsecutive;
-  let totalXP = baseXP + bonusXP;
+  const gainDuJour = baseXP + bonusXP;
 
-  // Malus : retiré à chaque Daily pendant sa durée. Le plafond (jamais plus que le Daily du jour) ne limite que la somme
-  // retirée ce jour-là : le montant stocké reste celui du malus, sinon une grosse pénalité rétrécirait les jours suivants.
+  // Malus : retiré en entier à chaque Daily pendant sa durée. Ce qui dépasse le gain du jour sort du solde (variationXP
+  // négative) : le niveau, et même le prestige, peuvent alors baisser, après la réclamation.
   let malusAppliquee = 0;
   if (user.malusDuration > 0) {
-    malusAppliquee = Math.min(Number(user.malusDaily) || 0, totalXP);
-    totalXP -= malusAppliquee;
+    malusAppliquee = Number(user.malusDaily) || 0;
     user.malusDuration -= 1;
     if (user.malusDuration === 0) user.malusDaily = 0;
   }
+  const variationXP = gainDuJour - malusAppliquee;
+  // XP que la réclamation ajoute au solde. Le reste négatif, s'il y en a un, est retiré juste après la réclamation.
+  const totalXP = Math.max(0, variationXP);
 
   // Bonus Falconix : activation et taux réglés dans /setconfig. Lu avant la réclamation : si la lecture échoue, rien n'est versé.
   const serverInfo = await ServerConfig.findOne({ serverID: interaction.guild.id });
@@ -445,6 +472,13 @@ async function reclamerDailyXP(interaction, bot) {
     });
   }
 
+  // Malus supérieur au gain : la différence sort du solde, après la réclamation. Le niveau et le prestige suivent.
+  let texteDescenteDaily = null;
+  if (variationXP < 0) {
+    texteDescenteDaily = await retirerMalusDuSolde(interaction, reclame, variationXP, { malus: malusAppliquee, gain: gainDuJour })
+      .catch(journaliserErreur("daily : malus supérieur au gain"));
+  }
+
   levelUp(interaction, reclame, reclame.xp, { gainAtomique: true }).catch(journaliserErreur("daily : montée de niveau après réclamation"));
 
   // ====== Embed + texte ======
@@ -465,6 +499,10 @@ async function reclamerDailyXP(interaction, bot) {
       `丨𝐁onus récupéré ! 𝐓u gagnes \`+${totalXP} 𝐗P\` 🧩\n` +
       `𝐒érie actuelle : \`${user.consecutiveDaily}\` jour${user.consecutiveDaily > 1 ? "s" : ""} 🔥`;
     footerText = `🏆 𝐑ecord : ${user.maxDaily} jour${user.maxDaily > 1 ? "s" : ""}`;
+  }
+
+  if (variationXP < 0) {
+    messageText = `🩹丨𝐋e malus dépasse ton bonus : tu perds \`${formatXP(-variationXP)} XP\` 📉`;
   }
 
   const dailyEmbed = new EmbedBuilder()
@@ -506,6 +544,7 @@ async function reclamerDailyXP(interaction, bot) {
   }
 
   await interaction.reply({
+    content: texteDescenteDaily ? `📉丨𝐓u redescends : ${texteDescenteDaily}.` : undefined,
     embeds: [dailyEmbed],
     components,
     flags: MessageFlags.Ephemeral,
@@ -532,6 +571,8 @@ async function reclamerDailyXP(interaction, bot) {
     if (gotBonusFalconix) {
       footerLine += ` 丨 +${falconixGiftAmount.toFixed(3)} 𝐅alconix`;
     }
+    if (malusAppliquee > 0) footerLine += ` 丨 🩹 -${formatXP(malusAppliquee)} XP`;
+    if (texteDescenteDaily) footerLine += " 丨 ⬇️ descente de niveau";
 
     XPLOG.setFooter({ text: footerLine });
 
