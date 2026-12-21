@@ -541,6 +541,89 @@ test("AutoDJ : une autre chanson de l'artiste passe avant une variante, et la re
   assert.match(recherches[0] ?? "", /groupe aurore/i, "la première recherche doit viser l'artiste, pas le titre");
 });
 
+// Les minuteries d'une durée donnée sont notées sans être attendues : le test vérifie le délai, puis l'effet à l'échéance.
+// Une minuterie annulée avant son échéance (clearTimeout, comme la recherche yt-dlp) n'est plus comptée.
+function enregistrerMinuterie(delai) {
+  const vraiSetTimeout = globalThis.setTimeout;
+  const vraiClearTimeout = globalThis.clearTimeout;
+  const attentes = [];
+  globalThis.setTimeout = (fonction, duree, ...args) => {
+    if (duree !== delai) return vraiSetTimeout(fonction, duree, ...args);
+    const minuterie = { fonction, unref() { } };
+    attentes.push(minuterie);
+    return minuterie;
+  };
+  globalThis.clearTimeout = (minuterie) => {
+    const rang = attentes.indexOf(minuterie);
+    if (rang === -1) return vraiClearTimeout(minuterie);
+    attentes.splice(rang, 1);
+  };
+  return {
+    nombre: () => attentes.length,
+    declencher: () => attentes.shift().fonction(),
+    restaurer: () => {
+      globalThis.setTimeout = vraiSetTimeout;
+      globalThis.clearTimeout = vraiClearTimeout;
+    },
+  };
+}
+
+test("AutoDJ : l'annonce « aucune musique » disparaît au bout de 20 secondes, le temps d'être lue", async () => {
+  reinitialiser();
+  process.env.FAKE_YT_JSON = JSON.stringify({
+    _type: "playlist",
+    entries: [
+      { id: "TEMPSSHORT1", title: "Temps Court #shorts", duration: 40, channel: "Groupe Temps" },
+      { id: "TEMPSLIVE01", title: "Temps Court en direct", duration: null, is_live: true, channel: "Groupe Temps" },
+    ],
+  });
+  const { distube, salon, serveur, gestionnaireInteraction } = nouvelleInstance({ vocalBot: vocalA });
+  await gestionnaireInteraction(interactionBouton("AUTODJ_TOGGLE", serveur, salon, vocalA));
+  distube.connexion = { connection: {} }; // le bot est bien dans le salon vocal
+
+  const minuterie = enregistrerMinuterie(20000);
+  try {
+    terminerMorceau(distube, salon, { identifiant: "TEMPSCURR01", titre: "Temps Court (Official Video)", artiste: "Groupe Temps" });
+    await attendre(() => annonceAutoDj(salon) && minuterie.nombre() > 0);
+
+    const annonce = salon.envois.find((m) => /aucune musique/.test(m.contenu?.embeds?.[0]?.data?.description ?? ""));
+    assert.equal(minuterie.nombre(), 1, "une seule minuterie de 20 secondes : celle de l'annonce");
+    assert.equal(annonce.supprime, false, "l'annonce reste à l'écran pendant 20 secondes");
+    minuterie.declencher();
+    assert.equal(annonce.supprime, true, "l'annonce disparaît à l'échéance");
+  } finally {
+    minuterie.restaurer();
+  }
+});
+
+test("AutoDJ : la musique suivante qui ne démarre pas est annoncée, et cette annonce disparaît aussi au bout de 20 secondes", async () => {
+  reinitialiser();
+  process.env.FAKE_YT_JSON = JSON.stringify({
+    _type: "playlist",
+    entries: [{ id: "PANNESUIV01", title: "Panne Suivante (Official Audio)", duration: 200, channel: "Groupe Panne" }],
+  });
+  const { distube, salon, serveur, gestionnaireInteraction } = nouvelleInstance({ vocalBot: vocalA });
+  await gestionnaireInteraction(interactionBouton("AUTODJ_TOGGLE", serveur, salon, vocalA));
+  distube.connexion = { connection: {} };
+  distube.play = async () => { throw new Error("lecture refusée pour le test"); };
+
+  const minuterie = enregistrerMinuterie(20000);
+  try {
+    terminerMorceau(distube, salon, { identifiant: "PANNECOUR01", titre: "Panne Courante (Official Video)", artiste: "Groupe Panne" });
+    const annoncePanne = () => salon.envois.find((m) => /pas pu/.test(m.contenu?.embeds?.[0]?.data?.description ?? ""));
+    await attendre(() => annoncePanne() && minuterie.nombre() > 0);
+
+    const annonce = annoncePanne();
+    assert.ok(annonce, "l'annonce « pas pu démarrer » doit être postée dans le salon");
+    assert.equal(minuterie.nombre(), 1, "une seule minuterie de 20 secondes : celle de l'annonce");
+    assert.equal(annonce.supprime, false, "l'annonce reste à l'écran pendant 20 secondes");
+    minuterie.declencher();
+    assert.equal(annonce.supprime, true, "l'annonce disparaît à l'échéance");
+  } finally {
+    minuterie.restaurer();
+  }
+});
+
 test("AutoDJ : rien à enchaîner, le salon est prévenu avant que le bot quitte le vocal", async () => {
   reinitialiser();
   process.env.FAKE_YT_JSON = JSON.stringify({
