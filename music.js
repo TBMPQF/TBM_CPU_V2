@@ -7,6 +7,7 @@ const { LIEN_WEB, nettoyerTitre, DEFAULT_THUMB, getSongThumb, canonicalSongId, l
 const { versInfoFavori, melangerListe, lireCommandePlaylist, basculerFavori } = require("./utils/musique/favoris");
 const Favori = require("./models/musiqueFavori");
 const { construireEmbedBase, ligneBaseLecture } = require("./utils/musique/embedBase");
+const { ouvrirPanneauFavoris, traiterInteractionPanneau } = require("./utils/musique/panneauFavoris");
 
 // Salon réservé aux demandes de musique.
 const SALON_MUSIQUE_ID = '1136327173343559810';
@@ -261,6 +262,11 @@ module.exports = (bot, distube) => {
     });
 
   bot.on('interactionCreate', async interaction => {
+    // Panneau « -playlist setting » : boutons et menu, réservés à la personne qui l'a ouvert.
+    if (typeof interaction.customId === 'string' && interaction.customId.startsWith('FAVORIS_')) {
+      await traiterInteractionPanneau(interaction, Favori).catch(journaliserErreur("musique : panneau des favoris"));
+      return;
+    }
     if (!interaction.isButton()) return;
     const serverId = interaction.guild.id;
 
@@ -488,7 +494,7 @@ module.exports = (bot, distube) => {
     try {
       const resultat = await basculerFavori(Favori, serverId, interaction.user.id, chanson);
       const texte = resultat === "ajoute"
-        ? `❤️丨𝐌usique ajoutée à tes favoris : **${chanson.name}**. Tape \`-playlist\` dans ce salon pour lancer tous tes favoris.`
+        ? `❤️丨𝐌usique ajoutée à tes favoris : **${chanson.name}**. Tape \`-playlist\` dans ce salon pour ajouter tous tes favoris à la file, ou \`-playlist setting\` pour les gérer.`
         : `💔丨𝐌usique retirée de tes favoris : **${chanson.name}**.`;
       await interaction.editReply({ content: texte }).catch(journaliserErreur("musique : réponse du favori"));
     } catch (erreur) {
@@ -581,6 +587,13 @@ module.exports = (bot, distube) => {
     // « -playlist » : les favoris de l'auteur, pas une recherche.
     const commandePlaylist = lireCommandePlaylist(texte);
     if (commandePlaylist) {
+      if (commandePlaylist.reglages) {
+        // « -playlist setting » : le panneau de gestion, réservé à l'auteur de la commande. Il ne touche ni à la file ni au vocal.
+        await ouvrirPanneauFavoris(message.channel, Favori, message.guild.id, message.author.id)
+          .catch(journaliserErreur("musique : panneau des favoris"));
+        await message.delete().catch(journaliserErreur("musique : suppression de la commande"));
+        return;
+      }
       await traiterPlaylistFavoris(message, commandePlaylist);
       return;
     }

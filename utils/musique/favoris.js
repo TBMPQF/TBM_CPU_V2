@@ -38,7 +38,8 @@ function melangerListe(liste, aleatoire = Math.random) {
 }
 
 // « -playlist » → { melange: false } ; « -playlist melange » ou « shuffle » → { melange: true } ;
-// une autre option → { invalide: true } ; tout autre message → null (c'est une recherche).
+// « -playlist setting » → { reglages: true } (le panneau de gestion) ; une autre option → { invalide: true } ;
+// tout autre message → null (c'est une recherche).
 function lireCommandePlaylist(texte) {
   const correspondance = /^-playlist(?:\s+(.*))?$/i.exec(String(texte).trim());
   if (!correspondance) return null;
@@ -49,6 +50,7 @@ function lireCommandePlaylist(texte) {
     .toLowerCase();
   if (option === "") return { melange: false };
   if (option === "melange" || option === "shuffle") return { melange: true };
+  if (option === "setting") return { reglages: true };
   return { invalide: true };
 }
 
