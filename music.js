@@ -12,6 +12,9 @@ const { lireSalonMusique, enregistrerInstallationEmbed } = require("./utils/musi
 
 // Le salon des demandes de musique se règle par serveur, dans /setconfig (section Musique) : voir utils/musique/salonMusique.js.
 const DELAI_MESSAGE_MS = 5000;
+// Annonces de fin de l'AutoDJ (plus de musique à enchaîner, musique suivante qui ne démarre pas) : elles restent ce délai
+// dans le salon, le temps d'être lues, puis disparaissent.
+const DELAI_ANNONCE_AUTODJ_MS = 20000;
 // Nombre maximal de musiques gardées dans l'historique AutoDJ d'un serveur (les plus anciennes sont oubliées).
 const HISTORIQUE_AUTODJ_MAX = 200;
 // Nombre maximal de favoris lancés par « -playlist » : au-delà, le salon est prévenu.
@@ -139,7 +142,7 @@ module.exports = (bot, distube) => {
       const last = lastPlayedSong.get(guildId) || queue.songs?.[0] || null;
       const next = await pickRelatedTrack(guildId, last);
       if (!next) {
-        await annoncerDansSalon(salon, ":repeat:丨𝐋'AutoDJ n'a **trouvé aucune musique** à enchaîner. Je quitte le salon vocal.");
+        await annoncerDansSalon(salon, ":repeat:丨𝐋'AutoDJ n'a **trouvé aucune musique** à enchaîner. Je quitte le salon vocal.", DELAI_ANNONCE_AUTODJ_MS);
         return false;
       }
 
@@ -151,14 +154,22 @@ module.exports = (bot, distube) => {
       return true;
     } catch (e) {
       console.error("[MUSIC] AutoDJ error:", e?.message);
-      await annoncerDansSalon(salon, ":x:丨𝐋a musique suivante n'a **pas pu démarrer**. Je quitte le salon vocal.");
+      await annoncerDansSalon(salon, ":x:丨𝐋a musique suivante n'a **pas pu démarrer**. Je quitte le salon vocal.", DELAI_ANNONCE_AUTODJ_MS);
       return false;
     }
   }
 
-  function annoncerDansSalon(salon, description) {
+  // Annonce dans le salon. Avec `disparaitApres` (en ms), le message se supprime tout seul.
+  function annoncerDansSalon(salon, description, disparaitApres = null) {
     if (typeof salon?.send !== "function") return Promise.resolve(null);
-    return salon.send({ embeds: [new EmbedBuilder().setColor("Orange").setDescription(description)] }).catch(() => null);
+    return salon.send({ embeds: [new EmbedBuilder().setColor("Orange").setDescription(description)] })
+      .then((message) => {
+        if (disparaitApres) {
+          setTimeout(() => message.delete().catch(journaliserErreur("musique : suppression de l'annonce")), disparaitApres);
+        }
+        return message;
+      })
+      .catch(() => null);
   }
 
   function getRequesterId(song) {
