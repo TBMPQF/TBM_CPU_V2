@@ -25,7 +25,7 @@ const JOURNAUX = Object.freeze([
   { cle: "daily", libelle: "Bonus quotidien", description: "Chaque récupération du bonus quotidien", emoji: "📅" },
   { cle: "rattrapageXp", libelle: "Rattrapage en XP", description: "Rattrapages du daily payés en XP", emoji: "⏪" },
   { cle: "rattrapageFalconix", libelle: "Rattrapage en Falconix", description: "Rattrapages du daily payés en Falconix", emoji: "💠" },
-  { cle: "descenteNiveau", libelle: "Descente de niveau", description: "Perte d'XP qui fait redescendre le niveau (pari du chifoumi)", emoji: "📉" },
+  { cle: "descenteNiveau", libelle: "Descente de niveau", description: "Perte d'XP qui fait redescendre le niveau ou le prestige (pari du chifoumi, malus du Daily)", emoji: "📉" },
   { cle: "boutique", libelle: "Boutique", description: "Chaque achat réussi dans la boutique", emoji: "🛒" },
   { cle: "falconixAdmin", libelle: "Ajustements Falconix", description: "Chaque ajout ou retrait de Falconix fait par un administrateur", emoji: "🪙" },
   { cle: "conformite", libelle: "Conformité", description: "Expulsions automatiques pour règlement ou rôle manquant", emoji: "📜" },

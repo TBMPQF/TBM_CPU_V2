@@ -38,6 +38,7 @@ configServeur.configServeur = async () => null;
 
 const User = require(path.join(RACINE, "models", "experience.js"));
 const ServerConfig = require(path.join(RACINE, "models", "serverConfig.js"));
+const ServerRole = require(path.join(RACINE, "models", "serverRole.js"));
 const daily = require(path.join(RACINE, "interactions", "daily.js"));
 
 const ID_SERVEUR = "100000000000000001";
@@ -96,6 +97,8 @@ User.findOneAndUpdate = async (filtre, maj, options = {}) => {
   return options.returnDocument === 'after' ? copie(fiche) : avant;
 };
 ServerConfig.findOne = async () => null;
+// Pas de base ici : les rôles de niveau sont lus comme absents (une descente par malus ne bloque donc pas le test).
+ServerRole.findOne = async () => null;
 
 function nouvelleFiche(surcharges = {}) {
   return {
@@ -175,11 +178,14 @@ test("la carte de récupération ne retélécharge pas ses images à chaque ouve
   assert.strictEqual(new Set(chargements).size, chargements.length, `une image ne doit être chargée qu'une fois : ${chargements.join(", ")}`);
 });
 
-test("le plafond du malus ne rétrécit pas le montant stocké pour les Daily suivants", async () => {
+test("un malus plus grand que le Daily retire la différence du solde, et le montant stocké ne rétrécit pas", async () => {
+  // Daily de 200 XP, malus de 250 : 50 XP sortent du solde (1 000 → 950). À 950 XP, le niveau 5 n'est plus atteint : il baisse à 3.
   fiche = nouvelleFiche({ malusDaily: 250, malusDuration: 3 });
   await daily.reclamerDailyXP(fauxInteraction([]), bot);
-  assert.strictEqual(fiche.xp, 1000, "un malus plus grand que le Daily du jour retire tout le Daily, sans gain");
-  assert.strictEqual(fiche.malusDaily, 250, "le montant du malus ne doit pas être réduit au plafond");
+  assert.strictEqual(fiche.xp, 950, "200 XP gagnées, 250 XP de malus");
+  assert.strictEqual(fiche.careerXP, 950, "le miroir suit le solde");
+  assert.strictEqual(fiche.level, 3, "950 XP correspondent au niveau 3");
+  assert.strictEqual(fiche.malusDaily, 250, "le montant du malus ne doit pas être réduit");
   assert.strictEqual(fiche.malusDuration, 2, "un Daily consomme une journée de malus");
 });
 
