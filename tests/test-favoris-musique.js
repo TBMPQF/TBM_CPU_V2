@@ -175,7 +175,8 @@ function favorisDe(personne, nombre, serveur = "S1") {
 }
 
 // Clic sur un bouton ou un menu du panneau : chaque réponse est notée dans `reponses`.
-function fauxClic({ customId, auteur = "A", serveur = "S1", valeurs = null }) {
+// `serveur` à null : c'est un message privé, l'interaction n'a pas de serveur.
+function fauxClic({ customId, auteur = "A", serveur = "S1", valeurs = null, client = undefined }) {
   const reponses = [];
   const message = { supprime: false, delete: async () => { message.supprime = true; } };
   return {
@@ -183,7 +184,8 @@ function fauxClic({ customId, auteur = "A", serveur = "S1", valeurs = null }) {
     customId,
     values: valeurs,
     user: { id: auteur },
-    guild: { id: serveur },
+    guild: serveur === null ? null : { id: serveur },
+    client,
     message,
     reply: async (options) => { reponses.push({ type: "reply", ...options }); },
     deferUpdate: async () => { reponses.push({ type: "deferUpdate" }); },
@@ -195,18 +197,18 @@ const lignesJson = (vue) => vue.components.map((ligne) => ligne.toJSON());
 const piedDePage = (vue) => vue.embeds[0].toJSON().footer?.text;
 
 test("panneau : une page montre 10 favoris, le menu propose ces 10, la navigation suit la page", () => {
-  const vue = panneau.construireVue({ favoris: favorisDe("A", 25), page: 1, auteurId: "A" });
+  const vue = panneau.construireVue({ favoris: favorisDe("A", 25), page: 1, auteurId: "A", serveurId: "S1" });
   const [ligneMenu, ligneNavigation] = lignesJson(vue);
   assert.equal(vue.embeds[0].toJSON().description.split("\n").length, 10);
   assert.equal(ligneMenu.components[0].options.length, 10);
   assert.equal(piedDePage(vue), "Page 1/3 · 25 favoris");
   assert.equal(ligneNavigation.components[0].disabled, true, "pas de page précédente sur la première page");
   assert.equal(ligneNavigation.components[1].disabled, false);
-  assert.equal(ligneNavigation.components[1].custom_id, "FAVORIS_PAGE:A:2");
+  assert.equal(ligneNavigation.components[1].custom_id, "FAVORIS_PAGE:A:S1:2");
 });
 
 test("panneau : la dernière page n'affiche que le reste, sans page suivante", () => {
-  const vue = panneau.construireVue({ favoris: favorisDe("A", 25), page: 3, auteurId: "A" });
+  const vue = panneau.construireVue({ favoris: favorisDe("A", 25), page: 3, auteurId: "A", serveurId: "S1" });
   const [ligneMenu, ligneNavigation] = lignesJson(vue);
   assert.equal(ligneMenu.components[0].options.length, 5);
   assert.equal(piedDePage(vue), "Page 3/3 · 25 favoris");
@@ -214,16 +216,21 @@ test("panneau : la dernière page n'affiche que le reste, sans page suivante", (
 });
 
 test("panneau : sans favori, un message et le seul bouton Fermer", () => {
-  const vue = panneau.construireVue({ favoris: [], auteurId: "A" });
+  const vue = panneau.construireVue({ favoris: [], auteurId: "A", serveurId: "S1" });
   const lignes = lignesJson(vue);
   assert.equal(lignes.length, 1);
-  assert.deepStrictEqual(lignes[0].components.map((bouton) => bouton.custom_id), ["FAVORIS_FERMER:A"]);
+  assert.deepStrictEqual(lignes[0].components.map((bouton) => bouton.custom_id), ["FAVORIS_FERMER:A:S1"]);
   assert.match(vue.embeds[0].toJSON().description, /encore aucun favori/);
+});
+
+test("panneau : le titre donne le nom du serveur, pour savoir de quel serveur il s'agit", () => {
+  const vue = panneau.construireVue({ favoris: favorisDe("A", 2), auteurId: "A", serveurId: "S1", nomServeur: "Serveur test" });
+  assert.match(vue.embeds[0].toJSON().title, /Serveur test/);
 });
 
 test("panneau : un autre membre ne peut ni retirer ni feuilleter, et ses clics ne changent rien", async () => {
   const Favori = fauxFavoriPanneau(favorisDe("A", 3));
-  const clic = fauxClic({ customId: "FAVORIS_RETIRER:A:1", auteur: "B", valeurs: ["cle-A-0"] });
+  const clic = fauxClic({ customId: "FAVORIS_RETIRER:A:S1:1", auteur: "B", valeurs: ["cle-A-0"] });
   assert.equal(await panneau.traiterInteractionPanneau(clic, Favori), true);
   assert.match(clic.reponses[0].content, /autre personne/);
   assert.equal(clic.reponses[0].flags, MessageFlags.Ephemeral);
@@ -232,7 +239,7 @@ test("panneau : un autre membre ne peut ni retirer ni feuilleter, et ses clics n
 
 test("panneau : le menu retire seulement les musiques choisies, puis redessine la même page", async () => {
   const Favori = fauxFavoriPanneau([...favorisDe("A", 3), ...favorisDe("B", 1)]);
-  const clic = fauxClic({ customId: "FAVORIS_RETIRER:A:1", valeurs: ["cle-A-0", "cle-A-2"] });
+  const clic = fauxClic({ customId: "FAVORIS_RETIRER:A:S1:1", valeurs: ["cle-A-0", "cle-A-2"] });
   assert.equal(await panneau.traiterInteractionPanneau(clic, Favori), true);
   assert.deepStrictEqual(Favori.documents.map((d) => d.songKey), ["cle-A-1", "cle-B-0"]);
   assert.equal(clic.reponses[0].type, "update");
@@ -241,20 +248,45 @@ test("panneau : le menu retire seulement les musiques choisies, puis redessine l
 
 test("panneau : feuilleter ne retire rien et affiche la page demandée", async () => {
   const Favori = fauxFavoriPanneau(favorisDe("A", 25));
-  const clic = fauxClic({ customId: "FAVORIS_PAGE:A:2" });
+  const clic = fauxClic({ customId: "FAVORIS_PAGE:A:S1:2" });
   await panneau.traiterInteractionPanneau(clic, Favori);
   assert.equal(Favori.documents.length, 25);
   assert.equal(piedDePage(clic.reponses[0]), "Page 2/3 · 25 favoris");
 });
 
+test("panneau : un clic en message privé (sans serveur) fonctionne, et le nom du serveur vient du client", async () => {
+  const Favori = fauxFavoriPanneau(favorisDe("A", 12));
+  const clic = fauxClic({
+    customId: "FAVORIS_PAGE:A:S1:2",
+    serveur: null,
+    client: { guilds: { cache: new Map([["S1", { name: "Serveur test" }]]) } },
+  });
+  assert.equal(await panneau.traiterInteractionPanneau(clic, Favori), true);
+  assert.equal(clic.reponses[0].type, "update");
+  assert.equal(piedDePage(clic.reponses[0]), "Page 2/2 · 12 favoris");
+  assert.match(clic.reponses[0].embeds[0].toJSON().title, /Serveur test/);
+});
+
+test("panneau : un ancien panneau (identifiants sans serveur) est refusé, sans rien retirer", async () => {
+  const Favori = fauxFavoriPanneau(favorisDe("A", 3));
+  const retrait = fauxClic({ customId: "FAVORIS_RETIRER:A:1", valeurs: ["cle-A-0"] });
+  assert.equal(await panneau.traiterInteractionPanneau(retrait, Favori), true);
+  assert.match(retrait.reponses[0].content, /plus valable/);
+  assert.equal(retrait.reponses[0].flags, MessageFlags.Ephemeral);
+  const page = fauxClic({ customId: "FAVORIS_PAGE:A:2" });
+  await panneau.traiterInteractionPanneau(page, Favori);
+  assert.match(page.reponses[0].content, /plus valable/);
+  assert.equal(Favori.documents.length, 3);
+});
+
 test("panneau : « Tout retirer » demande confirmation, puis ne supprime que les favoris de ce serveur", async () => {
   const Favori = fauxFavoriPanneau([...favorisDe("A", 3, "S1"), ...favorisDe("A", 2, "S2"), ...favorisDe("B", 1, "S1")]);
-  const demande = fauxClic({ customId: "FAVORIS_TOUT:A", serveur: "S1" });
+  const demande = fauxClic({ customId: "FAVORIS_TOUT:A:S1", serveur: "S1" });
   await panneau.traiterInteractionPanneau(demande, Favori);
   assert.equal(Favori.documents.length, 6, "rien n'est retiré avant la confirmation");
   const boutons = lignesJson(demande.reponses[0]).flatMap((ligne) => ligne.components.map((bouton) => bouton.custom_id));
-  assert.deepStrictEqual(boutons, ["FAVORIS_TOUT_OK:A", "FAVORIS_PAGE:A:1"]);
-  const confirmation = fauxClic({ customId: "FAVORIS_TOUT_OK:A", serveur: "S1" });
+  assert.deepStrictEqual(boutons, ["FAVORIS_TOUT_OK:A:S1", "FAVORIS_PAGE:A:S1:1"]);
+  const confirmation = fauxClic({ customId: "FAVORIS_TOUT_OK:A:S1", serveur: "S1" });
   await panneau.traiterInteractionPanneau(confirmation, Favori);
   assert.deepStrictEqual(Favori.documents.map((d) => `${d.serverId}/${d.userId}`).sort(), ["S1/B", "S2/A", "S2/A"]);
   assert.match(confirmation.reponses[0].embeds[0].toJSON().description, /encore aucun favori/);
@@ -262,7 +294,7 @@ test("panneau : « Tout retirer » demande confirmation, puis ne supprime que le
 
 test("panneau : « Fermer » supprime le message du panneau et ne touche à rien", async () => {
   const Favori = fauxFavoriPanneau(favorisDe("A", 2));
-  const clic = fauxClic({ customId: "FAVORIS_FERMER:A" });
+  const clic = fauxClic({ customId: "FAVORIS_FERMER:A:S1" });
   await panneau.traiterInteractionPanneau(clic, Favori);
   assert.equal(clic.message.supprime, true);
   assert.equal(Favori.documents.length, 2);
@@ -274,12 +306,25 @@ test("un bouton qui n'est pas celui d'un panneau de favoris est laissé aux autr
   assert.equal(clic.reponses.length, 0);
 });
 
-test("-playlist setting : le panneau est publié avec les seuls favoris de la personne", async () => {
+test("-playlist setting : le panneau est envoyé à son auteur, avec ses seuls favoris, le nom du serveur et ses boutons", async () => {
   const Favori = fauxFavoriPanneau([...favorisDe("A", 2), ...favorisDe("B", 4)]);
   const envois = [];
-  await panneau.ouvrirPanneauFavoris({ send: async (contenu) => envois.push(contenu) }, Favori, "S1", "A");
+  await panneau.ouvrirPanneauFavoris({ send: async (contenu) => envois.push(contenu) }, Favori, "S1", "A", "Serveur test");
   assert.equal(envois.length, 1);
   assert.equal(piedDePage(envois[0]), "Page 1/1 · 2 favoris");
+  assert.match(envois[0].embeds[0].toJSON().title, /Serveur test/);
+  assert.ok(
+    lignesJson(envois[0]).every((ligne) => ligne.components.every((bouton) => bouton.custom_id.split(":")[2] === "S1")),
+    "chaque bouton porte l'identifiant du serveur"
+  );
+});
+
+test("-playlist setting : si le message privé ne part pas, l'erreur remonte à l'appelant", async () => {
+  const Favori = fauxFavoriPanneau(favorisDe("A", 1));
+  await assert.rejects(
+    () => panneau.ouvrirPanneauFavoris({ send: async () => { throw new Error("Cannot send messages to this user"); } }, Favori, "S1", "A"),
+    /Cannot send messages/
+  );
 });
 
 async function executerTests() {

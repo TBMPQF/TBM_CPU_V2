@@ -1,5 +1,6 @@
 // Panneau « -playlist setting » : les favoris de la personne qui l'a ouvert, à retirer un par un (menu) ou tous d'un coup.
-// Seule cette personne peut s'en servir : son identifiant est dans chaque bouton et chaque menu du panneau.
+// Le panneau est envoyé en message privé : seule cette personne le voit. Ses boutons portent son identifiant et celui du
+// serveur, car une interaction en message privé n'a pas de serveur.
 const {
   ActionRowBuilder,
   ButtonBuilder,
@@ -39,7 +40,9 @@ function lireFavoris(Favori, serveurId, utilisateurId) {
 
 // Vue du panneau : une page de favoris, le menu de retrait et la navigation. Sans favori, un message seulement.
 // `confirmationTout` remplace les boutons par une demande de confirmation avant de tout retirer.
-function construireVue({ favoris, page = 1, auteurId, confirmationTout = false }) {
+// Identifiant d'un bouton : action, personne, serveur, puis la page quand il en faut une.
+function construireVue({ favoris, page = 1, auteurId, serveurId, nomServeur = "ce serveur", confirmationTout = false }) {
+  const identifiant = (action, ...suite) => [`${PREFIXE}${action}`, auteurId, serveurId, ...suite].join(":");
   const total = favoris.length;
   const pages = nombreDePages(total);
   const pageCourante = Math.min(Math.max(1, Number(page) || 1), pages);
@@ -53,14 +56,14 @@ function construireVue({ favoris, page = 1, auteurId, confirmationTout = false }
       ],
       components: [
         new ActionRowBuilder().addComponents(
-          new ButtonBuilder().setCustomId(`${PREFIXE}TOUT_OK:${auteurId}`).setLabel("Tout retirer").setStyle(ButtonStyle.Danger),
-          new ButtonBuilder().setCustomId(`${PREFIXE}PAGE:${auteurId}:${pageCourante}`).setLabel("Annuler").setStyle(ButtonStyle.Secondary),
+          new ButtonBuilder().setCustomId(identifiant("TOUT_OK")).setLabel("Tout retirer").setStyle(ButtonStyle.Danger),
+          new ButtonBuilder().setCustomId(identifiant("PAGE", pageCourante)).setLabel("Annuler").setStyle(ButtonStyle.Secondary),
         ),
       ],
     };
   }
 
-  const boutonFermer = new ButtonBuilder().setCustomId(`${PREFIXE}FERMER:${auteurId}`).setLabel("Fermer").setStyle(ButtonStyle.Secondary);
+  const boutonFermer = new ButtonBuilder().setCustomId(identifiant("FERMER")).setLabel("Fermer").setStyle(ButtonStyle.Secondary);
 
   if (total === 0) {
     return {
@@ -68,7 +71,7 @@ function construireVue({ favoris, page = 1, auteurId, confirmationTout = false }
         new EmbedBuilder()
           .setColor("Purple")
           .setTitle("❤️丨**𝐓es favoris**")
-          .setDescription("𝐓u n'as **encore aucun favori** sur ce serveur. Clique sur ❤️ sous une musique pour l'ajouter."),
+          .setDescription(`𝐓u n'as **encore aucun favori** sur ${nomServeur}. Clique sur ❤️ sous une musique pour l'ajouter.`),
       ],
       components: [new ActionRowBuilder().addComponents(boutonFermer)],
     };
@@ -80,12 +83,12 @@ function construireVue({ favoris, page = 1, auteurId, confirmationTout = false }
 
   const embed = new EmbedBuilder()
     .setColor("Purple")
-    .setTitle("❤️丨**𝐓es favoris sur ce serveur**")
+    .setTitle(`❤️丨**𝐓es favoris sur ${nomServeur}**`)
     .setDescription(lignes.join("\n"))
     .setFooter({ text: `Page ${pageCourante}/${pages} · ${total} favori${total > 1 ? "s" : ""}` });
 
   const menu = new StringSelectMenuBuilder()
-    .setCustomId(`${PREFIXE}RETIRER:${auteurId}:${pageCourante}`)
+    .setCustomId(identifiant("RETIRER", pageCourante))
     .setPlaceholder("Choisis des musiques à retirer")
     .setMinValues(1)
     .setMaxValues(elements.length)
@@ -100,43 +103,54 @@ function construireVue({ favoris, page = 1, auteurId, confirmationTout = false }
 
   const navigation = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
-      .setCustomId(`${PREFIXE}PAGE:${auteurId}:${pageCourante - 1}`)
+      .setCustomId(identifiant("PAGE", pageCourante - 1))
       .setEmoji("⬅️")
       .setStyle(ButtonStyle.Secondary)
       .setDisabled(pageCourante <= 1),
     new ButtonBuilder()
-      .setCustomId(`${PREFIXE}PAGE:${auteurId}:${pageCourante + 1}`)
+      .setCustomId(identifiant("PAGE", pageCourante + 1))
       .setEmoji("➡️")
       .setStyle(ButtonStyle.Secondary)
       .setDisabled(pageCourante >= pages),
-    new ButtonBuilder().setCustomId(`${PREFIXE}TOUT:${auteurId}`).setLabel("Tout retirer").setStyle(ButtonStyle.Danger),
+    new ButtonBuilder().setCustomId(identifiant("TOUT")).setLabel("Tout retirer").setStyle(ButtonStyle.Danger),
     boutonFermer,
   );
 
   return { embeds: [embed], components: [new ActionRowBuilder().addComponents(menu), navigation] };
 }
 
-// « -playlist setting » : publie le panneau dans le salon, à la personne qui a tapé la commande.
-async function ouvrirPanneauFavoris(salon, Favori, serveurId, auteurId) {
+// « -playlist setting » : envoie le panneau en message privé à la personne qui a tapé la commande.
+// Renvoie la promesse de l'envoi : elle échoue si la personne n'accepte pas les messages privés.
+async function ouvrirPanneauFavoris(destinataire, Favori, serveurId, auteurId, nomServeur = "ce serveur") {
   const favoris = await lireFavoris(Favori, serveurId, auteurId);
-  return salon.send(construireVue({ favoris, page: 1, auteurId }));
+  return destinataire.send(construireVue({ favoris, page: 1, auteurId, serveurId, nomServeur }));
 }
 
 // Boutons et menu du panneau. Renvoie false si l'interaction ne vient pas d'un panneau de favoris.
 async function traiterInteractionPanneau(interaction, Favori) {
   const identifiant = typeof interaction.customId === "string" ? interaction.customId : "";
   if (!identifiant.startsWith(PREFIXE)) return false;
-  const [action, auteurId, page] = identifiant.slice(PREFIXE.length).split(":");
+  const morceaux = identifiant.slice(PREFIXE.length).split(":");
+  const [action, auteurId, serveurId, page] = morceaux;
 
   if (interaction.user.id !== auteurId) {
     await interaction.reply({ content: ":lock:丨Ce panneau appartient à une autre personne.", flags: MessageFlags.Ephemeral });
     return true;
   }
 
-  const serveurId = interaction.guild.id;
   if (action === "FERMER") {
     await interaction.deferUpdate();
     await interaction.message.delete().catch(journaliserErreur("musique : fermeture du panneau des favoris"));
+    return true;
+  }
+
+  // Un panneau ouvert avant ce changement n'a pas le serveur dans ses identifiants : on le signale au lieu de deviner.
+  const longueurAttendue = action === "PAGE" || action === "RETIRER" ? 4 : 3;
+  if (morceaux.length !== longueurAttendue) {
+    await interaction.reply({
+      content: ":x:丨Ce panneau n'est plus valable. Retape `-playlist setting` pour en ouvrir un nouveau.",
+      flags: MessageFlags.Ephemeral,
+    });
     return true;
   }
 
@@ -147,8 +161,9 @@ async function traiterInteractionPanneau(interaction, Favori) {
   }
 
   const favoris = await lireFavoris(Favori, serveurId, auteurId);
+  const nomServeur = interaction.client?.guilds?.cache?.get(serveurId)?.name ?? "ce serveur";
   await interaction.update(
-    construireVue({ favoris, page: Number(page) || 1, auteurId, confirmationTout: action === "TOUT" })
+    construireVue({ favoris, page: Number(page) || 1, auteurId, serveurId, nomServeur, confirmationTout: action === "TOUT" })
   );
   return true;
 }

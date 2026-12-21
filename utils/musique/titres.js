@@ -80,7 +80,7 @@ const TITLE_STOP = new Set([
 
 function tokensFromTitle(t = "") {
   const base = normalizeTitle(t)
-    .replace(/[^a-z0-9\s]/gi, " ")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
     .replace(/\b(?:pt|part)\s*\d+\b/gi, " ")
     .replace(/\b(ii+|iv|v|vi+|x+)\b/gi, " ")
     .replace(/\b\d+\b/g, " ")
@@ -100,10 +100,20 @@ function jaccardSim(aTokens, bTokens) {
   return union ? inter / union : 0;
 }
 
-function tooSimilarTitle(a = "", b = "") {
+// Deux titres se ressemblent quand ils partagent assez de mots (0,5 par défaut).
+function tooSimilarTitle(a = "", b = "", seuil = 0.5) {
   const ta = tokensFromTitle(a), tb = tokensFromTitle(b);
   if (!ta.length || !tb.length) return false;
-  return jaccardSim(ta, tb) >= 0.5;
+  return jaccardSim(ta, tb) >= seuil;
+}
+
+// Le titre d'une chanson, de trois mots ou plus, contenu en entier dans un autre titre : c'est la même chanson, en version
+// ou avec un autre clip (« La danse des canards (Version longue) » pour « La danse des canards »).
+function contientLaChanson(titre = "", chanson = "") {
+  const mots = tokensFromTitle(chanson);
+  if (mots.length < 3) return false;
+  const dansTitre = new Set(tokensFromTitle(titre));
+  return mots.every((mot) => dansTitre.has(mot));
 }
 
 // « Artiste - Topic » ou « ArtisteVEVO » : on garde le nom pour chercher d'autres morceaux de l'artiste.
@@ -128,18 +138,38 @@ function normalizeTitleForSearch(titre) {
     .trim();
 }
 
+// Nom de chaîne réduit à ses lettres et chiffres : « Léman - Topic » et « léman » se ressemblent.
+function nomDeChaineComparable(nom = "") {
+  return String(nom || "")
+    .toLowerCase()
+    .replace(/\s*-\s*topic$/, "")
+    .replace(/vevo$/, "")
+    .replace(/[^\p{L}\p{N}]/gu, "");
+}
+
+// La chaîne qui publie une vidéo désigne souvent l'artiste : « la danse des canards - Léman » vient de la chaîne Léman.
+function memeNomDeChaine(a, b) {
+  const x = nomDeChaineComparable(a);
+  const y = nomDeChaineComparable(b);
+  return x.length >= 3 && y.length >= 3 && (x.includes(y) || y.includes(x));
+}
+
 // Artiste et titre d'une musique, pour chercher d'autres morceaux du même artiste (AutoDJ).
+// Le format attendu est « Artiste - Titre ». Quand la chaîne qui publie ressemble au côté droit seulement,
+// le titre est à gauche et l'artiste à droite (« la danse des canards - Léman »).
 function parseArtistAndTitle(song) {
   const cleaned = normalizeTitleForSearch(song?.name || "");
   const dashSplit = cleaned.split(/\s[-–—]\s/);
+  const uploader = song?.uploader?.name || song?.uploader || song?.author || null;
   let artistFromTitle = null, titleFromTitle = null;
 
   if (dashSplit.length >= 2) {
-    artistFromTitle = dashSplit[0].trim();
-    titleFromTitle = dashSplit.slice(1).join(' - ').trim();
+    const gauche = dashSplit[0].trim();
+    const droite = dashSplit.slice(1).join(' - ').trim();
+    const inverse = memeNomDeChaine(uploader, droite) && !memeNomDeChaine(uploader, gauche);
+    artistFromTitle = inverse ? droite : gauche;
+    titleFromTitle = inverse ? gauche : droite;
   }
-
-  const uploader = song?.uploader?.name || song?.uploader || song?.author || null;
 
   return {
     cleanedTitle: cleaned,
@@ -160,6 +190,7 @@ module.exports = {
   tokensFromTitle,
   seriesKey,
   tooSimilarTitle,
+  contientLaChanson,
   nomArtiste,
   songKeyOf,
   estPlaylist,

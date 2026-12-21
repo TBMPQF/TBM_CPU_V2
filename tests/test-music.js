@@ -450,7 +450,7 @@ function terminerMorceau(distube, salon, { identifiant, titre, artiste }) {
 
 const annonceAutoDj = (salon) => salon.envois.some((m) => /aucune musique/.test(m.contenu?.embeds?.[0]?.data?.description ?? ""));
 
-test("AutoDJ : sans autre chanson, joue une variante de la même chanson au lieu de quitter", async () => {
+test("AutoDJ : seulement des variantes de la chanson en cours : rien n'est relancé, le salon est prévenu", async () => {
   reinitialiser();
   process.env.FAKE_YT_JSON = JSON.stringify({
     _type: "playlist",
@@ -462,12 +462,62 @@ test("AutoDJ : sans autre chanson, joue une variante de la même chanson au lieu
   });
   const { distube, salon, serveur, gestionnaireInteraction } = nouvelleInstance({ vocalBot: vocalA });
   await gestionnaireInteraction(interactionBouton("AUTODJ_TOGGLE", serveur, salon, vocalA));
+  distube.connexion = { connection: {} }; // le bot est bien dans le salon vocal
 
   terminerMorceau(distube, salon, { identifiant: "ORBCURRENT1", titre: "Orbite Lointaine (Official Video)", artiste: "Groupe Orbite" });
+  await attendre(() => distube.connexion === undefined && annonceAutoDj(salon));
+
+  assert.equal(distube.appels.length, 0, "un remix de la même chanson n'est pas relancé");
+  assert.ok(annonceAutoDj(salon), "le salon doit savoir pourquoi le bot part");
+  assert.equal(distube.connexion, undefined, "le bot quitte le vocal après l'annonce");
+});
+
+test("AutoDJ : une chanson déjà jouée, même sous un autre clip ou en remix, n'est jamais reprise", async () => {
+  reinitialiser();
+  process.env.FAKE_YT_JSON = JSON.stringify({
+    _type: "playlist",
+    entries: [
+      { id: "DIXUNE00001", title: "Groupe Dix - Chanson Une (Official Video)", duration: 200, channel: "Groupe Dix" },
+      { id: "DIXREMIX001", title: "Groupe Dix - Chanson Une (Remix)", duration: 210, channel: "Groupe Dix" },
+      { id: "DIXDEUX0001", title: "Groupe Dix - Chanson Deux (Official Audio)", duration: 190, channel: "Groupe Dix" },
+    ],
+  });
+  const { distube, salon, serveur, gestionnaireInteraction } = nouvelleInstance({ vocalBot: vocalA });
+  await gestionnaireInteraction(interactionBouton("AUTODJ_TOGGLE", serveur, salon, vocalA));
+
+  terminerMorceau(distube, salon, { identifiant: "DIXCURRENT1", titre: "Groupe Dix - Chanson Une (Official Video)", artiste: "Groupe Dix" });
+  await attendre(() => distube.appels.length > 0);
+  assert.equal(distube.appels.length, 1, lireAppels().join("\n"));
+  assert.equal(distube.appels[0].chanson.url, "https://www.youtube.com/watch?v=DIXDEUX0001", "l'autre chanson, pas un autre clip de la première");
+
+  // La chanson lancée se termine : il ne reste que des versions de « Chanson Une » et la chanson déjà jouée.
+  terminerMorceau(distube, salon, { identifiant: "DIXDEUX0001", titre: "Groupe Dix - Chanson Deux (Official Audio)", artiste: "Groupe Dix" });
+  await attendre(() => annonceAutoDj(salon));
+  assert.equal(distube.appels.length, 1, "aucune nouvelle lecture");
+  assert.ok(annonceAutoDj(salon), "le salon est prévenu quand il n'y a plus rien de nouveau");
+});
+
+test("AutoDJ : « la danse des canards - Léman » : la recherche vise Léman, la même chanson sous une autre chaîne est écartée", async () => {
+  reinitialiser();
+  process.env.FAKE_YT_JSON = JSON.stringify({
+    _type: "playlist",
+    entries: [
+      { id: "CANARDVER01", title: "La danse des canards (Official Audio)", duration: 200, channel: "Autre chaine" },
+      { id: "LEMANAUTRE1", title: "Léman - Petit poisson (Official Audio)", duration: 180, channel: "Léman" },
+    ],
+  });
+  const { distube, salon, serveur, gestionnaireInteraction } = nouvelleInstance({ vocalBot: vocalA });
+  await gestionnaireInteraction(interactionBouton("AUTODJ_TOGGLE", serveur, salon, vocalA));
+
+  // Titre « chanson - artiste » : c'est la chaîne qui publie (Léman) qui désigne l'artiste.
+  terminerMorceau(distube, salon, { identifiant: "LEMANCURR01", titre: "la danse des canards - Léman", artiste: "Léman" });
   await attendre(() => distube.appels.length > 0);
 
   assert.equal(distube.appels.length, 1, lireAppels().join("\n"));
-  assert.equal(distube.appels[0].chanson.url, "https://www.youtube.com/watch?v=ORBREMIX001");
+  assert.equal(distube.appels[0].chanson.url, "https://www.youtube.com/watch?v=LEMANAUTRE1", "une autre chanson de Léman, pas une autre version de la même");
+  const recherches = lireAppels().filter((ligne) => ligne.includes("ytsearch"));
+  assert.ok(recherches.length > 0, "une recherche a été faite");
+  assert.ok(recherches.every((ligne) => /l.man/i.test(ligne)), "les recherches visent l'artiste, jamais le titre :\n" + recherches.join("\n"));
 });
 
 test("AutoDJ : une autre chanson de l'artiste passe avant une variante, et la recherche vise l'artiste", async () => {
@@ -632,26 +682,31 @@ test("sans mode AutoDJ enregistré en base, la fin d'un morceau ne relance rien"
   assert.equal(distube.appels.length, 0, lireAppels().join("\n"));
 });
 
-test("-playlist setting : le panneau est publié, un autre membre ne peut pas s'en servir, l'auteur retire une musique", async () => {
+test("-playlist setting : le panneau part en message privé ; un autre membre ne peut pas s'en servir ; l'auteur retire une musique", async () => {
   reinitialiser();
   ajouterFavori(SERVEUR_ID, MEMBRE_ID, "Premiere", "FAVPREM0001");
   ajouterFavori(SERVEUR_ID, MEMBRE_ID, "Deuxieme", "FAVDEUX0002");
   ajouterFavori(SERVEUR_ID, "AUTRE", "Pas la mienne", "FAVAUTRE004");
   const { gestionnaireMessage, gestionnaireInteraction, distube, salon, serveur } = nouvelleInstance({ vocalBot: null });
   const message = creerMessageUtilisateur(salon, serveur, "-playlist setting", vocalA);
+  const prives = [];
+  message.author.send = async (contenu) => { prives.push(contenu); return { id: "PRIVE1" }; };
   await gestionnaireMessage(message);
   assert.equal(message.supprime, true, "la commande est effacée");
   assert.equal(distube.appels.length, 0, "le panneau ne lance aucune musique");
   assert.equal(lireAppels().length, 0, "« setting » n'est pas une recherche");
-  const publie = dernierPanneau(salon);
+  assert.equal(salon.envois.length, 0, "rien ne s'affiche dans le salon : le panneau reste privé");
+  assert.equal(prives.length, 1, "le panneau part en message privé à son auteur");
+  const publie = prives[0];
   const description = publie.embeds[0].toJSON().description;
   assert.ok(description.includes("Premiere") && description.includes("Deuxieme"), description);
   assert.ok(!description.includes("Pas la mienne"), "les favoris des autres ne sont pas montrés");
   const menu = publie.components[0].toJSON().components[0];
   assert.equal(menu.options.length, 2);
   const reponses = [];
+  // En message privé, l'interaction n'a pas de serveur : seuls la personne et le panneau comptent.
   const clicAutre = {
-    ...interactionBouton(menu.custom_id, serveur, salon, vocalA),
+    ...interactionBouton(menu.custom_id, null, null, null),
     user: { id: "AUTRE" },
     values: ["FAVPREM0001"],
     reply: async (contenu) => { reponses.push(contenu); },
@@ -662,9 +717,10 @@ test("-playlist setting : le panneau est publié, un autre membre ne peut pas s'
   // L'auteur retire « Premiere » par le même menu : seule cette musique part, les favoris des autres restent.
   const misAJour = [];
   const clicAuteur = {
-    ...interactionBouton(menu.custom_id, serveur, salon, vocalA),
+    ...interactionBouton(menu.custom_id, null, null, null),
     isButton: () => false,
     user: { id: MEMBRE_ID },
+    client: { guilds: { cache: new Map([[SERVEUR_ID, { name: "Serveur test" }]]) } },
     values: ["FAVPREM0001"],
     update: async (contenu) => { misAJour.push(contenu); },
   };
@@ -672,6 +728,21 @@ test("-playlist setting : le panneau est publié, un autre membre ne peut pas s'
   assert.deepStrictEqual(favoris.filter((f) => f.userId === MEMBRE_ID).map((f) => f.songKey), ["FAVDEUX0002"]);
   assert.equal(favoris.filter((f) => f.userId === "AUTRE").length, 1, "les favoris des autres restent");
   assert.equal(misAJour[0].embeds[0].toJSON().footer.text, "Page 1/1 · 1 favori");
+  assert.match(misAJour[0].embeds[0].toJSON().title, /Serveur test/, "le titre dit de quel serveur il s'agit");
+});
+
+test("-playlist setting : messages privés fermés, le salon est prévenu sans rien montrer des favoris", async () => {
+  reinitialiser();
+  ajouterFavori(SERVEUR_ID, MEMBRE_ID, "Premiere", "FAVPREM0001");
+  const { gestionnaireMessage, salon, serveur } = nouvelleInstance({ vocalBot: null });
+  const message = creerMessageUtilisateur(salon, serveur, "-playlist setting", vocalA);
+  message.author.send = async () => { throw Object.assign(new Error("Cannot send messages to this user"), { code: 50007 }); };
+  await gestionnaireMessage(message);
+  assert.equal(message.supprime, true, "la commande est effacée");
+  assert.equal(salon.envois.length, 1, "une seule notice, dans le salon");
+  const notice = salon.envois[0].contenu.embeds[0].toJSON().description;
+  assert.match(notice, /messages privés/, notice);
+  assert.ok(!notice.includes("Premiere"), "aucun favori n'est montré dans le salon");
 });
 
 test("salon de musique : seul le salon configuré accepte les demandes ; ailleurs, « -playlist setting » ne fait rien", async () => {
@@ -684,8 +755,12 @@ test("salon de musique : seul le salon configuré accepte les demandes ; ailleur
   assert.strictEqual(salon.envois.length, 0, "ce salon n'est pas le salon configuré : rien n'est posté");
   assert.strictEqual(ailleurs.supprime, false, "le message n'est pas touché");
   const configure = creerSalon(serveur, "SALON-AUTRE");
-  await gestionnaireMessage(creerMessageUtilisateur(configure, serveur, "-playlist setting", vocalA));
-  assert.ok(dernierPanneau(configure), "le panneau est posté dans le salon configuré");
+  const dansConfigure = creerMessageUtilisateur(configure, serveur, "-playlist setting", vocalA);
+  const prives = [];
+  dansConfigure.author.send = async (contenu) => { prives.push(contenu); };
+  await gestionnaireMessage(dansConfigure);
+  assert.equal(prives.length, 1, "dans le salon configuré, le panneau part en message privé");
+  assert.strictEqual(configure.envois.length, 0, "rien ne s'affiche dans le salon configuré");
 });
 
 test("« Envoyer » : l'embed part dans le salon configuré, et l'ancien, dans un autre salon, est retiré", async () => {
