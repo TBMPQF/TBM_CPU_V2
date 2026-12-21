@@ -246,7 +246,7 @@ test("/setconfig, Log : chaque thème affiche son nombre de journaux actifs", as
 
   const description = reponse.embeds[0].data.description;
   assert.ok(description.includes("**𝐌odération** : `10 sur 10`"), description);
-  assert.ok(description.includes("**𝐄conomie** : `3 sur 5`"), description);
+  assert.ok(description.includes("**𝐄conomie** : `4 sur 6`"), description);
   assert.ok(description.includes("**𝐂ommunauté & bot** : `5 sur 5`"), description);
 });
 

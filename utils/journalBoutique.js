@@ -9,6 +9,7 @@ const User = require("../models/experience");
 const { enGras } = require("./typographie");
 const { formaterFalconix } = require("./boutiqueCatalogue");
 const { journalActif } = require("./journal");
+const { carriereDerivee } = require("./niveaux");
 
 const NOM_FIL = "boutique";
 const AUTO_ARCHIVAGE_MINUTES = 10080; // une semaine d'inactivité avant archivage du fil
@@ -91,7 +92,7 @@ function construireEmbedAchat({ membre, article, profil, soldeAvant, bilan, clas
       name: "📊 Statistiques à l'achat",
       value: [
         `Niveau \`${nombre(profil.level)}\` · Prestige \`${nombre(profil.prestige)}\` · Classement \`${rang}\``,
-        `XP \`${nombre(profil.xp)}\` · XP carrière \`${nombre(profil.careerXP)}\` · Messages \`${nombre(profil.messageCount)}\``,
+        `XP \`${nombre(profil.xp)}\` · XP carrière \`${nombre(carriereDerivee(profil))}\` · Messages \`${nombre(profil.messageCount)}\``,
         `Vocal \`${formaterVocal(profil.voiceTime)}\` · Série \`${nombre(profil.consecutiveDaily)}\` · Record \`${nombre(profil.maxDaily)}\` · Jetons \`${nombre(profil.jetonsRattrapage)}\``,
       ].join("\n"),
     })

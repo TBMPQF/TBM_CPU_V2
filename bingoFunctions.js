@@ -28,7 +28,7 @@ function intervalleAleatoire(min, max) {
 async function ajouterXPUtilisateur(userId, guildId, xpAjouter, bot) {
   let user;
   try {
-    user = await User.findOneAndUpdate({ userID: userId, serverID: guildId }, { $inc: { xp: xpAjouter } }, { returnDocument: 'after' });
+    user = await User.findOneAndUpdate({ userID: userId, serverID: guildId }, { $inc: { xp: xpAjouter, careerXP: xpAjouter } }, { returnDocument: 'after' });
   } catch (error) {
     console.error("[XP BINGO] Erreur lors de l'ajout des XP :", error);
     return false;

@@ -91,17 +91,26 @@ test("le remerciement reprend une phrase de la liste avec la mention du membre",
   const message = bumpDisboard("U2");
   message.guild.channels.cache.set(ID_SALON_IMPLICATIONS, salonImplications);
 
-  await avecFaux([
-    [User, "findOneAndUpdate", async () => ({})],
-    [ServerConfig, "findOne", async () => ({ implicationsChannelID: ID_SALON_IMPLICATIONS, lastBumpMessageID: null, save: async () => {} })],
-  ], async () => {
-    await messageCreate.execute(message, {});
-  });
+  // Tirage fixé sur la première phrase, qui porte la mention. Certaines phrases de la liste (la 29e)
+  // n'ont pas de `<USER_MENTION>` : sans ce tirage fixé, le test échouait une fois sur quatre-vingts.
+  const aleaOriginal = Math.random;
+  Math.random = () => 0;
+  try {
+    await avecFaux([
+      [User, "findOneAndUpdate", async () => ({})],
+      [ServerConfig, "findOne", async () => ({ implicationsChannelID: ID_SALON_IMPLICATIONS, lastBumpMessageID: null, save: async () => {} })],
+    ], async () => {
+      await messageCreate.execute(message, {});
+    });
+  } finally {
+    Math.random = aleaOriginal;
+  }
 
   assert.strictEqual(appels.length, 1);
   assert.ok(appels[0].includes("<@U2>"), "la mention du membre est présente");
   const attendus = messagesRandom.bump.map((modele) => modele.replace("<USER_MENTION>", "<@U2>"));
   assert.ok(attendus.includes(appels[0]), "le texte vient de la liste des phrases de bump");
+  assert.strictEqual(appels[0], attendus[0], "tirage fixé : c'est la première phrase");
 });
 
 test("un message ordinaire d'un bot n'ajoute ni XP ni bump", async () => {
