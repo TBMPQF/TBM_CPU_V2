@@ -72,6 +72,28 @@ test("le titre se découpe en artiste et titre, sans le bruit du clip (AutoDJ)",
   });
 });
 
+test("le titre se lit « chanson - artiste » quand la chaîne qui publie est l'artiste (AutoDJ)", () => {
+  assert.deepStrictEqual(titres.parseArtistAndTitle({ name: "la danse des canards - léman", uploader: { name: "Léman" } }), {
+    cleanedTitle: "la danse des canards - léman", artistFromTitle: "léman", titleFromTitle: "la danse des canards", uploader: "Léman",
+  });
+});
+
+test("« Artiste - Topic » désigne l'artiste ; un « Artiste - Titre » normal n'est pas inversé", () => {
+  assert.strictEqual(titres.parseArtistAndTitle({ name: "la danse des canards - léman", uploader: { name: "Léman - Topic" } }).artistFromTitle, "léman");
+  assert.strictEqual(titres.parseArtistAndTitle({ name: "Artiste - Titre", uploader: { name: "Artiste - Topic" } }).artistFromTitle, "Artiste");
+});
+
+test("les lettres accentuées restent dans les mots : « Léman » n'est pas réduit à « man »", () => {
+  assert.deepStrictEqual(titres.tokensFromTitle("Léman - Petit poisson (Official Audio)"), ["léman", "petit", "poisson"]);
+});
+
+test("un titre de trois mots ou plus, présent en entier dans un autre titre, désigne la même chanson", () => {
+  assert.strictEqual(titres.contientLaChanson("La danse des canards (Version longue)", "la danse des canards"), true);
+  assert.strictEqual(titres.contientLaChanson("Léman - La danse des canards", "La danse des canards"), true);
+  assert.strictEqual(titres.contientLaChanson("Léman - Petit poisson", "La danse des canards"), false);
+  assert.strictEqual(titres.contientLaChanson("Groupe Dix - Chanson Deux", "Chanson Une"), false, "deux mots seulement : pas assez pour conclure");
+});
+
 async function executerTests() {
   let echecs = 0;
   for (const { nom, fonction } of tests) {

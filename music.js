@@ -3,7 +3,7 @@ const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags
 const Music = require("./models/music");
 const { extracteurYtDlp } = require("./utils/distube");
 const { rechercher, meilleurResultat, lireLien, raisonIndisponible } = require("./utils/recherche");
-const { LIEN_WEB, nettoyerTitre, DEFAULT_THUMB, getSongThumb, canonicalSongId, looksLikeOfficialMusic, seriesKey, tooSimilarTitle, nomArtiste, parseArtistAndTitle, estPlaylist } = require("./utils/musique/titres");
+const { LIEN_WEB, nettoyerTitre, DEFAULT_THUMB, getSongThumb, canonicalSongId, looksLikeOfficialMusic, seriesKey, tooSimilarTitle, contientLaChanson, nomArtiste, parseArtistAndTitle, estPlaylist } = require("./utils/musique/titres");
 const { versInfoFavori, melangerListe, lireCommandePlaylist, basculerFavori } = require("./utils/musique/favoris");
 const Favori = require("./models/musiqueFavori");
 const { construireEmbedBase, ligneBaseLecture } = require("./utils/musique/embedBase");
@@ -16,6 +16,9 @@ const DELAI_MESSAGE_MS = 5000;
 const HISTORIQUE_AUTODJ_MAX = 200;
 // Nombre maximal de favoris lancés par « -playlist » : au-delà, le salon est prévenu.
 const MAX_FAVORIS_LANCES = 200;
+// Deux titres qui se recouvrent à ce point désignent la même chanson (variante, remix, autre clip). Plus bas que cela,
+// ce sont deux chansons d'un même artiste, qui partagent souvent quelques mots (« Chanson Une » et « Chanson Deux »).
+const SEUIL_MEME_CHANSON = 0.75;
 
 // Musique créée à partir d'informations déjà connues : DisTube ne relance pas yt-dlp pour la lire.
 const versChanson = (info, membre) => extracteurYtDlp.creerChanson(info, { member: membre });
@@ -26,6 +29,7 @@ module.exports = (bot, distube) => {
 
   const autoDjEnabled = new Map();
   const autoDjHistory = new Map();
+  const autoDjTitres = new Map();
   const lastPlayedSong = new Map();
   const isAutoOn = (gid) => autoDjEnabled.get(gid) === true;
   const setAuto = (gid, v) => autoDjEnabled.set(gid, !!v);
@@ -43,42 +47,62 @@ module.exports = (bot, distube) => {
     .then((documents) => documents.forEach((doc) => setAuto(doc.serverId, true)))
     .catch((erreur) => console.error("[MUSIC] Lecture du mode AutoDJ impossible :", erreur));
 
-  function rememberPlay(gid, songOrUrl) {
-    const id = canonicalSongId(songOrUrl);
-    if (!id) return;
-    if (!autoDjHistory.has(gid)) autoDjHistory.set(gid, new Set());
-    const historique = autoDjHistory.get(gid);
-    historique.add(String(id));
-    // Un Set garde l'ordre d'arrivée : on oublie la plus ancienne quand il devient trop grand.
-    if (historique.size > HISTORIQUE_AUTODJ_MAX) historique.delete(historique.values().next().value);
+  // Chaque musique jouée est retenue par identifiant et par titre : une même chanson revient souvent sous un autre clip.
+  function rememberPlay(gid, song) {
+    const id = canonicalSongId(song);
+    if (id) {
+      if (!autoDjHistory.has(gid)) autoDjHistory.set(gid, new Set());
+      const historique = autoDjHistory.get(gid);
+      historique.add(String(id));
+      // Un Set garde l'ordre d'arrivée : on oublie la plus ancienne quand il devient trop grand.
+      if (historique.size > HISTORIQUE_AUTODJ_MAX) historique.delete(historique.values().next().value);
+    }
+    // Le titre seul, sans l'artiste, est retenu aussi : la même chanson sous un autre artiste reste reconnue.
+    const { titleFromTitle } = parseArtistAndTitle(song);
+    const titres = [song?.name || song?.title || "", titleFromTitle || ""].filter(Boolean);
+    if (titres.length === 0) return;
+    if (!autoDjTitres.has(gid)) autoDjTitres.set(gid, []);
+    const memoire = autoDjTitres.get(gid);
+    for (const titre of titres) {
+      memoire.push(titre);
+      if (memoire.length > HISTORIQUE_AUTODJ_MAX) memoire.shift();
+    }
   }
 
-  // Trois niveaux, du meilleur au dépannage. On cherche d'abord les autres morceaux de l'artiste :
-  // une recherche sur le titre ne ramène que des variantes de la même chanson (remix, live, clips...).
-  //   1. une autre chanson, clip officiel de préférence : la suite idéale, lancée tout de suite ;
-  //   2. une autre chanson avec une étiquette douteuse (cover, lyrics...) ;
-  //   3. une variante de la même chanson : en dernier recours, plutôt que de quitter en silence.
-  // Jamais proposés : lives, Shorts, mix trop longs, même vidéo et musiques déjà jouées dans le salon.
+  // Le thème vient de l'artiste et de la chaîne qui publie : leurs autres vidéos sont du même genre.
+  // La recherche ne vise le titre que sans artiste ni chaîne : le titre seul ne ramène que des variantes de la même
+  // chanson et des chansons qui en parlent (« tout ce qui tourne autour de la danse des canards »).
+  // Deux niveaux : une autre chanson, clip officiel de préférence (lancée tout de suite), puis une autre chanson avec une
+  // étiquette douteuse (cover, lyrics...). Si rien ne reste, le salon est prévenu et le bot quitte.
+  // Jamais proposés : lives, Shorts, mix trop longs, même vidéo, et toute musique déjà jouée dans le salon (même titre,
+  // titre seul sans l'artiste, variante, remix ou autre clip).
   async function pickRelatedTrack(guildId, currentSong) {
     try {
       if (!currentSong) return null;
 
       const { cleanedTitle, artistFromTitle, titleFromTitle, uploader } = parseArtistAndTitle(currentSong);
-      const queries = [];
       const artiste = nomArtiste(artistFromTitle || uploader);
+      const chaine = nomArtiste(uploader);
+      const queries = [];
       if (artiste) queries.push(artiste);
-      if (artistFromTitle && titleFromTitle) queries.push(`${artistFromTitle} ${titleFromTitle}`);
-      queries.push(cleanedTitle);
-      if (uploader) queries.push(`${cleanedTitle} ${uploader}`);
+      if (chaine && chaine.toLowerCase() !== (artiste ?? "").toLowerCase()) queries.push(chaine);
+      // Le titre ne sert de recherche que sans artiste ni chaîne.
+      if (queries.length === 0) queries.push(cleanedTitle);
 
       const seen = autoDjHistory.get(guildId) || new Set();
       const currentId = canonicalSongId(currentSong);
       const currentTitle = currentSong?.name || currentSong?.title || "";
       const queue = distube.getQueue(guildId);
       const recent = (queue?.previousSongs || []).slice(-4).map(s => s?.name || s?.title || "");
-      const series = [currentTitle, ...recent].map(seriesKey).filter(Boolean);
-      const memeChanson = (titre) => series.includes(seriesKey(titre));
-      const procheDeLaPrecedente = (titre) => tooSimilarTitle(titre, currentTitle) || recent.some(t => tooSimilarTitle(titre, t));
+      // Le titre seul, sans l'artiste, compte aussi : « La danse des canards (Version longue) » est la même chanson que
+      // « la danse des canards - Léman ».
+      const dejaEntendues = [currentTitle, titleFromTitle, ...recent, ...(autoDjTitres.get(guildId) || [])].filter(Boolean);
+      const dejaJouee = (titre) => {
+        const cle = seriesKey(titre);
+        return dejaEntendues.some((t) => (cle !== "" && seriesKey(t) === cle)
+          || tooSimilarTitle(titre, t, SEUIL_MEME_CHANSON)
+          || contientLaChanson(titre, t));
+      };
       const candidat = (v) => ({ url: v.webpage_url, title: v.title, info: v });
 
       const trouvees = [];
@@ -96,18 +120,13 @@ module.exports = (bot, distube) => {
           if (vid && (vid === currentId || seen.has(String(vid)))) continue;
 
           const titre = v.title || "";
-          if (memeChanson(titre)) {
-            trouvees.push({ video: v, niveau: 3 });
-          } else if (looksLikeOfficialMusic(titre) && !procheDeLaPrecedente(titre)) {
-            return candidat(v);
-          } else {
-            trouvees.push({ video: v, niveau: 2 });
-          }
+          if (dejaJouee(titre)) continue;
+          if (looksLikeOfficialMusic(titre)) return candidat(v);
+          trouvees.push(v);
         }
       }
 
-      const choix = trouvees.find(t => t.niveau === 2) || trouvees[0];
-      return choix ? candidat(choix.video) : null;
+      return trouvees[0] ? candidat(trouvees[0]) : null;
     } catch (_) { }
     return null;
   }
@@ -202,6 +221,7 @@ module.exports = (bot, distube) => {
     try {
       setAuto(gid, false);
       autoDjHistory.delete(gid);
+      autoDjTitres.delete(gid);
       lastPlayedSong.delete(gid);
     } catch (_) { }
     await enregistrerAutoDj(gid, false).catch((erreur) => console.error("[MUSIC] Arrêt du mode AutoDJ non enregistré :", erreur));
@@ -588,10 +608,16 @@ module.exports = (bot, distube) => {
     const commandePlaylist = lireCommandePlaylist(texte);
     if (commandePlaylist) {
       if (commandePlaylist.reglages) {
-        // « -playlist setting » : le panneau de gestion, réservé à l'auteur de la commande. Il ne touche ni à la file ni au vocal.
-        await ouvrirPanneauFavoris(message.channel, Favori, message.guild.id, message.author.id)
-          .catch(journaliserErreur("musique : panneau des favoris"));
+        // « -playlist setting » : le panneau part en message privé à son auteur, pour que lui seul le voie.
+        // Une commande écrite ne peut pas faire de message éphémère : seul un message privé reste visible d'une personne.
+        // Il ne touche ni à la file ni au vocal.
+        const envoye = await ouvrirPanneauFavoris(message.author, Favori, message.guild.id, message.author.id, message.guild.name)
+          .then(() => true)
+          .catch(() => false);
         await message.delete().catch(journaliserErreur("musique : suppression de la commande"));
+        if (!envoye) {
+          await notifierSalon(message.channel, ":x:丨𝐉e n'ai pas pu t'écrire en privé. Autorise les **messages privés** des membres de ce serveur, puis retape `-playlist setting`.");
+        }
         return;
       }
       await traiterPlaylistFavoris(message, commandePlaylist);
