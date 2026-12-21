@@ -1,6 +1,7 @@
 const { journaliserErreur } = require("../utils/erreurs");
 const { EmbedBuilder, ChannelType } = require("discord.js");
 const { construireEmbedBase, ligneBaseLecture } = require("../utils/musique/embedBase");
+const { migrerSalonMusique } = require("../utils/musique/salonMusique");
 const Discord = require("discord.js");
 const loadSlashCommands = require("../handlers/loaders/loadSlashCommands");
 const { chargerCommandesPourServeur } = loadSlashCommands;
@@ -82,7 +83,6 @@ module.exports = {
 
     // Lancer le Bingo + la vérif Twitch
     verifierEtLancerJeuxBingo(bot);
-    const serverId = SERVEUR_TBM_ID;
     
     //Reprise du suivi vocal (temps et XP) des membres déjà en vocal, là où le bot s'était arrêté : voir models/shared.js
     for (const [, guild] of bot.guilds.cache) {
@@ -172,9 +172,8 @@ module.exports = {
       }
     })();
 
-    // Réinitialise/crée le message de playlist pour la musique
-    async function resetMusicMessage(serverId) {
-      const channelMusicId = '1136327173343559810';
+    // Réinitialise/crée le message de playlist pour la musique, dans le salon de musique du serveur (/setconfig, section Musique).
+    async function resetMusicMessage(serverId, channelMusicId) {
 
       const channel = bot.channels.cache.get(channelMusicId) || await bot.channels.fetch(channelMusicId).catch(() => null);
       if (!channel) return console.error('Channel not found!');
@@ -187,11 +186,15 @@ module.exports = {
 
       const musicEntry = await Music.findOne({ serverId }).catch(() => null);
       if (musicEntry && musicEntry.messageId) {
-        const existingMsg = await channel.messages.fetch(musicEntry.messageId).catch(() => null);
-        if (existingMsg) {
+        const dansCeSalon = !musicEntry.channelId || musicEntry.channelId === channel.id;
+        const ancienSalon = dansCeSalon ? channel : await channel.guild.channels.fetch(musicEntry.channelId).catch(() => null);
+        const existingMsg = ancienSalon ? await ancienSalon.messages.fetch(musicEntry.messageId).catch(() => null) : null;
+        if (existingMsg && dansCeSalon) {
           await existingMsg.edit({ embeds: [newEmbed], components: [rowPlayOnly] }).catch(journaliserErreur("musique : mise à jour du panneau au démarrage"));
           return existingMsg;
         }
+        // Panneau resté dans un ancien salon de musique : il est retiré, le nouveau part dans le salon configuré.
+        if (existingMsg?.deletable) await existingMsg.delete().catch(journaliserErreur("musique : suppression de l'ancien panneau"));
       }
 
       const sent = await channel.send({ embeds: [newEmbed], components: [rowPlayOnly] }).catch(() => null);
@@ -205,7 +208,12 @@ module.exports = {
       return sent;
     }
 
-    await resetMusicMessage(serverId);
+    // Embed de musique : rafraîchi dans chaque serveur qui a un salon de musique configuré (/setconfig). Les serveurs déjà en service gardent leur salon (migration).
+    await migrerSalonMusique(bot).catch(journaliserErreur("musique : migration du salon de musique"));
+    const serveursMusique = await ServerConfig.find({ musiqueChannelID: { $nin: [null, ""] } }).lean().catch(() => []);
+    for (const configMusique of serveursMusique) {
+      await resetMusicMessage(configMusique.serverID, configMusique.musiqueChannelID).catch(journaliserErreur("musique : panneau au démarrage"));
+    }
     loadSlashCommands(bot)
       .then((bilan) => enregistrerCommandesRepubliees(bilan))
       .catch((erreur) => {

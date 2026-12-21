@@ -77,10 +77,18 @@ const fauxFavori = {
     return { ...doc };
   },
 };
+// Salon de musique par serveur (/setconfig) : par défaut, le salon des tests ; chaque test peut le changer.
+const configurations = new Map(); // serverID -> document
+const fauxServerConfig = {
+  findOne: (filtre) => ({ lean: async () => (configurations.has(filtre.serverID) ? { ...configurations.get(filtre.serverID) } : null) }),
+};
+
 const chargementOrigine = Module._load;
 Module._load = function (requete) {
   if (requete === "./models/music") return fauxModele;
   if (requete === "./models/musiqueFavori") return fauxFavori;
+  if (requete === "../../models/music") return fauxModele;
+  if (requete === "../../models/serverConfig") return fauxServerConfig;
   return chargementOrigine.apply(this, arguments);
 };
 
@@ -89,6 +97,7 @@ const { extracteurYtDlp } = require(path.join(RACINE, "utils/distube.js"));
 const { Song, Queue, DisTube } = require("distube");
 const { Client } = require("discord.js");
 const { construireEmbedBase, ligneBaseLecture } = require(path.join(RACINE, "utils/musique/embedBase.js"));
+const { invaliderSalonMusique, installerEmbedMusique } = require(path.join(RACINE, "utils/musique/salonMusique.js"));
 
 const FIXTURE_MAKINA = {
   _type: "playlist",
@@ -109,6 +118,9 @@ function reinitialiser() {
   for (const variable of VARIABLES_FAUSSES) delete process.env[variable];
   documents.clear();
   favoris.length = 0;
+  configurations.clear();
+  configurations.set(SERVEUR_ID, { musiqueChannelID: SALON_ID });
+  invaliderSalonMusique(SERVEUR_ID);
   fs.rmSync(LOG, { force: true });
 }
 const lireAppels = () => (fs.existsSync(LOG) ? fs.readFileSync(LOG, "utf8").trim().split("\n").filter(Boolean) : []);
@@ -148,7 +160,7 @@ class FauxDisTube extends EventEmitter {
 
 let compteur = 0;
 function creerMessage(contenu, salon) {
-  const message = { id: `M${++compteur}`, contenu, channel: salon, supprime: false };
+  const message = { id: `M${++compteur}`, contenu, channel: salon, supprime: false, deletable: true };
   message.edit = async (nouveau) => {
     message.contenu = nouveau;
     return message;
@@ -159,11 +171,11 @@ function creerMessage(contenu, salon) {
   return message;
 }
 
-function creerSalon(serveur) {
+function creerSalon(serveur, identifiant = SALON_ID) {
   const messages = new Map();
   const envois = [];
   const salon = {
-    id: SALON_ID,
+    id: identifiant,
     guild: serveur,
     envois,
     send: async (contenu) => {
@@ -660,6 +672,44 @@ test("-playlist setting : le panneau est publié, un autre membre ne peut pas s'
   assert.deepStrictEqual(favoris.filter((f) => f.userId === MEMBRE_ID).map((f) => f.songKey), ["FAVDEUX0002"]);
   assert.equal(favoris.filter((f) => f.userId === "AUTRE").length, 1, "les favoris des autres restent");
   assert.equal(misAJour[0].embeds[0].toJSON().footer.text, "Page 1/1 · 1 favori");
+});
+
+test("salon de musique : seul le salon configuré accepte les demandes ; ailleurs, « -playlist setting » ne fait rien", async () => {
+  reinitialiser();
+  configurations.set(SERVEUR_ID, { musiqueChannelID: "SALON-AUTRE" });
+  invaliderSalonMusique(SERVEUR_ID);
+  const { gestionnaireMessage, salon, serveur } = nouvelleInstance({ vocalBot: null });
+  const ailleurs = creerMessageUtilisateur(salon, serveur, "-playlist setting", vocalA);
+  await gestionnaireMessage(ailleurs);
+  assert.strictEqual(salon.envois.length, 0, "ce salon n'est pas le salon configuré : rien n'est posté");
+  assert.strictEqual(ailleurs.supprime, false, "le message n'est pas touché");
+  const configure = creerSalon(serveur, "SALON-AUTRE");
+  await gestionnaireMessage(creerMessageUtilisateur(configure, serveur, "-playlist setting", vocalA));
+  assert.ok(dernierPanneau(configure), "le panneau est posté dans le salon configuré");
+});
+
+test("« Envoyer » : l'embed part dans le salon configuré, et l'ancien, dans un autre salon, est retiré", async () => {
+  reinitialiser();
+  const { salon, serveur } = nouvelleInstance({ vocalBot: null });
+  assert.strictEqual(await installerEmbedMusique(salon), true, "posé dans le salon de musique");
+  assert.strictEqual(salon.envois.length, 1);
+  configurations.set(SERVEUR_ID, { musiqueChannelID: "SALON-NOUVEAU" });
+  invaliderSalonMusique(SERVEUR_ID);
+  const nouveau = creerSalon(serveur, "SALON-NOUVEAU");
+  assert.strictEqual(await installerEmbedMusique(nouveau), true, "posé dans le nouveau salon");
+  assert.strictEqual(salon.envois[0].supprime, true, "l'ancien embed est retiré");
+  assert.strictEqual(nouveau.envois.length, 1, "un seul embed, dans le nouveau salon");
+  assert.strictEqual(documents.get(SERVEUR_ID).channelId, "SALON-NOUVEAU");
+  assert.strictEqual(documents.get(SERVEUR_ID).messageId, nouveau.envois[0].id);
+});
+
+test("« Envoyer » répété : l'embed du salon est mis à jour, pas reposté", async () => {
+  reinitialiser();
+  const { salon, serveur } = nouvelleInstance({ vocalBot: null });
+  await installerEmbedMusique(salon);
+  await installerEmbedMusique(salon);
+  assert.strictEqual(salon.envois.length, 1, "un seul embed dans le salon");
+  assert.strictEqual(salon.envois[0].contenu.embeds[0].toJSON().title, construireEmbedBase(serveur).toJSON().title);
 });
 
 test("message vide : effacé sans recherche", async () => {

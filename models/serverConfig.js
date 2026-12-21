@@ -42,6 +42,8 @@ const serverConfigSchema = new mongoose.Schema({
   saviezVousDernierEnvoi: { type: Date, default: null },
   saviezVousMessageID: { type: String, default: null },
   saviezVousMessageChannelID: { type: String, default: null },
+  musiqueChannelID: { type: String, default: null }, // salon des demandes de musique (/setconfig, section Musique) ; null : musique coupée sur ce serveur
+  musiqueChannelName: { type: String, default: null },
   dailyMessageID: { type: String, default: null },
   dailyDernierEnvoi: { type: Date, default: null },
   journauxDesactives: { type: [String], default: [] }, // clés des journaux coupés dans /setconfig ; absent de la liste = journal actif

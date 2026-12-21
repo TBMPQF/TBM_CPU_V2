@@ -11,6 +11,7 @@ const { buildBaseSelectMenuRow } = require("../utils/menuSetconfig");
 const { construireEcranLog } = require("../utils/logEcran");
 const { delaiInactiviteJours, decrireDelai, construireSelectDelai } = require("../utils/twitchInactivite");
 const { construireConfigSaviezVous } = require("../utils/saviezVous");
+const { construireConfigMusique } = require("../utils/musique/setconfigMusique");
 const { chargerBoutique } = require("../utils/boutique");
 const { vuePanneauBoutique } = require("../utils/boutiqueAdmin");
 const { vueSalonRoles } = require("../interactions/salonRoles");
@@ -138,6 +139,17 @@ module.exports = {
             ? interaction.guild.channels.cache.get(serverConfig.saviezVousChannelID)?.name
             : undefined;
         const { embed, boutons } = construireConfigSaviezVous(serverConfig, nomSalonConnu);
+        return interaction.update({ embeds: [embed], components: [boutons, buildBaseSelectMenuRow("after")] });
+      }
+
+      /* ========= MUSIQUE ========= */
+      case "MUSIQUE": {
+        // Nom du salon lu dans le cache seulement si la configuration ne le contient pas encore.
+        const nomSalonConnu =
+          serverConfig?.musiqueChannelID && !serverConfig.musiqueChannelName
+            ? interaction.guild.channels.cache.get(serverConfig.musiqueChannelID)?.name
+            : undefined;
+        const { embed, boutons } = construireConfigMusique(serverConfig, nomSalonConnu);
         return interaction.update({ embeds: [embed], components: [boutons, buildBaseSelectMenuRow("after")] });
       }
 

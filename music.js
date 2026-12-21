@@ -8,9 +8,9 @@ const { versInfoFavori, melangerListe, lireCommandePlaylist, basculerFavori } = 
 const Favori = require("./models/musiqueFavori");
 const { construireEmbedBase, ligneBaseLecture } = require("./utils/musique/embedBase");
 const { ouvrirPanneauFavoris, traiterInteractionPanneau } = require("./utils/musique/panneauFavoris");
+const { lireSalonMusique, enregistrerInstallationEmbed } = require("./utils/musique/salonMusique");
 
-// Salon réservé aux demandes de musique.
-const SALON_MUSIQUE_ID = '1136327173343559810';
+// Le salon des demandes de musique se règle par serveur, dans /setconfig (section Musique) : voir utils/musique/salonMusique.js.
 const DELAI_MESSAGE_MS = 5000;
 // Nombre maximal de musiques gardées dans l'historique AutoDJ d'un serveur (les plus anciennes sont oubliées).
 const HISTORIQUE_AUTODJ_MAX = 200;
@@ -575,8 +575,8 @@ module.exports = (bot, distube) => {
   }
 
   bot.on('messageCreate', async message => {
-    if (message.author.bot) return;
-    if (message.channel.id !== SALON_MUSIQUE_ID) return;
+    if (message.author.bot || !message.guild) return;
+    if (message.channel.id !== await lireSalonMusique(message.guild.id)) return;
 
     const texte = message.content.trim();
     if (!texte) {
@@ -667,6 +667,12 @@ module.exports = (bot, distube) => {
     return tache;
   }
 
+  // « Envoyer » de /setconfig : l'embed de base est posté dans le salon de musique choisi. Vrai si c'est fait.
+  enregistrerInstallationEmbed(async (salon) => {
+    await publierEmbed(salon, salon.guild.id, { embeds: [construireEmbedBase(salon.guild)], components: [ligneBaseLecture()] });
+    return entreesEmbed.get(salon.guild.id)?.channelId === salon.id;
+  });
+
   async function publierEmbedSansFile(channel, guildId, contenu) {
     const entree = await lireEntreeEmbed(guildId);
     if (entree && entree.channelId && entree.messageId) {
@@ -674,10 +680,12 @@ module.exports = (bot, distube) => {
         ? channel
         : await channel.guild.channels.fetch(entree.channelId).catch(() => null);
       const message = salon ? await salon.messages.fetch(entree.messageId).catch(() => null) : null;
-      if (message) {
+      // Même salon : l'embed est mis à jour. Autre salon (salon de musique changé dans /setconfig) : l'ancien est retiré, un nouveau part ici.
+      if (message && entree.channelId === channel.id) {
         await message.edit(contenu).catch(journaliserErreur("musique : modification du message"));
         return;
       }
+      if (message?.deletable) await message.delete().catch(journaliserErreur("musique : suppression de l'ancien embed"));
     }
 
     const message = await channel.send(contenu).catch(() => null);

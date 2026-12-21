@@ -43,6 +43,7 @@ const ECRANS_AVEC_SALON = [
   ["TWITCH", "TWITCH_BUTTON", "TWITCH_DESAC", "alertes", { TwitchChannelName: "alertes", TwitchRoleName: "Streamer" }],
   ["REGLEMENT", "REGL_BUTTON", "REGL_DESAC", "regles", { reglementChannelName: "regles", roleReglementName: "Membre" }],
   ["SAVIEZVOUS", "SAVIEZVOUS_BUTTON", "SAVIEZVOUS_DESAC", "fun", { saviezVousChannelID: "1", saviezVousChannelName: "fun" }],
+  ["MUSIQUE", "MUSIQUE_BUTTON", "MUSIQUE_DESAC", "musique", { musiqueChannelID: "1", musiqueChannelName: "musique" }],
   ["TICKET", "TICKET_BUTTON", "TICKET_DESAC", "tickets", { ticketChannelName: "tickets", ticketAdminRoleName: "Admin" }],
   ["SUGGESTION", "IDEE_BUTTON", "SUGG_DESAC", "idees", { suggestionsChannelName: "idees" }],
   ["IMPLICATION", "IMPLICATION_BUTTON", "IMPLICATION_DESAC", "bravo", { implicationsChannelName: "bravo" }],
@@ -54,6 +55,7 @@ const ECRANS_AVEC_SALON = [
 const ECRANS_AVEC_ENVOI = [
   ["REGLEMENT", "REGL_PUSH", { reglementChannelName: "regles" }],
   ["SAVIEZVOUS", "SAVIEZVOUS_PUSH", { saviezVousChannelID: "1", saviezVousChannelName: "fun" }],
+  ["MUSIQUE", "MUSIQUE_PUSH", { musiqueChannelID: "1", musiqueChannelName: "musique" }],
   ["TICKET", "TICKET_PUSH", { ticketChannelName: "tickets" }],
   ["DAILY", "DAILY_PUSH", { dailyChannelName: "daily" }],
 ];

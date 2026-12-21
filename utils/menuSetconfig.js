@@ -12,6 +12,7 @@ const OPTIONS = [
   { label: "丨𝐒uggestions", emoji: "💡", value: "SUGGESTION" },
   { label: "丨𝐃aily", emoji: "💵", value: "DAILY" },
   { label: "丨𝐒aviez-vous", emoji: "🧠", value: "SAVIEZVOUS" },
+  { label: "丨𝐌usique", emoji: "🎵", value: "MUSIQUE" },
   { label: "丨𝐑ôles des 𝐍iveaux", emoji: "🧪", value: "ROLES" },
   { label: "丨𝐓icket", emoji: "🎫", value: "TICKET" },
   { label: "丨𝐁ingo", emoji: "🎱", value: "BINGO" },
