@@ -23,6 +23,12 @@ const {
   envoyerSaviezVousMaintenant,
   reinitialiserSaviezVous,
 } = require("../utils/saviezVous");
+const {
+  ouvrirChoixSalonMusique,
+  enregistrerSalonMusique,
+  envoyerEmbedMusiqueMaintenant,
+  reinitialiserSalonMusique,
+} = require("../utils/musique/setconfigMusique");
 const { gererApexStats } = require("../interactions/apexStats");
 const { gererSalonRoles } = require("../interactions/salonRoles");
 const { gererActionSuggestion, reinitialiserSalonSuggestions } = require("../interactions/suggestions");
@@ -158,6 +164,11 @@ const ROUTES = [
   parId("SAVIEZVOUS_SELECT_CHANNEL", (i) => enregistrerSalonSaviezVous(i)),
   parId("SAVIEZVOUS_PUSH", (i) => envoyerSaviezVousMaintenant(i)),
   parId("SAVIEZVOUS_DESAC", (i) => reinitialiserSaviezVous(i)),
+  // Musique
+  parId("MUSIQUE_BUTTON", (i) => ouvrirChoixSalonMusique(i)),
+  parId("MUSIQUE_SELECT_CHANNEL", (i) => enregistrerSalonMusique(i)),
+  parId("MUSIQUE_PUSH", (i) => envoyerEmbedMusiqueMaintenant(i)),
+  parId("MUSIQUE_DESAC", (i) => reinitialiserSalonMusique(i)),
   // Règlement
   poursuivre(parId("REGL_BUTTON", (i) => ouvrirChoixSalonReglement(i))),
   poursuivre(parId("REGL_SELECT_CHANNEL", (i) => enregistrerSalonReglement(i))),
