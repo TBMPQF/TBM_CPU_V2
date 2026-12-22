@@ -12,9 +12,12 @@ const { lireSalonMusique, enregistrerInstallationEmbed } = require("./utils/musi
 
 // Le salon des demandes de musique se règle par serveur, dans /setconfig (section Musique) : voir utils/musique/salonMusique.js.
 const DELAI_MESSAGE_MS = 5000;
-// Annonces de fin de l'AutoDJ (plus de musique à enchaîner, musique suivante qui ne démarre pas) : elles restent ce délai
-// dans le salon, le temps d'être lues, puis disparaissent.
-const DELAI_ANNONCE_AUTODJ_MS = 20000;
+// Annonces de départ du bot (fin de l'AutoDJ, plus personne dans le salon vocal) : elles restent ce délai dans le salon,
+// le temps d'être lues, puis disparaissent.
+const DELAI_ANNONCE_DEPART_MS = 20000;
+// Le bot resté seul dans son salon vocal arrête la musique et part au bout de ce délai, si personne ne revient.
+const DELAI_SEUL_MINUTES = 2;
+const DELAI_SEUL_MS = DELAI_SEUL_MINUTES * 60 * 1000;
 // Nombre maximal de musiques gardées dans l'historique AutoDJ d'un serveur (les plus anciennes sont oubliées).
 const HISTORIQUE_AUTODJ_MAX = 200;
 // Nombre maximal de favoris lancés par « -playlist » : au-delà, le salon est prévenu.
@@ -34,6 +37,8 @@ module.exports = (bot, distube) => {
   const autoDjHistory = new Map();
   const autoDjTitres = new Map();
   const lastPlayedSong = new Map();
+  // Compte à rebours avant le départ, par serveur, quand le bot est seul dans son salon vocal.
+  const minuteursSeul = new Map();
   const isAutoOn = (gid) => autoDjEnabled.get(gid) === true;
   const setAuto = (gid, v) => autoDjEnabled.set(gid, !!v);
   // Le mode AutoDJ est gardé en base (champ autoDj du document du serveur) : il survit aux redémarrages.
@@ -142,7 +147,7 @@ module.exports = (bot, distube) => {
       const last = lastPlayedSong.get(guildId) || queue.songs?.[0] || null;
       const next = await pickRelatedTrack(guildId, last);
       if (!next) {
-        await annoncerDansSalon(salon, ":repeat:丨𝐋'AutoDJ n'a **trouvé aucune musique** à enchaîner. Je quitte le salon vocal.", DELAI_ANNONCE_AUTODJ_MS);
+        await annoncerDansSalon(salon, ":repeat:丨𝐋'AutoDJ n'a **trouvé aucune musique** à enchaîner. Je quitte le salon vocal.", DELAI_ANNONCE_DEPART_MS);
         return false;
       }
 
@@ -154,7 +159,7 @@ module.exports = (bot, distube) => {
       return true;
     } catch (e) {
       console.error("[MUSIC] AutoDJ error:", e?.message);
-      await annoncerDansSalon(salon, ":x:丨𝐋a musique suivante n'a **pas pu démarrer**. Je quitte le salon vocal.", DELAI_ANNONCE_AUTODJ_MS);
+      await annoncerDansSalon(salon, ":x:丨𝐋a musique suivante n'a **pas pu démarrer**. Je quitte le salon vocal.", DELAI_ANNONCE_DEPART_MS);
       return false;
     }
   }
@@ -245,6 +250,7 @@ module.exports = (bot, distube) => {
       try { rememberPlay(queue.textChannel.guild.id, song); } catch { }
       lastPlayedSong.set(queue.textChannel.guild.id, song);
       ouvrirAudio(queue.textChannel.guild.id);
+      verifierPresenceSalon(queue.textChannel.guild);
 
       if (!EMBED_UPDATE_LOCK) {
         await updateMusicEmbed(queue.textChannel, queue.textChannel.guild.id);
@@ -866,11 +872,73 @@ module.exports = (bot, distube) => {
   async function disconnectIfEmpty(queue) {
     try {
       const serverId = queue.textChannel.guild.id;
+      annulerMinuteurSeul(serverId);
       distube.voices.leave(serverId);
 
       await updateMusicEmbedInitial(queue.textChannel, serverId);
     } catch (error) {
       console.error("[MUSIC] Erreur dans disconnectIfEmpty :", error.message);
+    }
+  }
+
+  // ===== Bot seul dans son salon vocal =====
+  // Dès qu'il n'y a plus de personne (hors bots) dans le salon du bot, un compte à rebours démarre. Une personne qui revient
+  // l'annule. Si le bot reste seul DELAI_SEUL_MINUTES minutes, il arrête la musique, éteint l'AutoDJ et quitte le salon.
+  function humainsDans(salonVocal) {
+    const membres = salonVocal?.members;
+    // Liste des membres inconnue : on ne décide de rien.
+    if (typeof membres?.values !== "function") return null;
+    return [...membres.values()].filter((membre) => !membre.user?.bot).length;
+  }
+
+  function annulerMinuteurSeul(guildId) {
+    const minuterie = minuteursSeul.get(guildId);
+    if (!minuterie) return;
+    clearTimeout(minuterie);
+    minuteursSeul.delete(guildId);
+  }
+
+  function verifierPresenceSalon(guild) {
+    const guildId = guild?.id;
+    if (!guildId) return;
+    const salonVocal = guild.members?.me?.voice?.channel;
+    if (!salonVocal) {
+      annulerMinuteurSeul(guildId);
+      return;
+    }
+    const humains = humainsDans(salonVocal);
+    if (humains === null) return;
+    if (humains > 0) {
+      annulerMinuteurSeul(guildId);
+      return;
+    }
+    // Un compte à rebours déjà lancé ne repart pas de zéro.
+    if (minuteursSeul.has(guildId)) return;
+    minuteursSeul.set(guildId, setTimeout(() => {
+      minuteursSeul.delete(guildId);
+      quitterSiToujoursSeul(guild);
+    }, DELAI_SEUL_MS));
+  }
+
+  // Au bout du délai : si personne n'est revenu, la musique s'arrête et le bot quitte le salon vocal.
+  async function quitterSiToujoursSeul(guild) {
+    try {
+      const guildId = guild.id;
+      const salonVocal = guild.members?.me?.voice?.channel;
+      if (!salonVocal || humainsDans(salonVocal) !== 0) return;
+
+      const queue = distube.getQueue(guildId);
+      if (!queue) {
+        await resetAutoDj(guildId);
+        distube.voices.leave(guildId);
+        return;
+      }
+      await annoncerDansSalon(queue.textChannel, `ℹ️丨𝐏lus personne dans le salon vocal depuis **${DELAI_SEUL_MINUTES} minutes**. J'arrête la musique et je quitte le salon vocal.`, DELAI_ANNONCE_DEPART_MS);
+      await queue.stop();
+      await resetAutoDj(guildId);
+      disconnectIfEmpty(queue);
+    } catch (error) {
+      console.error("[MUSIC] Départ du bot resté seul :", error?.message);
     }
   }
 
@@ -946,5 +1014,7 @@ module.exports = (bot, distube) => {
     } catch (e) {
       console.error("[MUSIC] voiceStateUpdate purge error:", e?.message);
     }
+    // Une personne entre, sort ou change de salon : le bot regarde s'il reste seul dans le sien.
+    verifierPresenceSalon(newState.guild);
   });
 };

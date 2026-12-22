@@ -716,6 +716,108 @@ test("⏹️ : la file est arrêtée et vidée, la voix est coupée", async () =
   assert.equal(file.songs.length, 0);
 });
 
+// Salon vocal du bot, avec le bot et les personnes indiquées : la liste des membres dit si le bot est seul.
+function salonVocalAvec(identifiants) {
+  const membres = new Map([["BOT", { id: "BOT", user: { bot: true } }]]);
+  for (const identifiant of identifiants) membres.set(identifiant, { id: identifiant, user: { bot: false } });
+  return { id: "VOCAL-SEUL", name: "Salon seul", permissionsFor: () => ({ has: () => true }), members: membres };
+}
+
+// Discord signale qu'un membre entre dans le salon vocal du bot ou en sort (voiceStateUpdate).
+function membreEntreOuSort(bot, serveur, vocal, membre, entre) {
+  if (entre) vocal.members.set(membre.id, membre);
+  else vocal.members.delete(membre.id);
+  const avant = { guild: serveur, member: membre, channelId: entre ? null : vocal.id };
+  const apres = { guild: serveur, member: membre, channelId: entre ? vocal.id : null };
+  bot.emit("voiceStateUpdate", avant, apres);
+}
+
+const annonceDeDepart = (salon) => salon.envois.find((m) => /personne dans le salon vocal/.test(m.contenu?.embeds?.[0]?.data?.description ?? ""));
+
+test("bot seul dans son salon vocal : après 2 minutes, la musique s'arrête, l'AutoDJ s'éteint et le bot quitte, le salon est prévenu", async () => {
+  reinitialiser();
+  const vocal = salonVocalAvec(["USER1"]);
+  const { bot, distube, salon, serveur, gestionnaireInteraction } = nouvelleInstance({ vocalBot: vocal });
+  await gestionnaireInteraction(interactionBouton("AUTODJ_TOGGLE", serveur, salon, vocal));
+  assert.equal(documents.get(SERVEUR_ID)?.autoDj, true);
+  const { file } = creerVraieFile(salon);
+  distube.file = file;
+  distube.connexion = { connection: {} }; // le bot est dans son salon vocal
+  const minuterie = enregistrerMinuterie(120000);
+  const minuterieAnnonce = enregistrerMinuterie(20000);
+  try {
+    distube.emit("playSong", file, file.songs[0]);
+    assert.equal(minuterie.nombre(), 0, "une personne est là : pas de compte à rebours");
+
+    membreEntreOuSort(bot, serveur, vocal, { id: "USER1", user: { bot: false } }, false);
+    await attendre(() => minuterie.nombre() === 1);
+    assert.equal(minuterie.nombre(), 1, "le compte à rebours démarre dès que la personne sort");
+    assert.ok(distube.connexion, "le bot reste dans le salon pendant le compte à rebours");
+
+    minuterie.declencher();
+    await attendre(() => distube.connexion === undefined);
+    assert.equal(file.stopped, true, "la musique est arrêtée");
+    assert.equal(documents.get(SERVEUR_ID)?.autoDj, false, "l'AutoDJ est éteint en base");
+    const annonce = annonceDeDepart(salon);
+    assert.ok(annonce, "le salon est prévenu avant le départ");
+    assert.equal(minuterieAnnonce.nombre(), 1, "l'annonce de départ disparaît au bout de 20 secondes");
+    minuterieAnnonce.declencher();
+    assert.equal(annonce.supprime, true);
+  } finally {
+    minuterieAnnonce.restaurer();
+    minuterie.restaurer();
+  }
+});
+
+test("bot seul : une personne qui revient avant la fin des 2 minutes annule le départ", async () => {
+  reinitialiser();
+  const vocal = salonVocalAvec(["USER1"]);
+  const { bot, distube, salon, serveur } = nouvelleInstance({ vocalBot: vocal });
+  const { file } = creerVraieFile(salon);
+  distube.file = file;
+  distube.connexion = { connection: {} };
+  const minuterie = enregistrerMinuterie(120000);
+  try {
+    distube.emit("playSong", file, file.songs[0]);
+    membreEntreOuSort(bot, serveur, vocal, { id: "USER1", user: { bot: false } }, false);
+    await attendre(() => minuterie.nombre() === 1);
+    assert.equal(minuterie.nombre(), 1, "le compte à rebours démarre dès que la personne sort");
+
+    membreEntreOuSort(bot, serveur, vocal, { id: "USER1", user: { bot: false } }, true);
+    assert.equal(minuterie.nombre(), 0, "le compte à rebours est annulé dès qu'une personne revient");
+    assert.ok(distube.connexion, "le bot reste dans le salon");
+    assert.equal(file.stopped, false, "la musique continue");
+    assert.equal(annonceDeDepart(salon), undefined, "aucune annonce de départ");
+  } finally {
+    minuterie.restaurer();
+  }
+});
+
+test("bot seul dès la lecture, musique en pause : le compte à rebours démarre et le bot quitte au bout de 2 minutes", async () => {
+  reinitialiser();
+  const { distube, salon } = nouvelleInstance({ vocalBot: salonVocalAvec([]) });
+  const { file, voix } = creerVraieFile(salon);
+  distube.file = file;
+  distube.connexion = { connection: {} };
+  file.paused = true;
+  voix.pause();
+  const minuterie = enregistrerMinuterie(120000);
+  const minuterieAnnonce = enregistrerMinuterie(20000);
+  try {
+    distube.emit("playSong", file, file.songs[0]);
+    assert.equal(minuterie.nombre(), 1, "personne dans le salon dès la lecture : le compte à rebours démarre");
+
+    minuterie.declencher();
+    await attendre(() => distube.connexion === undefined);
+    assert.equal(file.stopped, true, "la file est arrêtée, même en pause");
+    assert.ok(voix.appels.includes("stop"), "la voix est coupée");
+    assert.ok(annonceDeDepart(salon), "le salon est prévenu avant le départ");
+  } finally {
+    minuterieAnnonce.restaurer();
+    minuterie.restaurer();
+  }
+});
+
 test("AutoDJ : le mode activé ou désactivé est enregistré en base", async () => {
   reinitialiser();
   const { gestionnaireInteraction, salon, serveur } = nouvelleInstance({ vocalBot: vocalA });
